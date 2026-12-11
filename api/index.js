@@ -1,20 +1,21 @@
 // API de Nous deux : une seule fonction Vercel qui route toutes les requêtes /api/*.
+// Données dans Postgres (Supabase), tables créées automatiquement (voir lib/schema.js).
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
-import { kv } from '../lib/store.js';
-import { currentUser, setSession, clearSession, publicUser, roleOf, adminEmail } from '../lib/auth.js';
-import { sendMail, layout, mailReady } from '../lib/mail.js';
+import { q, one, all, hit, db } from '../lib/db.js';
+import { currentUser, setSession, clearSession, publicUser, roleOf, adminEmail, toUser } from '../lib/auth.js';
+import { sendMail, templates, mailReady } from '../lib/mail.js';
 import { analyze, aiReady } from '../lib/ai.js';
-import { MODE, range, compute, titleFor, validAnswer } from '../shared/content.js';
+import { MODE, compute, titleFor, validAnswer } from '../shared/content.js';
 
 class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 const fail = (s, m) => { throw new HttpError(s, m); };
 const now = () => Date.now();
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
-const token = () => crypto.randomBytes(32).toString('base64url');
+const newToken = () => crypto.randomBytes(32).toString('base64url');
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
 const GID_RE = /^ND-[A-Z0-9]{5}$/;
-const DUMMY_HASH = bcrypt.hashSync('compte-inexistant', 11); // garde le même temps de réponse si l'email n'existe pas
+const DUMMY_HASH = bcrypt.hashSync('compte-inexistant', 11); // même temps de réponse si l'email n'existe pas
 
 function json(res, status, data) {
   res.statusCode = status;
@@ -22,7 +23,6 @@ function json(res, status, data) {
   res.setHeader('Cache-Control', 'no-store');
   res.end(JSON.stringify(data));
 }
-
 async function readBody(req) {
   if (req.body && typeof req.body === 'object') return req.body;
   if (typeof req.body === 'string') { try { return JSON.parse(req.body); } catch { return {}; } }
@@ -30,7 +30,6 @@ async function readBody(req) {
   for await (const c of req) { raw += c; if (raw.length > 50000) fail(413, 'Requête trop grande.'); }
   try { return raw ? JSON.parse(raw) : {}; } catch { return {}; }
 }
-
 const str = (v, max, name, required = true) => {
   const s = typeof v === 'string' ? v.trim() : '';
   if (required && !s) fail(400, `${name} est obligatoire.`);
@@ -38,7 +37,7 @@ const str = (v, max, name, required = true) => {
   return s;
 };
 const ip = req => (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket?.remoteAddress || 'local';
-async function limit(key, max, sec, msg) { if ((await kv.hit('rl:' + key, sec)) > max) fail(429, msg || 'Trop de tentatives. Réessaie un peu plus tard.'); }
+async function limit(key, max, sec, msg) { if ((await hit(key, sec)) > max) fail(429, msg || 'Trop de tentatives. Réessaie un peu plus tard.'); }
 function baseUrl(req) {
   if (process.env.APP_URL) return process.env.APP_URL.replace(/\/$/, '');
   const proto = (req.headers['x-forwarded-proto'] || 'http').split(',')[0];
@@ -46,16 +45,23 @@ function baseUrl(req) {
 }
 async function needUser(req) { const u = await currentUser(req); if (!u) fail(401, 'Connecte-toi pour continuer.'); return u; }
 async function needAdmin(req) { const u = await needUser(req); if (roleOf(u) !== 'admin') fail(403, 'Accès réservé à l\'administrateur.'); return u; }
+async function mailSafe(to, mail) { try { return await sendMail(to, mail); } catch (e) { console.error('[mail]', e.message); return false; } }
+
+/* ---------- jetons (confirmation email, mot de passe oublié) ---------- */
+async function makeToken(kind, userId, seconds) {
+  const t = newToken();
+  await q('insert into nous_deux.tokens (token_hash, kind, user_id, expires_at) values ($1, $2, $3, $4)', [sha(t), kind, userId, now() + seconds * 1000]);
+  return t;
+}
+async function useToken(kind, t) {
+  const r = await one('delete from nous_deux.tokens where token_hash = $1 and kind = $2 returning user_id, expires_at', [sha(String(t || '')), kind]);
+  return r && r.expires_at > now() ? r.user_id : null;
+}
 
 /* ---------- comptes ---------- */
 async function sendVerify(req, u) {
-  const t = token();
-  await kv.set('verify:' + sha(t), u.id, { ex: 3 * 24 * 3600 });
-  const link = `${baseUrl(req)}/api/auth/verify?token=${t}`;
-  return sendMail(u.email, 'Confirme ton email - Nous deux', layout({
-    title: `Bienvenue ${u.prenom} !`, lines: ['Ton compte Nous deux est créé. Confirme ton adresse email pour recevoir tes invitations et tes résultats.'],
-    button: 'Confirmer mon email', link, foot: 'Ce lien est valable 3 jours. Si tu n\'as pas créé de compte, ignore ce message.',
-  }));
+  const t = await makeToken('verify', u.id, 3 * 24 * 3600);
+  return mailSafe(u.email, templates.verify(u, `${baseUrl(req)}/api/auth/verify?token=${t}`));
 }
 
 async function register(req, res, b) {
@@ -67,13 +73,15 @@ async function register(req, res, b) {
   if (pw.length < 8 || pw.length > 128) fail(400, 'Le mot de passe doit faire entre 8 et 128 caractères.');
   if (!b.consent) fail(400, 'Il faut accepter les conditions pour continuer.');
   const id = 'u_' + crypto.randomBytes(9).toString('base64url');
-  // réserve l'email de façon atomique : impossible de créer deux comptes avec le même
-  if (!(await kv.set('email:' + email, id, { nx: true }))) fail(409, 'Un compte existe déjà avec cet email.');
-  const u = { id, prenom, nom, email, city, hash: await bcrypt.hash(pw, 11), verified: false, createdAt: now(), pwAt: now(), games: [] };
-  await kv.setJSON('user:' + id, u);
-  await kv.zadd('users', u.createdAt, id);
-  await setSession(req, res, id);
-  let mailed = false; try { mailed = await sendVerify(req, u); } catch (e) { console.error('mail', e.message); }
+  const row = await one(
+    `insert into nous_deux.users (id, prenom, nom, email, city, hash, verified, created_at, pw_at)
+     values ($1, $2, $3, $4, $5, $6, false, $7, $7) on conflict (email) do nothing returning *`,
+    [id, prenom, nom, email, city, await bcrypt.hash(pw, 11), now()],
+  );
+  if (!row) fail(409, 'Un compte existe déjà avec cet email.');
+  const u = toUser(row);
+  await setSession(req, res, u.id);
+  const mailed = await sendVerify(req, u);
   json(res, 201, { user: publicUser(u), mailed });
 }
 
@@ -81,9 +89,7 @@ async function login(req, res, b) {
   const email = str(b.email, 200, 'L\'email').toLowerCase();
   await limit('login:' + ip(req), 30, 600);
   await limit('login:' + email, 6, 300, 'Trop d\'essais pour ce compte. Patiente 5 minutes.');
-  const id = await kv.get('email:' + email);
-  const u = id && await kv.getJSON('user:' + id);
-  // même réponse et même durée que le compte existe ou non
+  const u = toUser(await one('select * from nous_deux.users where email = $1', [email]));
   const ok = await bcrypt.compare(String(b.password || ''), u ? u.hash : DUMMY_HASH);
   if (!u || !ok) fail(401, 'Email ou mot de passe incorrect.');
   await setSession(req, res, u.id);
@@ -93,17 +99,10 @@ async function login(req, res, b) {
 async function forgot(req, res, b) {
   const email = str(b.email, 200, 'L\'email').toLowerCase();
   await limit('forgot:' + email, 3, 3600); await limit('forgot:' + ip(req), 10, 3600);
-  const id = await kv.get('email:' + email);
-  const u = id && await kv.getJSON('user:' + id);
+  const u = toUser(await one('select * from nous_deux.users where email = $1', [email]));
   if (u) {
-    const t = token();
-    await kv.set('reset:' + sha(t), u.id, { ex: 3600 });
-    try {
-      await sendMail(u.email, 'Nouveau mot de passe - Nous deux', layout({
-        title: 'Choisis un nouveau mot de passe', lines: [`Bonjour ${u.prenom}, tu as demandé à changer ton mot de passe.`],
-        button: 'Choisir un nouveau mot de passe', link: `${baseUrl(req)}/?reset=${t}`, foot: 'Ce lien est valable 1 heure. Si ce n\'est pas toi, ignore ce message : ton mot de passe ne change pas.',
-      }));
-    } catch (e) { console.error('mail', e.message); }
+    const t = await makeToken('reset', u.id, 3600);
+    await mailSafe(u.email, templates.reset(u, `${baseUrl(req)}/?reset=${t}`));
   }
   json(res, 200, { ok: true }); // ne révèle pas si l'email existe
 }
@@ -112,33 +111,36 @@ async function reset(req, res, b) {
   const t = str(b.token, 100, 'Le lien');
   const pw = typeof b.password === 'string' ? b.password : '';
   if (pw.length < 8 || pw.length > 128) fail(400, 'Le mot de passe doit faire entre 8 et 128 caractères.');
-  const key = 'reset:' + sha(t), id = await kv.get(key);
-  if (!id) fail(400, 'Ce lien a expiré. Refais une demande.');
-  const u = await kv.getJSON('user:' + id); if (!u) fail(400, 'Compte introuvable.');
-  u.hash = await bcrypt.hash(pw, 11); u.pwAt = now(); u.verified = true; // le lien prouve l'accès à la boîte mail
-  await kv.setJSON('user:' + id, u); await kv.del(key);
+  const id = await useToken('reset', t);
+  if (!id) fail(400, 'Ce lien a expiré ou a déjà servi. Refais une demande.');
+  // le lien prouve l'accès à la boîte mail : l'email est aussi confirmé
+  const u = toUser(await one('update nous_deux.users set hash = $2, pw_at = $3, verified = true where id = $1 returning *', [id, await bcrypt.hash(pw, 11), now()]));
+  if (!u) fail(400, 'Compte introuvable.');
   await setSession(req, res, id);
+  await mailSafe(u.email, templates.passwordChanged(u));
   json(res, 200, { user: publicUser(u) });
 }
 
-async function verify(req, res, q) {
-  const id = await kv.get('verify:' + sha(String(q.get('token') || '')));
+async function verify(req, res, params) {
+  const id = await useToken('verify', params.get('token'));
   if (id) {
-    const u = await kv.getJSON('user:' + id);
-    if (u) { u.verified = true; await kv.setJSON('user:' + id, u); }
-    await kv.del('verify:' + sha(String(q.get('token'))));
+    const u = toUser(await one('update nous_deux.users set verified = true where id = $1 and verified = false returning *', [id]));
+    if (u) await mailSafe(u.email, templates.welcome(u));
   }
   res.statusCode = 302; res.setHeader('Location', '/?verified=' + (id ? '1' : '0')); res.end();
 }
 
 /* ---------- parties ---------- */
-const gKey = id => 'game:' + id, pKey = id => `game:${id}:players`, aKey = id => `game:${id}:analysis`;
-async function loadGame(id) { if (!GID_RE.test(id)) fail(404, 'Partie introuvable.'); const g = await kv.getJSON(gKey(id)); if (!g) fail(404, 'Partie introuvable.'); return g; }
-async function loadPlayers(id) { return Object.values(await kv.hgetallJSON(pKey(id))).sort((a, b) => a.joinedAt - b.joinedAt); }
-async function remember(u, g) {
-  const fresh = await kv.getJSON('user:' + u.id); if (!fresh) return;
-  fresh.games = [{ id: g.id, mode: g.mode, at: now() }, ...(fresh.games || []).filter(x => x.id !== g.id)].slice(0, 40);
-  await kv.setJSON('user:' + u.id, fresh);
+const toGame = r => r && { id: r.id, mode: r.mode, qs: r.qs, status: r.status, host: r.host, hostName: r.host_name, createdAt: r.created_at, startedAt: r.started_at, doneAt: r.done_at };
+async function loadGame(id) {
+  if (!GID_RE.test(id)) fail(404, 'Partie introuvable.');
+  const g = toGame(await one('select * from nous_deux.games where id = $1', [id]));
+  if (!g || !MODE[g.mode]) fail(404, 'Partie introuvable.');
+  return g;
+}
+async function loadPlayers(id) {
+  return (await all('select user_id, name, joined_at, ans from nous_deux.players where game_id = $1 order by joined_at', [id]))
+    .map(r => ({ id: r.user_id, name: r.name, joinedAt: r.joined_at, ans: r.ans || {} }));
 }
 
 async function createGame(req, res, u, b) {
@@ -147,17 +149,16 @@ async function createGame(req, res, u, b) {
   const n = m.items.length;
   const qs = Array.isArray(b.qs) ? b.qs.filter(i => Number.isInteger(i) && i >= 0 && i < n) : [];
   if (!qs.length || qs.length > 12 || new Set(qs).size !== qs.length) fail(400, 'Questions invalides.');
-  let id;
-  for (let t = 0; t < 8; t++) {
-    const a = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; id = 'ND-' + Array.from(crypto.randomBytes(5), x => a[x % a.length]).join('');
-    if (await kv.set(gKey(id) + ':lock', '1', { nx: true })) break; id = null;
+  const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let g = null;
+  for (let t = 0; t < 8 && !g; t++) {
+    const id = 'ND-' + Array.from(crypto.randomBytes(5), x => A[x % A.length]).join('');
+    g = toGame(await one(
+      `insert into nous_deux.games (id, mode, qs, status, host, host_name, created_at) values ($1, $2, $3::jsonb, 'lobby', $4, $5, $6)
+       on conflict (id) do nothing returning *`, [id, m.id, JSON.stringify(qs), u.id, u.prenom, now()]));
   }
-  if (!id) fail(500, 'Réessaie.');
-  const g = { id, mode: m.id, qs, status: 'lobby', createdAt: now(), host: u.id, hostName: u.prenom };
-  await kv.setJSON(gKey(id), g);
-  await kv.hsetJSON(pKey(id), u.id, { id: u.id, name: u.prenom, joinedAt: now(), ans: {} });
-  await kv.zadd('games', g.createdAt, id);
-  await remember(u, g);
+  if (!g) fail(500, 'Réessaie.');
+  await q('insert into nous_deux.players (game_id, user_id, name, joined_at) values ($1, $2, $3, $4)', [g.id, u.id, u.prenom, now()]);
   json(res, 201, await gameView(g, u));
 }
 
@@ -169,24 +170,24 @@ async function gameView(g, u) {
   if (!mine && !isAdmin) return { game: { id: g.id, mode: g.mode, status: g.status, hostName: g.hostName }, players: pl.map(p => ({ id: p.id, name: p.name })), member: false };
   const done = g.status === 'done';
   const players = pl.map(p => {
-    const answered = Object.keys(p.ans || {}).map(Number);
+    const answered = Object.keys(p.ans).map(Number);
     const ans = {};
-    for (const i of answered) if (p.id === u.id || isAdmin || done || (mine && mine.ans?.[i] != null)) ans[i] = p.ans[i];
+    for (const i of answered) if (p.id === u.id || isAdmin || done || (mine && mine.ans[i] != null)) ans[i] = p.ans[i];
     return { id: p.id, name: p.name, joinedAt: p.joinedAt, answered, ans };
   });
-  return { game: g, players, analysis: await kv.getJSON(aKey(g.id)), member: true, ai: aiReady(), mail: mailReady() };
+  const an = await one('select by_user, data, created_at from nous_deux.analyses where game_id = $1', [g.id]);
+  return { game: g, players, analysis: an && { by: an.by_user, at: an.created_at, data: an.data }, member: true, ai: aiReady(), mail: mailReady() };
 }
 
 async function joinGame(req, res, u, id) {
   const g = await loadGame(id);
-  const existing = await kv.hgetJSON(pKey(id), u.id);
-  if (!existing) {
-    const pl = await loadPlayers(id);
-    if (pl.length >= 8) fail(409, 'Cette partie est complète (8 joueurs maximum).');
+  const exists = await one('select 1 from nous_deux.players where game_id = $1 and user_id = $2', [id, u.id]);
+  if (!exists) {
+    const { count } = await one('select count(*)::int as count from nous_deux.players where game_id = $1', [id]);
+    if (count >= 8) fail(409, 'Cette partie est complète (8 joueurs maximum).');
     if (g.status === 'done') fail(409, 'Cette partie est terminée.');
-    await kv.hsetJSON(pKey(id), u.id, { id: u.id, name: u.prenom, joinedAt: now(), ans: {} });
+    await q('insert into nous_deux.players (game_id, user_id, name, joined_at) values ($1, $2, $3, $4) on conflict do nothing', [id, u.id, u.prenom, now()]);
   }
-  await remember(u, g);
   json(res, 200, await gameView(g, u));
 }
 
@@ -194,19 +195,24 @@ async function answerQ(req, res, u, id, b) {
   await limit('ans:' + u.id, 240, 60);
   const g = await loadGame(id);
   if (g.status === 'lobby') fail(409, 'La partie n\'a pas encore commencé.');
-  const p = await kv.hgetJSON(pKey(id), u.id); if (!p) fail(403, 'Tu ne fais pas partie de cette partie.');
+  const pl = await loadPlayers(id);
+  if (!pl.some(p => p.id === u.id)) fail(403, 'Tu ne fais pas partie de cette partie.');
   const i = Number(b.i);
   if (!Number.isInteger(i) || i < 0 || i >= g.qs.length) fail(400, 'Question invalide.');
-  if (p.ans?.[i] != null) fail(409, 'Tu as déjà répondu à cette question.');
-  const pl = await loadPlayers(id);
   let v = b.value; if (typeof v === 'string') v = v.trim().slice(0, 600);
   if (!validAnswer(g, i, v, pl)) fail(400, 'Réponse invalide.');
-  p.ans = { ...(p.ans || {}), [i]: v };
-  await kv.hsetJSON(pKey(id), u.id, p);
+  // écriture atomique : impossible de répondre deux fois à la même question
+  const r = await one(
+    `update nous_deux.players set ans = ans || jsonb_build_object($3::text, $4::jsonb)
+     where game_id = $1 and user_id = $2 and not (ans ? $3::text) returning ans`, [id, u.id, String(i), JSON.stringify(v)]);
+  if (!r) fail(409, 'Tu as déjà répondu à cette question.');
   // partie terminée quand tout le monde a tout répondu
-  pl.forEach(x => { if (x.id === u.id) x.ans = p.ans; });
-  if (pl.length > 1 && pl.every(x => range(g.qs.length).every(k => x.ans?.[k] != null)) && g.status !== 'done') {
-    g.status = 'done'; g.doneAt = now(); await kv.setJSON(gKey(id), g);
+  const { remaining } = await one(
+    `select count(*)::int as remaining from nous_deux.players p, generate_series(0, $2::int - 1) k
+     where p.game_id = $1 and not (p.ans ? k::text)`, [id, g.qs.length]);
+  if (remaining === 0 && pl.length > 1 && g.status !== 'done') {
+    await q(`update nous_deux.games set status = 'done', done_at = $2 where id = $1`, [id, now()]);
+    g.status = 'done';
   }
   json(res, 200, await gameView(g, u));
 }
@@ -214,75 +220,79 @@ async function answerQ(req, res, u, id, b) {
 async function startGame(req, res, u, id) {
   const g = await loadGame(id);
   if (g.host !== u.id) fail(403, 'Seule la personne qui a créé la partie peut la lancer.');
-  if ((await loadPlayers(id)).length < 2) fail(409, 'Attends qu\'au moins une autre personne rejoigne.');
-  if (g.status === 'lobby') { g.status = 'play'; g.startedAt = now(); await kv.setJSON(gKey(id), g); }
-  json(res, 200, await gameView(g, u));
+  const { count } = await one('select count(*)::int as count from nous_deux.players where game_id = $1', [id]);
+  if (count < 2) fail(409, 'Attends qu\'au moins une autre personne rejoigne.');
+  await q(`update nous_deux.games set status = 'play', started_at = $2 where id = $1 and status = 'lobby'`, [id, now()]);
+  json(res, 200, await gameView(await loadGame(id), u));
 }
 
 async function invite(req, res, u, id, b) {
   const g = await loadGame(id);
-  if (!(await kv.hgetJSON(pKey(id), u.id))) fail(403, 'Tu ne fais pas partie de cette partie.');
+  if (!(await one('select 1 from nous_deux.players where game_id = $1 and user_id = $2', [id, u.id]))) fail(403, 'Tu ne fais pas partie de cette partie.');
   if (!u.verified) fail(403, 'Confirme d\'abord ton email pour pouvoir envoyer des invitations.');
   const to = str(b.email, 200, 'L\'email').toLowerCase();
   if (!EMAIL_RE.test(to)) fail(400, 'Cet email ne semble pas valide.');
+  if (!mailReady()) fail(503, 'L\'envoi d\'emails n\'est pas configuré sur le serveur.');
   await limit('invite:' + u.id, 15, 24 * 3600, 'Limite d\'invitations atteinte pour aujourd\'hui.');
-  const link = `${baseUrl(req)}/?game=${g.id}`;
-  const sent = await sendMail(to, `${u.prenom} t'invite à jouer à « ${MODE[g.mode].t} »`, layout({
-    title: `${u.prenom} t'invite à jouer`, lines: [`${u.prenom} ${u.nom} t'attend sur Nous deux pour une partie de « ${MODE[g.mode].t} ».`, `Code de la partie : ${g.id}`],
-    button: 'Rejoindre la partie', link, foot: 'Crée ton compte ou connecte-toi : tu entreras directement dans la partie.',
-  }));
-  if (!sent) fail(503, 'L\'envoi d\'emails n\'est pas configuré sur le serveur.');
+  const m = MODE[g.mode];
+  const ok = await mailSafe(to, templates.invite({ from: u, gameTitle: m.t, gameDesc: m.s, gameId: g.id, link: `${baseUrl(req)}/?game=${g.id}` }));
+  if (!ok) fail(502, 'L\'email n\'a pas pu partir. Vérifie les réglages SMTP.');
   json(res, 200, { ok: true });
 }
 
 async function runAnalysis(req, res, u, id) {
   if (!aiReady()) fail(503, 'L\'analyse intelligente n\'est pas configurée sur le serveur.');
-  const g = await loadGame(id);
-  const pl = await loadPlayers(id);
+  const g = await loadGame(id), pl = await loadPlayers(id);
   if (!pl.some(p => p.id === u.id)) fail(403, 'Tu ne fais pas partie de cette partie.');
   if (pl.length < 2) fail(409, 'Il faut au moins deux joueurs.');
   await limit('ai:' + id, 4, 3600, 'Analyse déjà demandée plusieurs fois. Réessaie dans une heure.');
   const data = await analyze(g, pl);
-  const a = { by: u.id, at: now(), data };
-  await kv.setJSON(aKey(id), a);
-  json(res, 200, { analysis: a });
+  const at = now();
+  await q(`insert into nous_deux.analyses (game_id, by_user, data, created_at) values ($1, $2, $3::jsonb, $4)
+           on conflict (game_id) do update set by_user = excluded.by_user, data = excluded.data, created_at = excluded.created_at`, [id, u.id, JSON.stringify(data), at]);
+  json(res, 200, { analysis: { by: u.id, at, data } });
 }
 
 async function emailResults(req, res, u, id) {
   const g = await loadGame(id), pl = await loadPlayers(id);
   if (!pl.some(p => p.id === u.id)) fail(403, 'Tu ne fais pas partie de cette partie.');
-  await limit('resmail:' + id, 2, 600, 'Résultats déjà envoyés. Réessaie dans quelques minutes.');
-  const m = MODE[g.mode], r = compute(g, pl), an = await kv.getJSON(aKey(id));
-  const lines = [];
-  if (r.headline != null) lines.push(`${titleFor(m, r.headline)} : ${r.headline} % ${r.label}.`);
-  (r.per.length ? r.per : r.pairs.map(x => ({ n: `${x.a} et ${x.b}`, v: x.pct }))).forEach(x => lines.push(`${x.n} : ${x.v} %`));
-  if (an?.data?.resume) lines.push(an.data.resume);
-  if (an?.data?.conseil) lines.push('Conseil : ' + an.data.conseil);
-  let sent = 0;
-  for (const p of pl) {
-    const pu = await kv.getJSON('user:' + p.id);
-    if (!pu?.verified) continue;
-    try { if (await sendMail(pu.email, `Vos résultats « ${m.t} » - Nous deux`, layout({ title: `${pu.prenom}, voici vos résultats`, lines: [`Partie ${g.id} avec ${pl.map(x => x.name).join(', ')}.`, ...lines], button: 'Voir toutes les réponses', link: `${baseUrl(req)}/?game=${g.id}` }))) sent++; } catch (e) { console.error('mail', e.message); }
-  }
   if (!mailReady()) fail(503, 'L\'envoi d\'emails n\'est pas configuré sur le serveur.');
+  await limit('resmail:' + id, 2, 600, 'Résultats déjà envoyés. Réessaie dans quelques minutes.');
+  const m = MODE[g.mode], r = compute(g, pl);
+  const an = await one('select data from nous_deux.analyses where game_id = $1', [id]);
+  const rows = r.per.length ? r.per : r.pairs.map(x => ({ n: `${x.a} et ${x.b}`, v: x.pct }));
+  const names = pl.map(x => x.name).join(' et ');
+  const users = await all('select * from nous_deux.users where id = any($1::text[]) and verified', [pl.map(p => p.id)]);
+  let sent = 0;
+  for (const row of users) {
+    const pu = toUser(row);
+    if (await mailSafe(pu.email, templates.results({ u: pu, gameTitle: m.t, gameId: g.id, names, headline: r.headline, label: r.label, verdict: titleFor(m, r.headline), rows: m.k !== 'text' || m.sc === 'same' ? rows : [], analysis: an?.data, link: `${baseUrl(req)}/?game=${g.id}` }))) sent++;
+  }
   json(res, 200, { sent });
 }
 
 async function myGames(req, res, u) {
-  json(res, 200, { games: (u.games || []).filter(x => MODE[x.mode]) });
+  const rows = await all(
+    `select g.id, g.mode, g.status, p.joined_at from nous_deux.players p join nous_deux.games g on g.id = p.game_id
+     where p.user_id = $1 order by p.joined_at desc limit 40`, [u.id]);
+  json(res, 200, { games: rows.filter(r => MODE[r.mode]).map(r => ({ id: r.id, mode: r.mode, status: r.status, at: r.joined_at })) });
 }
 
 /* ---------- admin ---------- */
 async function adminOverview(req, res) {
-  const ids = await kv.zrev('games', 300);
-  const games = (await Promise.all(ids.map(async id => {
-    const g = await kv.getJSON(gKey(id)); if (!g || !MODE[g.mode]) return null;
-    const pl = (await loadPlayers(id)).map(p => ({ id: p.id, name: p.name, joinedAt: p.joinedAt, ans: p.ans || {}, answered: Object.keys(p.ans || {}).map(Number) }));
-    return { g, pl, an: await kv.getJSON(aKey(id)) };
-  }))).filter(Boolean);
-  const uids = await kv.zrev('users', 1000);
-  const users = (await Promise.all(uids.map(id => kv.getJSON('user:' + id)))).filter(Boolean).map(u => ({ ...publicUser(u), games: (u.games || []).length }));
-  json(res, 200, { games, users });
+  const games = (await all('select * from nous_deux.games order by created_at desc limit 300')).map(toGame).filter(g => MODE[g.mode]);
+  const ids = games.map(g => g.id);
+  const players = ids.length ? await all('select game_id, user_id, name, joined_at, ans from nous_deux.players where game_id = any($1::text[]) order by joined_at', [ids]) : [];
+  const analyses = ids.length ? await all('select game_id, data from nous_deux.analyses where game_id = any($1::text[])', [ids]) : [];
+  const out = games.map(g => ({
+    g,
+    pl: players.filter(p => p.game_id === g.id).map(p => ({ id: p.user_id, name: p.name, joinedAt: p.joined_at, ans: p.ans || {}, answered: Object.keys(p.ans || {}).map(Number) })),
+    an: (a => a && { data: a.data })(analyses.find(a => a.game_id === g.id)),
+  }));
+  const users = (await all(
+    `select u.*, (select count(*)::int from nous_deux.players p where p.user_id = u.id) as games
+     from nous_deux.users u order by u.created_at desc limit 1000`)).map(r => ({ ...publicUser(toUser(r)), games: r.games }));
+  json(res, 200, { games: out, users });
 }
 
 /* ---------- routeur ---------- */
@@ -291,7 +301,7 @@ export default async function handler(req, res) {
     const url = new URL(req.url, 'http://x');
     const path = url.pathname.replace(/^\/api/, '').replace(/\/$/, '') || '/';
     const method = req.method;
-    // protection CSRF : les écritures doivent être du JSON venant de notre propre page
+    // protection CSRF : les écritures doivent être du JSON venant de notre propre site
     if (method !== 'GET' && method !== 'HEAD') {
       if (!(req.headers['content-type'] || '').includes('application/json')) fail(415, 'Format non accepté.');
       const origin = req.headers.origin;
@@ -299,7 +309,11 @@ export default async function handler(req, res) {
     }
     const b = method === 'POST' || method === 'PATCH' ? await readBody(req) : {};
     let mm;
-    if (method === 'GET' && path === '/health') return json(res, 200, { ok: true, mail: mailReady(), ai: aiReady(), admin: !!adminEmail() });
+    if (method === 'GET' && path === '/health') {
+      let database = false, error;
+      try { await db(); await one('select 1 as ok'); database = true; } catch (e) { error = e.message; }
+      return json(res, database ? 200 : 503, { ok: database, database, mail: mailReady(), ai: aiReady(), admin: !!adminEmail(), ...(error ? { error } : {}) });
+    }
     if (method === 'POST' && path === '/auth/register') return await register(req, res, b);
     if (method === 'POST' && path === '/auth/login') return await login(req, res, b);
     if (method === 'POST' && path === '/auth/logout') { clearSession(req, res); return json(res, 200, { ok: true }); }
@@ -309,11 +323,16 @@ export default async function handler(req, res) {
     if (method === 'GET' && path === '/auth/me') { const u = await currentUser(req); return json(res, 200, { user: u ? publicUser(u) : null }); }
 
     const u = await needUser(req);
-    if (method === 'POST' && path === '/auth/resend') { await limit('resend:' + u.id, 3, 3600); if (u.verified) return json(res, 200, { ok: true }); const ok = await sendVerify(req, u); return json(res, ok ? 200 : 503, ok ? { ok } : { error: 'L\'envoi d\'emails n\'est pas configuré sur le serveur.' }); }
+    if (method === 'POST' && path === '/auth/resend') {
+      await limit('resend:' + u.id, 3, 3600);
+      if (u.verified) return json(res, 200, { ok: true });
+      if (!mailReady()) fail(503, 'L\'envoi d\'emails n\'est pas configuré sur le serveur.');
+      return json(res, 200, { ok: await sendVerify(req, u) });
+    }
     if (method === 'PATCH' && path === '/profile') {
-      const fresh = await kv.getJSON('user:' + u.id);
-      fresh.prenom = str(b.prenom, 30, 'Le prénom'); fresh.nom = str(b.nom, 40, 'Le nom'); fresh.city = str(b.city, 40, 'La ville', false);
-      await kv.setJSON('user:' + u.id, fresh); return json(res, 200, { user: publicUser(fresh) });
+      const row = await one('update nous_deux.users set prenom = $2, nom = $3, city = $4 where id = $1 returning *',
+        [u.id, str(b.prenom, 30, 'Le prénom'), str(b.nom, 40, 'Le nom'), str(b.city, 40, 'La ville', false)]);
+      return json(res, 200, { user: publicUser(toUser(row)) });
     }
     if (method === 'GET' && path === '/games/mine') return await myGames(req, res, u);
     if (method === 'POST' && path === '/games') return await createGame(req, res, u, b);

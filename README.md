@@ -15,7 +15,7 @@ Jeux de couple en direct : chacun joue sur son téléphone, les réponses se ré
 ## Technologies
 
 - **Interface :** React 18 + Vite, mobile d'abord (cartes à glisser, barre d'onglets, style application de rencontre)
-- **Serveur :** Node.js (fonction serverless Vercel), Upstash Redis, bcrypt, sessions JWT, nodemailer
+- **Serveur :** Node.js (fonction serverless Vercel), Postgres Supabase (`pg`), bcrypt, sessions JWT, nodemailer
 - **Analyse :** API Claude (facultatif)
 
 ## Structure
@@ -25,7 +25,10 @@ src/                React : App.jsx, lib.jsx, styles.css
 src/screens/        Auth, Discover (cartes), MyGames, Profile, GameRoom (partie en direct), Admin
 shared/content.js   questions et calculs, partagés entre React et le serveur
 api/index.js        API (une seule fonction Vercel)
-lib/                stockage Redis, sessions, emails, analyse
+lib/db.js           connexion Postgres + création automatique des tables
+lib/schema.js       tables (aussi dans db/schema.sql)
+lib/mail.js         emails personnalisés
+lib/                sessions, analyse
 vite.config.js      en développement, l'API tourne dans le serveur Vite
 ```
 
@@ -37,16 +40,17 @@ cp .env.example .env   # puis remplis les valeurs
 npm run dev            # http://localhost:3000 (interface + API)
 ```
 
-Sans Redis configuré, les données sont gardées en mémoire et disparaissent à l'arrêt du serveur.
+Sans `DATABASE_URL`, une vraie base Postgres tourne en mémoire (PGlite) : pratique pour tester, mais vidée à l'arrêt.
 
 ## Déployer sur Vercel
 
 1. Sur [vercel.com](https://vercel.com), **Add New > Project**, importe ce dépôt GitHub. Vercel détecte Vite tout seul (build : `npm run build`, dossier : `dist`).
-2. Dans le projet, **Storage** (ou **Marketplace**) > **Upstash Redis** > crée une base et relie-la au projet. Les variables `KV_REST_API_URL` et `KV_REST_API_TOKEN` sont ajoutées toutes seules.
+2. Dans Supabase, **Connect** > **Transaction pooler** : copie l'adresse (port 6543). C'est ta `DATABASE_URL`. Rien d'autre à faire : les tables se créent toutes seules dans le schéma `nous_deux`.
 3. Dans **Settings > Environment Variables**, ajoute :
 
 | Variable | Valeur |
 | --- | --- |
+| `DATABASE_URL` | la connexion Supabase (étape 2) |
 | `JWT_SECRET` | 32 caractères aléatoires ou plus (`openssl rand -base64 48`) |
 | `ADMIN_EMAIL` | ton email : ce compte sera le seul administrateur |
 | `APP_URL` | l'adresse du site, ex. `https://nous-deux.vercel.app` |
@@ -61,12 +65,16 @@ Sans Redis configuré, les données sont gardées en mémoire et disparaissent �
 4. **Deployments > Redeploy** pour prendre en compte les variables.
 5. Inscris-toi sur le site avec l'email `ADMIN_EMAIL`, puis clique le lien reçu par email : le bouton **Tableau de bord** apparaît.
 
-Vérification rapide : `https://ton-site/api/health` indique si l'email, l'IA et l'admin sont configurés.
+Vérification rapide : `https://ton-site/api/health` indique si la base, l'email, l'IA et l'admin sont prêts.
 
 ## Sécurité
+
+- Les tables sont dans le schéma `nous_deux`, que l'API publique de Supabase n'expose pas, avec la sécurité par ligne (RLS) activée : seul le serveur y accède.
 
 - Les secrets restent dans les variables d'environnement, jamais dans le code (`.env` est ignoré par Git).
 - Mots de passe hachés avec bcrypt ; sessions en cookie `HttpOnly`, `Secure`, `SameSite=Lax`, invalidées après un changement de mot de passe.
 - Le rôle admin est vérifié côté serveur : il faut l'email `ADMIN_EMAIL` **et** que cet email soit confirmé.
-- Limites d'essais sur la connexion, l'inscription, les emails et l'analyse.
+- Limites d'essais sur la connexion, l'inscription, les emails et l'analyse (stockées en base, partagées entre les serveurs).
+- Réponses enregistrées de façon atomique : impossible de répondre deux fois ou de voir la réponse de l'autre avant d'avoir répondu.
+- Emails : confirmation, bienvenue, mot de passe oublié, alerte de changement de mot de passe, invitation, résultats.
 - Les écritures n'acceptent que du JSON venant du site lui-même (protection CSRF).
