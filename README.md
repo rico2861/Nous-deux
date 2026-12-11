@@ -23,7 +23,7 @@ lib/ai.js           analyse avec l'API Claude
 public/index.html   interface
 public/app.js       logique de l'interface
 public/content.js   questions et calculs, partagés avec le serveur
-server.js           serveur local
+scripts/dev-server.js  serveur local
 ```
 
 ## Lancer en local
@@ -66,4 +66,4 @@ Vérification rapide : `https://ton-site/api/health` indique si l'email, l'IA et
 - Mots de passe hachés avec bcrypt ; sessions en cookie `HttpOnly`, `Secure`, `SameSite=Lax`, invalidées après un changement de mot de passe.
 - Le rôle admin est vérifié côté serveur : il faut l'email `ADMIN_EMAIL` **et** que cet email soit confirmé.
 - Limites d'essais sur la connexion, l'inscription, les emails et l'analyse.
-- Les écritures n'acceptent que du JSON venant du site lui-même (protection CSRF), et la page interdit d'être intégrée ailleurs.
+- Les écritures n'acceptent que du JSON venant du site lui-même (protection CSRF).
