@@ -5,7 +5,7 @@ import { kv } from '../lib/store.js';
 import { currentUser, setSession, clearSession, publicUser, roleOf, adminEmail } from '../lib/auth.js';
 import { sendMail, layout, mailReady } from '../lib/mail.js';
 import { analyze, aiReady } from '../lib/ai.js';
-import { MODE, range, compute, titleFor, validAnswer } from '../public/content.js';
+import { MODE, range, compute, titleFor, validAnswer } from '../shared/content.js';
 
 class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 const fail = (s, m) => { throw new HttpError(s, m); };

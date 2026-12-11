@@ -12,18 +12,21 @@ Jeux de couple en direct : chacun joue sur son téléphone, les réponses se ré
 - scores (complicité, fidélité, connaissance), analyse intelligente avec l'API Claude (facultatif), résultats envoyés par email ;
 - un seul administrateur, défini par `ADMIN_EMAIL` : tableau de bord, recherche, statistiques, toutes les réponses.
 
+## Technologies
+
+- **Interface :** React 18 + Vite, mobile d'abord (cartes à glisser, barre d'onglets, style application de rencontre)
+- **Serveur :** Node.js (fonction serverless Vercel), Upstash Redis, bcrypt, sessions JWT, nodemailer
+- **Analyse :** API Claude (facultatif)
+
 ## Structure
 
 ```
+src/                React : App.jsx, lib.jsx, styles.css
+src/screens/        Auth, Discover (cartes), MyGames, Profile, GameRoom (partie en direct), Admin
+shared/content.js   questions et calculs, partagés entre React et le serveur
 api/index.js        API (une seule fonction Vercel)
-lib/store.js        base Upstash Redis (mémoire en local si non configurée)
-lib/auth.js         sessions, rôles
-lib/mail.js         emails SMTP (nodemailer)
-lib/ai.js           analyse avec l'API Claude
-public/index.html   interface
-public/app.js       logique de l'interface
-public/content.js   questions et calculs, partagés avec le serveur
-scripts/dev-server.js  serveur local
+lib/                stockage Redis, sessions, emails, analyse
+vite.config.js      en développement, l'API tourne dans le serveur Vite
 ```
 
 ## Lancer en local
@@ -31,14 +34,14 @@ scripts/dev-server.js  serveur local
 ```bash
 npm install
 cp .env.example .env   # puis remplis les valeurs
-npm run dev            # http://localhost:3000
+npm run dev            # http://localhost:3000 (interface + API)
 ```
 
 Sans Redis configuré, les données sont gardées en mémoire et disparaissent à l'arrêt du serveur.
 
 ## Déployer sur Vercel
 
-1. Sur [vercel.com](https://vercel.com), **Add New > Project**, importe ce dépôt GitHub. Garde les réglages par défaut.
+1. Sur [vercel.com](https://vercel.com), **Add New > Project**, importe ce dépôt GitHub. Vercel détecte Vite tout seul (build : `npm run build`, dossier : `dist`).
 2. Dans le projet, **Storage** (ou **Marketplace**) > **Upstash Redis** > crée une base et relie-la au projet. Les variables `KV_REST_API_URL` et `KV_REST_API_TOKEN` sont ajoutées toutes seules.
 3. Dans **Settings > Environment Variables**, ajoute :
 

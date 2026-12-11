@@ -1,14 +1,18 @@
 {
-  "outputDirectory": "public",
+  "outputDirectory": "dist",
   "rewrites": [
     {
       "source": "/api/(.*)",
       "destination": "/api/index"
+    },
+    {
+      "source": "/((?!api/|assets/).*)",
+      "destination": "/index.html"
     }
   ],
   "functions": {
     "api/index.js": {
-      "includeFiles": "public/content.js",
+      "includeFiles": "shared/**",
       "maxDuration": 30
     }
   },
@@ -30,5 +34,7 @@
         }
       ]
     }
-  ]
+  ],
+  "buildCommand": "npm run build",
+  "framework": "vite"
 }

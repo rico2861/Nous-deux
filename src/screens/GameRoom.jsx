@@ -1,0 +1,258 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { MODE, range, itemOf, pickQs, labelOf as labelRaw, compute, titleFor } from '../../shared/content.js';
+import { api, store, burst, useToast, Avatar, Icon } from '../lib.jsx';
+
+// Une partie en direct : salle d'attente, questions, révélation, résultats.
+export default function GameRoom({ id, me, onExit, onOpen }) {
+  const toast = useToast();
+  const [view, setView] = useState(null); // { game, players, analysis, ai, mail }
+  const [err, setErr] = useState('');
+  const [online, setOnline] = useState(true);
+  const [idx, setIdxState] = useState(() => store.get('nd-v-' + id, 0));
+  const [pending, setPending] = useState({}); // réponses envoyées pas encore confirmées
+  const [temp, setTemp] = useState(null);
+  const [text, setText] = useState('');
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiErr, setAiErr] = useState('');
+  const cheered = useRef('');
+  const exitRef = useRef(onExit); exitRef.current = onExit;
+
+  const setIdx = v => { setIdxState(v); store.set('nd-v-' + id, v); window.scrollTo(0, 0); };
+  const apply = useCallback(d => {
+    if (!d.member) return;
+    setView(d);
+    setPending(p => { const mine = d.players.find(x => x.id === me.id); const q = { ...p }; for (const k of Object.keys(q)) if (mine?.answered.includes(+k)) delete q[k]; return q; });
+  }, [me.id]);
+
+  // entrer dans la partie, puis suivre en direct
+  useEffect(() => {
+    let stop = false, t;
+    api(`/games/${id}/join`, {}).then(apply).catch(x => { setErr(x.message); });
+    const tick = async () => {
+      if (stop) return;
+      if (!document.hidden) {
+        try { apply(await api('/games/' + id)); setOnline(true); }
+        catch (x) { setOnline(false); if (x.status === 401) return exitRef.current(); }
+      }
+      t = setTimeout(tick, 1500);
+    };
+    t = setTimeout(tick, 1500);
+    return () => { stop = true; clearTimeout(t); };
+  }, [id, apply]);
+
+  if (err) return <div className="shell"><Top title="Partie" sub={id} onBack={onExit} /><div className="empty"><p className="err">{err}</p><button className="btn" onClick={onExit}>Retour</button></div></div>;
+  if (!view) return <div className="shell"><Top title="Chargement…" sub={id} onBack={onExit} /><p className="pulse" style={{ textAlign: 'center', marginTop: 60 }}>Connexion à la partie…</p></div>;
+
+  const { game: G, players } = view;
+  const m = MODE[G.mode], N = G.qs.length;
+  const has = (p, i) => p.answered.includes(i) || (p.id === me.id && pending[i] !== undefined);
+  const valOf = (p, i) => (p.id === me.id && pending[i] !== undefined ? pending[i] : p.ans?.[i]);
+  const label = (i, v) => labelRaw(G, players, i, v);
+  const targetOf = pid => { const k = players.findIndex(p => p.id === pid); return players.length > 1 ? players[(k + 1) % players.length] : null; };
+  const mine = players.find(p => p.id === me.id) || { answered: [], ans: {} };
+
+  async function answer(value) {
+    const i = idx;
+    setPending(p => ({ ...p, [i]: value })); setTemp(null); setText(''); // affiché tout de suite
+    try { apply(await api(`/games/${id}/answer`, { i, value })); }
+    catch (x) { if (x.status !== 409) setPending(p => { const q = { ...p }; delete q[i]; return q; }); toast(x.message, false); }
+  }
+
+  const top = <Top title={m.t} sub={G.id} onBack={onExit} online={online} />;
+
+  /* ----- salle d'attente ----- */
+  if (G.status === 'lobby') return (
+    <div className="shell">{top}<Lobby G={G} players={players} me={me} mail={view.mail} onStart={async () => { try { apply(await api(`/games/${id}/start`, {})); } catch (x) { toast(x.message, false); } }} /></div>
+  );
+
+  /* ----- résultats ----- */
+  if (idx >= N) return (
+    <div className="shell">{top}
+      <Results G={G} players={players} view={view} me={me} has={has} valOf={valOf} label={label} aiBusy={aiBusy} aiErr={aiErr}
+        onAI={async () => { setAiBusy(true); setAiErr(''); try { const d = await api(`/games/${id}/analyze`, {}); setView(v => ({ ...v, analysis: d.analysis })); } catch (x) { setAiErr(x.message); } setAiBusy(false); }}
+        onMail={async () => { try { const d = await api(`/games/${id}/email-results`, {}); toast(d.sent ? 'Résultats envoyés par email' : 'Personne n\'a encore confirmé son email', !!d.sent); } catch (x) { toast(x.message, false); } }}
+        onReplay={async () => { try { const d = await api('/games', { mode: G.mode, qs: pickQs(G.mode) }); onOpen(d.game.id); } catch (x) { toast(x.message, false); } }}
+        onExit={onExit} />
+    </div>
+  );
+
+  /* ----- question ----- */
+  const i = idx, it = itemOf(G, i);
+  const progress = <div className="progress" aria-label={`Question ${i + 1} sur ${N}`}><i style={{ width: (i / N * 100) + '%' }} /></div>;
+  const qcard = <div className="qcard fade" key={'q' + i}><span className="tag">{it.tag || `Question ${i + 1} / ${N}`}</span><h2>{it.q}</h2></div>;
+  const waiting = <People players={players} me={me} done={p => has(p, i)} />;
+
+  if (!has(mine, i)) {
+    let body;
+    if (m.k === 'text') body = (
+      <form onSubmit={e => { e.preventDefault(); if (text.trim()) answer(text.trim().slice(0, 600)); }}>
+        <label className="lbl" htmlFor="txt">Ta réponse</label>
+        <textarea id="txt" className="field" maxLength={600} placeholder="Écris ta réponse…" value={text} onChange={e => setText(e.target.value)} />
+        <button className="btn full" style={{ marginTop: 12 }} disabled={!text.trim()}>Envoyer ma réponse</button>
+      </form>
+    );
+    else if (m.k === 'know') {
+      const tg = targetOf(me.id);
+      body = <>
+        <p className="lbl">Pour toi</p>
+        <div className="opts">{it.o.map((o, k) => <button key={k} className={'opt' + (temp?.s === k ? ' sel' : '')} onClick={() => setTemp({ s: k })}>{o}</button>)}</div>
+        {temp && <><p className="lbl" style={{ marginTop: 18 }}>Et {tg ? tg.name : 'l\'autre'}, à ton avis ?</p>
+          <div className="opts fade">{it.o.map((o, k) => <button key={k} className="opt" onClick={() => answer({ s: temp.s, g: k })}>{o}</button>)}</div></>}
+      </>;
+    } else {
+      const opts = m.k === 'who' ? players.map(p => ({ v: p.id, t: p.name })) : it.o.map((t, k) => ({ v: k, t }));
+      body = <div className="opts">{opts.map(o => <button key={o.v} className="opt" onClick={() => answer(o.v)}>{o.t}</button>)}</div>;
+    }
+    return <div className="shell">{top}{progress}{qcard}{body}{waiting}</div>;
+  }
+
+  const all = players.length > 1 && players.every(p => has(p, i));
+  if (!all) return (
+    <div className="shell">{top}{progress}{qcard}
+      <div className="card"><span className="small">Ta réponse</span><p style={{ margin: '4px 0 0', fontWeight: 800 }}>{label(i, valOf(mine, i))}</p></div>
+      {players.length < 2 ? <p className="small" style={{ marginTop: 16 }}>En attente d'un autre joueur. Partage le code {G.id}.</p> : waiting}
+      <div className="row"><button className="btn ghost" onClick={() => setIdx(i + 1)}>Continuer sans attendre</button></div>
+    </div>
+  );
+  if (players.some(p => p.id !== me.id && p.ans?.[i] == null)) return <div className="shell">{top}{progress}<p className="pulse" style={{ textAlign: 'center', marginTop: 50 }}>Révélation des réponses…</p></div>;
+
+  return (
+    <div className="shell">{top}{progress}{qcard}
+      <Reveal G={G} m={m} i={i} it={it} players={players} valOf={valOf} label={label} targetOf={targetOf} cheered={cheered} />
+      <div className="row" style={{ marginTop: 16 }}><button className="btn" onClick={() => setIdx(i + 1)}>{i + 1 < N ? 'Question suivante' : 'Voir les résultats'}</button></div>
+    </div>
+  );
+}
+
+function Top({ title, sub, onBack, online = true }) {
+  return (
+    <header className="room-top">
+      <button className="back" onClick={onBack} aria-label="Retour"><Icon.back /></button>
+      <div className="t">{title}<small>{sub}</small></div>
+      <span className={'live ' + (online ? 'ok' : 'bad')}><i />{online ? 'En direct' : 'Hors ligne'}</span>
+    </header>
+  );
+}
+
+function People({ players, me, done }) {
+  return (
+    <div className="people">{players.map(p => (
+      <div key={p.id} className="person"><Avatar id={p.id} name={p.name} />{p.name}{p.id === me.id ? ' (toi)' : ''}
+        <span className={'st ' + (done(p) ? 'ok' : 'pulse')}>{done(p) ? 'a répondu' : 'réfléchit…'}</span></div>
+    ))}</div>
+  );
+}
+
+function Lobby({ G, players, me, mail, onStart }) {
+  const toast = useToast();
+  const [email, setEmail] = useState('');
+  const [sending, setSending] = useState(false);
+  const link = `${location.origin}/?game=${G.id}`;
+  const msg = `Je t'invite à jouer à « ${MODE[G.mode].t} » avec moi sur Nous deux.\nCode de la partie : ${G.id}\nOuvre ce lien, tu entreras directement dans la partie : ${link}`;
+  const host = G.host === me.id;
+  async function share() {
+    if (navigator.share) { try { await navigator.share({ title: 'Nous deux', text: msg }); return; } catch { /* annulé */ } }
+    try { await navigator.clipboard.writeText(msg); toast('Invitation copiée'); } catch { toast('Copie impossible, sélectionne le texte', false); }
+  }
+  async function invite(e) {
+    e.preventDefault(); if (!/^\S+@\S+\.\S+$/.test(email.trim())) return toast('Écris un email valide', false);
+    setSending(true);
+    try { await api(`/games/${G.id}/invite`, { email: email.trim() }); toast('Invitation envoyée à ' + email.trim()); setEmail(''); } catch (x) { toast(x.message, false); }
+    setSending(false);
+  }
+  return (
+    <div style={{ textAlign: 'center' }} className="fade">
+      <h1 className="title">Ta partie est prête</h1>
+      <div className="code">{G.id}</div>
+      <p style={{ color: 'var(--mute)', margin: '0 0 14px' }}>Invite ton amour : en ouvrant le lien, il ou elle entre directement dans la partie.</p>
+      <button className="btn full" onClick={share}>Envoyer l'invitation</button>
+      {mail && <form className="join" style={{ marginTop: 12 }} onSubmit={invite} noValidate>
+        <label htmlFor="inv" style={{ position: 'absolute', left: -9999 }}>Email de la personne à inviter</label>
+        <input id="inv" className="field" type="email" placeholder="Ou par email : son adresse" value={email} onChange={e => setEmail(e.target.value)} maxLength={200} />
+        <button className="btn dark" disabled={sending}>{sending ? '…' : 'Envoyer'}</button>
+      </form>}
+      <textarea className="invite" readOnly value={msg} aria-label="Message d'invitation" style={{ marginTop: 12 }} />
+      <div className="people" style={{ textAlign: 'left' }}>
+        {players.map(p => <div key={p.id} className="person"><Avatar id={p.id} name={p.name} />{p.name}{p.id === G.host ? ' · crée la partie' : ''}<span className="st ok">connecté(e)</span></div>)}
+        {players.length < 2 && <div className="person pulse" style={{ color: 'var(--mute)' }}>En attente de ton invité(e)…</div>}
+      </div>
+      {host ? <button className="btn full" disabled={players.length < 2} onClick={onStart}>Lancer la partie</button>
+        : <p className="pulse" style={{ fontWeight: 800 }}>{G.hostName} va lancer la partie…</p>}
+    </div>
+  );
+}
+
+function Reveal({ G, m, i, it, players, valOf, label, targetOf, cheered }) {
+  const vals = players.map(p => valOf(p, i));
+  let verdict = '', color = 'var(--ink)', same = false;
+  if (m.k === 'know') {
+    return <div className="card fade"><div className="answers">{players.map(p => {
+      const tg = targetOf(p.id), a = valOf(p, i), tv = tg && valOf(tg, i), ok = tv && a.g === tv.s;
+      return <div key={p.id}><small>{p.name}</small>{it.o[a.s]}<br /><span className="small">A deviné pour {tg?.name} : {it.o[a.g]} — <b style={{ color: ok ? 'var(--leaf)' : 'var(--rose)' }}>{ok ? 'juste' : 'raté'}</b></span></div>;
+    })}</div></div>;
+  }
+  if (m.sc === 'quiz') verdict = 'Bonne réponse : ' + it.o[it.ok];
+  else if (m.sc === 'fid') { const mn = Math.min(...vals.map(v => it.p[v])); verdict = mn >= 3 ? 'Réponses très fidèles' : mn >= 2 ? 'Plutôt rassurant' : 'À en parler ensemble'; color = mn >= 2 ? 'var(--leaf)' : 'var(--rose)'; }
+  else if (m.sc === 'same') { const n = vals.map(v => String(v).toLowerCase().replace(/[^a-z0-9à-ÿ]/g, '')); same = n.every(x => x && x === n[0]); verdict = same ? 'Même chanson !' : 'Chacun sa chanson'; }
+  else if (m.k !== 'text') { same = vals.every(v => v === vals[0]); verdict = same ? "C'est un match !" : 'Pas pareil'; color = same ? 'var(--rose)' : 'var(--mute)'; }
+  if (same && cheered.current !== G.id + i) { cheered.current = G.id + i; setTimeout(() => burst(40), 50); }
+  return (
+    <div className="card fade">
+      {same && <div className="match"><div className="pair">{players.slice(0, 3).map(p => <Avatar key={p.id} id={p.id} name={p.name} />)}</div></div>}
+      {verdict && <p className="verdict" style={{ color, textAlign: same ? 'center' : 'left' }}>{verdict}</p>}
+      <div className="answers">{players.map(p => {
+        const v = valOf(p, i);
+        return <div key={p.id}><small>{p.name}</small>{label(i, v)}{m.sc === 'quiz' && <> — <b style={{ color: v === it.ok ? 'var(--leaf)' : 'var(--rose)' }}>{v === it.ok ? 'juste' : 'faux'}</b></>}</div>;
+      })}</div>
+      {m.k === 'text' && <p className="small" style={{ margin: '10px 0 0' }}>Prenez un moment pour réagir à vos réponses.</p>}
+    </div>
+  );
+}
+
+function Results({ G, players, view, has, valOf, label, aiBusy, aiErr, onAI, onMail, onReplay, onExit }) {
+  const m = MODE[G.mode], N = G.qs.length, r = compute(G, players);
+  const d = view.analysis?.data;
+  const head = r.headline != null ? r.headline : d ? d.score : null;
+  const bars = r.per.length ? r.per : r.pairs.map(p => ({ n: `${p.a} et ${p.b}`, v: p.pct }));
+  const fired = useRef(false);
+  useEffect(() => { if (!fired.current && head != null && head >= 50) { fired.current = true; burst(70); } }, [head]);
+  return (
+    <div className="fade">
+      <div style={{ textAlign: 'center' }}>
+        <div className="match"><div className="pair">{players.slice(0, 3).map(p => <Avatar key={p.id} id={p.id} name={p.name} />)}</div></div>
+        {head != null && <><div className="ring" style={{ '--p': head }}><span>{head}%</span></div><p className="small" style={{ margin: 0 }}>{r.headline != null ? r.label : 'score de la relation'}</p></>}
+        <h1 className="title" style={{ marginTop: 10 }}>{titleFor(m, head)}</h1>
+        {G.status !== 'done' && <p className="small pulse">Certaines réponses manquent encore : les résultats se mettent à jour en direct.</p>}
+      </div>
+      {bars.length > 0 && (m.k !== 'text' || m.sc === 'same') && <div className="card"><div className="bars">{bars.map(x => <div key={x.n}><span>{x.n}</span><i><b style={{ width: x.v + '%' }} /></i><span>{x.v}%</span></div>)}</div></div>}
+      {d ? (
+        <div className="ai">
+          <h3>{d.titre || 'Analyse de la relation'}</h3><p>{d.resume}</p>
+          {d.forces?.length > 0 && <><b>Vos forces</b><ul>{d.forces.map((x, k) => <li key={k}>{x}</li>)}</ul></>}
+          {d.a_travailler?.length > 0 && <><b>À travailler ensemble</b><ul>{d.a_travailler.map((x, k) => <li key={k}>{x}</li>)}</ul></>}
+          {d.conseil && <p><b>Conseil :</b> {d.conseil}</p>}
+          {d.prochain_jeu && <p><b>Prochain jeu conseillé :</b> {d.prochain_jeu}</p>}
+          <p className="small" style={{ color: 'inherit', opacity: .75 }}>Analyse faite à partir de vos réponses uniquement. Elle peut se tromper.</p>
+          {view.ai && <button className="btn sm" disabled={aiBusy} onClick={onAI}>{aiBusy ? 'Analyse en cours…' : 'Refaire l\'analyse'}</button>}
+        </div>
+      ) : view.ai && (
+        <div className="ai">
+          <h3>Analyse intelligente</h3>
+          <p>Une lecture réaliste et bienveillante de vos réponses : forces, points à travailler et un conseil concret.</p>
+          {aiErr && <p><b>{aiErr}</b></p>}
+          <button className="btn" disabled={aiBusy || players.length < 2} onClick={onAI}>{aiBusy ? 'Analyse en cours…' : 'Analyser notre relation'}</button>
+        </div>
+      )}
+      {view.mail && <div className="row"><button className="btn ghost" onClick={onMail}>Recevoir les résultats par email</button></div>}
+      <h3 className="sect">Toutes les réponses</h3>
+      <div className="list">{range(N).map(i => (
+        <details key={i} className="rq"><summary>{itemOf(G, i).q}</summary><div className="answers">{players.map(p => {
+          const v = valOf(p, i);
+          return <div key={p.id}><small>{p.name}</small>{v != null ? label(i, v) : <i>{has(p, i) ? 'réponse cachée tant que tu n\'as pas répondu' : 'pas encore répondu'}</i>}{m.k === 'know' && v != null && <><br /><span className="small">Devine : {itemOf(G, i).o[v.g]}</span></>}</div>;
+        })}</div></details>
+      ))}</div>
+      {m.sc === 'fid' && <p className="small">Ce test aide à parler de vos limites et de votre vision de la fidélité. Il ne prouve rien : la confiance se voit surtout dans les actes, au quotidien.</p>}
+      <div className="row" style={{ marginTop: 18 }}><button className="btn" onClick={onReplay}>Rejouer</button><button className="btn ghost" onClick={onExit}>Autres jeux</button></div>
+    </div>
+  );
+}
