@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nous deux, le jeu</title>
+<meta name="description" content="Jeux de couple en direct : test de fidélité, Tu me connais, 36 questions, action ou vérité, et une analyse de votre relation.">
+<meta name="theme-color" content="#ffd56b">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 120 110%22%3E%3Cpath d=%22M60 100C20 72 6 50 12 30 18 10 44 6 60 28 76 6 102 10 108 30c6 20-8 42-48 70z%22 fill=%22%23ff6f5e%22/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Nunito:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fbf9f4,#141c18);--card:light-dark(#ffffff,#1d2722);--ink:light-dark(#21352b,#eef3ee);--mute:light-dark(#5f7267,#a9bcb0);--leaf:light-dark(#2f6b4f,#7fcaa0);--coral:#ff6f5e;--sun:#ffd56b;--line:light-dark(#e4e8e1,#2c3a32)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 Nunito,system-ui,sans-serif;overflow-x:clip;min-height:100svh}
+h1,h2,h3,.hand{font-family:Caveat,cursive;font-weight:700;line-height:1.05;margin:0}
+button,input,textarea,select{font:inherit;font-size:16px}
+button{cursor:pointer;min-height:48px;border-radius:16px;border:2px solid var(--ink);background:var(--ink);color:var(--bg);padding:0 22px;font-weight:800;transition:transform .12s,opacity .2s}
+button:active{transform:scale(.97)}button.alt{background:transparent;color:var(--ink)}button:disabled{opacity:.4;cursor:not-allowed}
+.field{width:100%;min-height:52px;border-radius:14px;border:2px solid var(--line);background:var(--card);color:var(--ink);padding:0 14px}
+textarea.field{padding:12px 14px;min-height:110px;resize:vertical}
+:focus-visible{outline:3px solid var(--coral);outline-offset:3px}
+.app{max-width:620px;margin:0 auto;padding:16px 18px 48px}.wide{max-width:1100px}
+.lbl{display:block;font-size:14px;color:var(--mute);font-weight:700;margin-bottom:4px}
+.small{font-size:13px;color:var(--mute)}.err{color:var(--coral);font-weight:700;font-size:15px;min-height:1.3em;margin:6px 0}
+.row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.screen{display:none;animation:in .3s ease-out}.screen.on{display:block}
+@keyframes in{from{opacity:0;transform:translateY(8px)}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-bottom:0}
+.logo{font-size:32px;color:var(--leaf);background:none;border:0;padding:0;min-height:auto}
+.top .acts{display:flex;gap:8px}.top .acts button{min-height:40px;padding:0 14px;font-size:14px;border-width:1.5px}
+.status{font-size:13px;font-weight:700;color:var(--mute);display:flex;align-items:center;gap:6px}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--mute)}.dot.ok{background:#3cb371}.dot.bad{background:var(--coral)}
+</style>
+<header class="app top" id="topbar">
+  <button class="logo hand" id="logo">Nous deux</button>
+  <div class="acts"><span class="status"><i class="dot" id="netdot"></i><span id="nettxt">Connexion…</span></span><button class="alt" id="adminBtn" hidden>Tableau de bord</button><button class="alt" id="acct" hidden>Déconnexion</button></div>
+</header>
+
+<style>
+.hero{border-radius:28px;background:var(--sun);color:#2a2414;padding:26px 24px 28px;position:relative;overflow:hidden;margin-top:12px}
+.hero h1{font-size:clamp(44px,11vw,62px);max-width:11ch}
+.hero p{margin:8px 0 0;max-width:32ch}
+.hero svg{position:absolute;right:-14px;bottom:-12px;width:132px}
+.who{background:var(--card);border:2px solid var(--line);border-radius:22px;padding:16px;margin:16px 0}
+.join{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;margin-top:10px}
+.sect{font-size:34px;margin:26px 0 10px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));gap:12px}
+.tile{display:flex;gap:14px;align-items:flex-start;text-align:left;background:var(--card);color:var(--ink);border:2px solid var(--line);border-radius:20px;padding:14px;min-height:auto;font-weight:400}
+.tile:hover{border-color:var(--leaf)}
+.tile b{display:block;font-size:17px;line-height:1.25}.tile small{display:block;color:var(--mute);font-size:14px;line-height:1.4;margin-top:2px}
+.mono{flex:none;width:48px;height:48px;border-radius:14px;display:grid;place-items:center;font-family:Caveat,cursive;font-size:26px;font-weight:700;color:#21352b}
+.tile.hot{border-color:var(--coral)}
+.consent{font-size:13px;color:var(--mute);margin:18px 0 0;text-align:center}
+.hello{display:flex;align-items:center;gap:14px}.hello b{font-size:20px}
+.av.big{width:52px;height:52px;font-size:22px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:800;flex:none}
+.link{background:none;border:0;color:var(--leaf);padding:0;min-height:32px;font-weight:700;text-decoration:underline;font-size:14px}
+.codebox2{margin-top:12px}.codebox2 summary{cursor:pointer;font-weight:700;color:var(--mute);font-size:15px;min-height:32px}
+.mine{display:grid;gap:8px;margin-top:6px}
+.mine button{display:flex;justify-content:space-between;gap:10px;background:var(--card);color:var(--ink);border:2px solid var(--line);font-weight:600;text-align:left;min-height:52px;padding:8px 14px}
+.mine small{color:var(--mute);font-weight:700}
+.auth{max-width:440px;margin:18px auto 0}
+.auth .hero{margin-top:0}
+.tabs2{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:var(--line);padding:5px;border-radius:18px;margin:18px 0}
+.tabs2 button{min-height:46px;border:0;background:transparent;color:var(--ink);font-size:15px;border-radius:14px}
+.tabs2 button[aria-pressed=true]{background:var(--card);box-shadow:0 2px 8px #0002}
+.inv{background:var(--card);border:2px solid var(--coral);border-radius:18px;padding:14px;margin-bottom:14px;font-weight:700}
+.pw{position:relative}.pw .field{padding-right:78px}.eye{position:absolute;right:6px;top:6px;min-height:40px;padding:0 12px;font-size:14px;background:var(--line);color:var(--ink);border:0;border-radius:10px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-bottom:12px}
+.meter{height:6px;border-radius:9px;background:var(--line);margin-top:8px;overflow:hidden}.meter i{display:block;height:100%;width:0;transition:width .3s,background .3s}
+.welcome{font-size:19px;margin:0 0 14px}
+.setup{border-color:var(--sun);margin:14px 0}
+.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,30px);opacity:0;background:var(--ink);color:var(--bg);padding:12px 20px;border-radius:14px;font-weight:700;z-index:20;transition:.35s;max-width:calc(100% - 32px);text-align:center}
+.toast.in{opacity:1;transform:translate(-50%,0)}.toast.bad{background:var(--coral);color:#fff}
+.users{display:grid;gap:8px}.users div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;background:var(--bg);border-radius:12px;padding:10px 12px}.users small{color:var(--mute);grid-column:1/-1}
+.chk{display:flex;gap:10px;align-items:flex-start;font-size:14px;color:var(--mute);margin:12px 0}.chk input{width:22px;height:22px;flex:none;margin-top:2px}
+</style>
+<main class="app">
+<section class="screen on" id="s-load"><p class="pulse" style="text-align:center;margin-top:30vh;font-family:Caveat,cursive;font-size:36px">Chargement de Nous deux…</p></section>
+<section class="screen" id="s-auth"><div class="auth">
+  <div class="hero"><h1>Nous deux</h1><p>Des jeux de couple en direct, chacun sur son téléphone. Découvrez-vous, riez, et testez votre complicité.</p></div>
+  <div id="invBanner"></div>
+  <div class="tabs2" role="group" aria-label="Connexion ou inscription"><button data-tab="login" aria-pressed="true">Se connecter</button><button data-tab="register" aria-pressed="false">Créer mon compte</button></div>
+  <div id="authBody"></div>
+  <p class="err" id="authErr"></p>
+  <p class="small" style="text-align:center">Ton mot de passe est chiffré : personne ne peut le lire, pas même l'administrateur.</p>
+</div></section>
+<section class="screen" id="s-home">
+  <div class="hero">
+    <h1>On se connaît vraiment ?</h1>
+    <p>Des jeux à deux, en direct, chacun sur son téléphone. Répondez, découvrez-vous, et recevez une analyse honnête de votre relation.</p>
+    <svg viewBox="0 0 120 110" aria-hidden="true"><path d="M60 100C20 72 6 50 12 30 18 10 44 6 60 28 76 6 102 10 108 30c6 20-8 42-48 70z" fill="#ff6f5e"/><path d="M38 30c-6 2-10 8-10 15" stroke="#fff" stroke-width="5" stroke-linecap="round" fill="none" opacity=".6"/><path d="M60 28c2-14 10-22 22-24" stroke="#2f6b4f" stroke-width="4" fill="none" stroke-linecap="round"/><path d="M78 6c8-4 16 0 18 6-8 4-16 2-18-6z" fill="#2f6b4f"/></svg>
+  </div>
+  <div class="who">
+    <div class="hello"><span class="av big" id="meAv">?</span><div><b id="hello">Bonjour</b><br><button class="link" id="editProfile">Modifier mon profil</button></div></div>
+    <details class="codebox2"><summary>J'ai un code de partie</summary>
+    <div class="join"><label for="joinCode" style="position:absolute;left:-9999px">Code de la partie</label><input class="field" id="joinCode" maxlength="40" placeholder="ND-XXXXX" autocomplete="off" style="text-transform:uppercase"><button id="joinBtn">Rejoindre</button></div></details>
+    <p class="err" id="homeErr"></p>
+  </div>
+  <div id="verifyBox"></div><div id="mine"></div>
+  <h2 class="sect">Lance une partie</h2>
+  <div class="tiles" id="tiles"></div>
+  <p class="consent">Vos réponses sont enregistrées dans la partie. Elles sont visibles par les joueurs de la partie et par la personne qui gère cette page.</p>
+</section>
+
+<style>
+.lobby{text-align:center;padding-top:10px}
+.lobby h2{font-size:40px;margin:6px 0}
+.gid{display:inline-block;font:800 clamp(30px,9vw,44px)/1 Nunito,sans-serif;letter-spacing:.06em;background:var(--sun);color:#2a2414;padding:14px 22px;border-radius:18px;margin:12px 0}
+.invite{width:100%;min-height:96px;border-radius:16px;border:2px dashed var(--leaf);background:var(--card);color:var(--ink);padding:12px;font-size:14px;resize:none}
+.plist{display:grid;gap:8px;margin:18px 0;text-align:left}
+.pl{display:flex;align-items:center;gap:12px;background:var(--card);border:2px solid var(--line);border-radius:16px;padding:10px 14px;font-weight:700}
+.av{flex:none;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:800}
+.pl .st{margin-left:auto;font-size:13px;color:var(--mute);font-weight:700}
+.pl .st.ok{color:var(--leaf)}
+.pulse{animation:pu 1.2s ease-in-out infinite}@keyframes pu{50%{opacity:.35}}
+</style>
+<section class="screen" id="s-game" aria-live="polite"></section>
+
+<style>
+.bar{height:8px;border-radius:9px;background:var(--line);overflow:hidden;margin:6px 0 16px}.bar i{display:block;height:100%;background:var(--leaf);transition:width .4s}
+.meta{display:flex;justify-content:space-between;gap:10px;font-size:14px;color:var(--mute);font-weight:700}
+.tag{display:inline-block;background:var(--leaf);color:var(--bg);border-radius:99px;padding:3px 12px;font-weight:800;font-size:13px;margin-bottom:10px}
+.tag.c{background:var(--coral);color:#fff}
+.q{font-family:Caveat,cursive;font-size:clamp(30px,8vw,40px);line-height:1.1;margin:0 0 18px}
+.opts{display:grid;gap:10px}
+.opt{background:var(--card);color:var(--ink);border:2px solid var(--line);text-align:left;font-weight:600;padding:13px 16px;min-height:56px;border-radius:16px}
+.opt:hover{border-color:var(--leaf)}.opt.sel{border-color:var(--leaf);background:color-mix(in srgb,var(--leaf) 14%,var(--card))}
+.box{background:var(--card);border:2px solid var(--line);border-radius:22px;padding:18px}
+.ans{display:grid;gap:8px;margin:14px 0}
+.ans div{border-radius:14px;padding:10px 12px;background:var(--bg);font-size:15px;overflow-wrap:anywhere}.ans small{display:block;color:var(--mute);font-weight:800;font-size:12px}
+.verdict{font-family:Caveat,cursive;font-size:38px;line-height:1;margin:4px 0}
+.ring{width:170px;aspect-ratio:1;margin:8px auto 4px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--coral) calc(var(--p)*1%),var(--line) 0)}
+.ring span{width:134px;aspect-ratio:1;border-radius:50%;background:var(--bg);display:grid;place-items:center;font-family:Caveat,cursive;font-size:52px}
+.hb{display:grid;gap:10px;margin:10px 0 0}
+.hb div{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr) 3.2em;gap:10px;align-items:center;font-weight:700;font-size:15px}
+.hb i{height:14px;border-radius:9px;background:var(--line);overflow:hidden}.hb i b{display:block;height:100%;background:var(--leaf);border-radius:9px}
+.ai{background:var(--leaf);color:var(--bg);border-radius:24px;padding:20px;margin:18px 0}
+.ai h3{font-size:34px}.ai ul{margin:6px 0 10px;padding-left:20px}.ai p{margin:8px 0}
+.ai button{background:var(--bg);color:var(--ink);border-color:var(--bg)}
+.recap{display:grid;gap:10px;margin:14px 0}
+.recap details{background:var(--card);border:2px solid var(--line);border-radius:16px;padding:12px 14px}
+.recap summary{cursor:pointer;font-weight:700;list-style:none}.recap summary::-webkit-details-marker{display:none}
+</style>
+
+<style>
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:12px;margin:14px 0}
+.kpi{background:var(--card);border:2px solid var(--line);border-radius:18px;padding:14px}
+.kpi b{display:block;font-size:34px;line-height:1.1}.kpi span{font-size:14px;color:var(--mute);font-weight:700}
+.kpi.hl{background:var(--sun);color:#2a2414;border-color:var(--sun)}.kpi.hl span{color:#5a4a1a}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:16px}
+.filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,12em);gap:10px;margin:16px 0}
+.glist{display:grid;gap:10px}
+.gi{background:var(--card);border:2px solid var(--line);border-radius:16px;padding:12px 14px}
+.gi summary{cursor:pointer;list-style:none;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px}
+.gi summary::-webkit-details-marker{display:none}
+.gi .id{font-weight:800;letter-spacing:.04em}.gi .sc{font-weight:800;color:var(--leaf);text-align:right}
+.gi .sub{grid-column:1/-1;font-size:14px;color:var(--mute)}
+</style>
+<section class="screen" id="s-admin"></section>
+</main>
+
+<canvas id="fx" aria-hidden="true" style="position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:9"></canvas>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

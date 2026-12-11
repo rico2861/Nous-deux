@@ -1,0 +1,102 @@
+/* Contenu des jeux, partagé entre le navigateur et le serveur. */
+const C=(q,o,extra)=>Object.assign({q,o},extra||{});
+export const MODES=[
+ {id:'fid',t:'Test de fidélité',s:'Ex qui écrit à minuit, collègue trop charmant. Score de fidélité et de confiance pour chacun.',k:'choice',sc:'fid',m:'F',c:'#ffd0c9',hot:1,items:[
+  ["Ton ex t'écrit « tu me manques » à minuit. Tu fais quoi ?",[["Je le dis à mon amour et je bloque",3],["Je réponds poliment que je suis en couple",2],["Je ne réponds pas, mais je garde ça pour moi",1],["Je réponds et on discute un peu",0]]],
+  ["Quelqu'un de très attirant te fait du charme en soirée.",[["Je coupe court, je suis pris(e)",3],["Je souris, mais je reste distant(e)",2],["Je laisse faire, ça flatte",1],["Je joue le jeu, ce n'est que du flirt",0]]],
+  ["Un(e) collègue t'invite à dîner en tête-à-tête.",[["Je refuse, ou je propose de venir à deux",3],["J'y vais et je préviens avant",2],["J'y vais sans en parler",1],["J'y vais et je fais en sorte qu'on ne le sache pas",0]]],
+  ["Une appli de rencontre traîne encore sur ton téléphone.",[["Je la supprime tout de suite",3],["Je la montre et on en rit ensemble",3],["Je l'avais oubliée, je la laisse",1],["Je la garde au cas où",0]]],
+  ["Pour toi, tromper, ça commence quand ?",[["Dès qu'on cache une conversation",3],["Avec un flirt appuyé",2],["Avec un baiser",1],["Seulement s'il se passe plus",0]]],
+  ["Tu reçois un message ambigu d'un(e) inconnu(e) sur les réseaux.",[["Je bloque et j'en parle",3],["J'ignore, tout simplement",2],["Je regarde son profil par curiosité",1],["Je réponds pour voir",0]]],
+  ["Si un jour tu ressentais une attirance pour quelqu'un d'autre…",[["Je prendrais mes distances avec cette personne",3],["Je t'en parlerais honnêtement",3],["Je garderais ça pour moi",1],["Je verrais où ça mène",0]]],
+  ["Tu sors avec des ami(e)s sans moi. Tu…",[["J'envoie des nouvelles pendant la soirée",3],["Je donne des nouvelles en rentrant",2],["Je profite, on parlera demain",1],["Je coupe mon téléphone toute la nuit",0]]],
+  ["Tu as fait une erreur qui pourrait me blesser. Tu…",[["J'avoue tout de suite, même si ça fait peur",3],["J'attends le bon moment pour en parler",2],["J'en parle seulement si tu demandes",1],["Je cache, ce que tu ne sais pas ne fait pas mal",0]]],
+  ["On est loin l'un de l'autre pendant 3 mois.",[["Appel tous les soirs, même court",3],["Messages tous les jours",2],["On s'appelle quand on peut",1],["Chacun vit sa vie, on se retrouve après",0]]],
+  ["Ton/ta meilleur(e) ami(e) critique notre couple.",[["Je défends notre couple, avec respect",3],["J'écoute, puis je t'en parle",2],["Je ne dis rien, ça me fait douter",1],["Je lui donne raison",0]]],
+  ["Quelqu'un te demande si tu es célibataire.",[["« Non, je suis très amoureux(se) »",3],["« Non », tout simplement",2],["Je réponds de façon floue",1],["« C'est compliqué »",0]]]
+ ].map(([q,o])=>C(q,o.map(x=>x[0]),{p:o.map(x=>x[1])}))},
+ {id:'know',t:'Tu me connais ?',s:'Réponds pour toi, puis devine sa réponse. Découvre qui connaît le mieux l\'autre.',k:'know',sc:'know',m:'?',c:'#fde2ec',hot:1,items:[
+  ["Ma saison préférée",["Printemps","Été","Automne","Hiver"]],
+  ["Ce qui me stresse le plus",["Le travail ou les études","L'argent","La famille","L'avenir"]],
+  ["Mon plat réconfort",["Riz collé aux pois","Pizza ou burger","Un dessert","La cuisine de ma mère"]],
+  ["Ce qui me fait me sentir aimé(e)",["Les mots doux","Les câlins","Les petites attentions","Le temps passé ensemble"]],
+  ["Le soir, je préfère",["Sortir","Rester à la maison","Appeler mes proches","Dormir tôt"]],
+  ["Mon plus grand rêve",["Voyager partout","Fonder une famille","Réussir ma carrière","Une vie simple et paisible"]],
+  ["Quand je suis triste, j'ai besoin",["Qu'on m'écoute","Qu'on me prenne dans les bras","Qu'on me change les idées","D'être seul(e) un moment"]],
+  ["Ma plus grande qualité",["Ma loyauté","Mon humour","Ma gentillesse","Ma détermination"]],
+  ["Mon petit défaut",["Têtu(e)","Jaloux(se)","Impatient(e)","Trop sensible"]],
+  ["Mes vacances idéales",["Plage et repos","Aventure","Villes et culture","En famille"]],
+  ["Ce que je remarque d'abord chez quelqu'un",["Le sourire","Les yeux","Le style","La façon de parler"]],
+  ["Ma musique du moment",["Kompa","Afro ou dancehall","R&B ou pop","Gospel ou chill"]]
+ ].map(([q,o])=>C(q,o))},
+ {id:'q36',t:'Les 36 questions',s:'Des questions de plus en plus intimes, en trois étapes, pour créer une vraie proximité.',k:'text',order:1,m:'36',c:'#fff1c7',items:[
+  ["Étape 1","Si tu pouvais dîner avec n'importe qui, vivant ou non, qui choisirais-tu ?"],["Étape 1","À quoi ressemblerait ta journée parfaite, du réveil au coucher ?"],["Étape 1","Pour quoi te sens-tu le plus reconnaissant(e) en ce moment ?"],["Étape 1","Si tu pouvais changer une chose dans ton enfance, ce serait quoi ?"],
+  ["Étape 2","Quel est ton souvenir le plus précieux ?"],["Étape 2","Qu'est-ce que l'amitié représente vraiment pour toi ?"],["Étape 2","Quel rêve as-tu depuis longtemps, et qu'est-ce qui t'empêche de le réaliser ?"],["Étape 2","De quoi es-tu le plus fier(e) dans ta vie ?"],
+  ["Étape 3","Complète : « J'aimerais avoir quelqu'un avec qui partager… »"],["Étape 3","Dis-moi honnêtement ce que tu apprécies déjà chez moi."],["Étape 3","Qu'est-ce qui te fait le plus peur dans une relation ?"],["Étape 3","Quand as-tu pleuré pour la dernière fois devant quelqu'un ?"]
+ ].map(([t,q])=>C(q,null,{tag:t}))},
+ {id:'truth',t:'Action ou vérité',s:'La version couple : on se confie, on rit, on relève de petits défis et on raconte.',k:'text',m:'AV',c:'#dff1e6',items:[
+  ["Vérité","Quelle a été ta première pensée en me voyant ?"],["Vérité","Qu'est-ce que tu n'as jamais osé me dire ?"],["Action","Envoie-moi un message vocal avec ta plus belle voix de radio, puis écris « fait »."],["Action","Écris-moi un poème de 4 lignes, maintenant."],["Vérité","Quel est ton plus grand regret amoureux ?"],["Action","Décris-moi en 3 mots, sans réfléchir."],["Vérité","As-tu déjà été jaloux(se) de quelqu'un de mon entourage ?"],["Action","Raconte notre histoire comme une bande-annonce de film."],["Vérité","Qu'est-ce qui te plaît le plus chez moi physiquement ?"],["Action","Invente-moi un surnom et explique pourquoi."]
+ ].map(([t,q])=>C(q,null,{tag:t}))},
+ {id:'never',t:"Je n'ai jamais",s:'Des aveux et des anecdotes. Découvre ce que l\'autre a déjà fait.',k:'choice',sc:'agree',m:'JN',c:'#e4e0f5',items:["menti pour éviter une dispute","regardé le téléphone de mon/ma partenaire en cachette","regardé le profil d'un(e) ex sur les réseaux","pleuré devant un film romantique","envoyé un message à la mauvaise personne","eu un vrai coup de foudre","fait semblant d'aimer un cadeau","oublié une date importante","écrit une lettre d'amour à la main","été jaloux(se) sans raison","dansé seul(e) dans ma chambre","dit « je t'aime » sans le penser"].map(x=>C("Je n'ai jamais… "+x,["Je l'ai déjà fait","Jamais"]))},
+ {id:'sync',t:'Même longueur d\'onde',s:'Vos goûts, vos rêves, vos envies. Pensez-vous pareil ?',k:'choice',sc:'agree',m:'ML',c:'#ffe1dc',items:[
+  ["Notre rendez-vous parfait",["Un pique-nique au soleil","Un dîner aux chandelles","Un film sous la couette","Une aventure improvisée"]],
+  ["Si on partait demain, on irait…",["À la plage","À la montagne","Dans une grande ville","N'importe où, ensemble"]],
+  ["Le meilleur moment de la journée à deux",["Le café du matin","Le repas du soir","Les discussions avant de dormir","Les messages en journée"]],
+  ["Un dimanche idéal",["Grasse matinée","Balade dans la nature","Cuisiner ensemble","Famille et amis"]],
+  ["Après une dispute, on se réconcilie avec…",["Un câlin sans rien dire","Une longue discussion","Un petit plat","Une blague"]],
+  ["Dans 10 ans, on se voit…",["Dans une maison avec jardin","En voyage partout","En ville","Là où la vie nous mènera"]],
+  ["Le cadeau qui ferait le plus plaisir",["Une lettre à la main","Une surprise organisée","Un objet attendu","Une journée rien que pour nous"]],
+  ["Ce soir on commande…",["Pizza","Sushi","Griot et bananes pesées","On cuisine nous-mêmes"]],
+  ["Le plus romantique, c'est…",["Danser dans la cuisine","Regarder les étoiles","Se tenir la main","S'écrire des mots secrets"]],
+  ["Combien d'enfants plus tard ?",["Aucun","Un","Deux","Trois ou plus"]]
+ ].map(([q,o])=>C(q,o))},
+ {id:'who',t:'Qui de nous deux ?',s:'Le plus jaloux, le plus têtu, le premier amoureux. Chacun désigne quelqu\'un.',k:'who',sc:'agree',m:'QN',c:'#d9ecf7',items:["Qui est le plus jaloux ?","Qui dit « je t'aime » en premier ?","Qui est le plus têtu ?","Qui s'endort devant les films ?","Qui est le plus romantique ?","Qui met le plus de temps à se préparer ?","Qui s'excuse en premier après une dispute ?","Qui chante le plus faux ?","Qui est tombé amoureux en premier ?","Qui est le plus câlin ?","Qui dépense le plus ?","Qui ferait la meilleure demande en mariage ?"].map(q=>C(q,null))},
+ {id:'blind',t:'Blind test amoureux',s:'Les chansons de votre histoire. Écris un titre, découvre le sien.',k:'text',sc:'same',m:'BT',c:'#f5e3d3',items:["La chanson qui te fait penser à moi (titre et artiste)","La chanson de notre premier moment ensemble","La chanson parfaite pour notre premier slow","La chanson que tu chantes sous la douche","Une chanson qui décrit notre couple","La chanson qui te rend nostalgique","La chanson pour notre mariage","La chanson qui te donne envie de danser avec moi"].map(q=>C(q,null))},
+ {id:'compli',t:'Défi des compliments',s:'Chacun son tour, un compliment précis et sincère. Interdit de faire générique.',k:'text',m:'DC',c:'#ffe9b8',items:["Un compliment sur ma personnalité","Un compliment sur mon sourire ou mon regard","Une chose que je fais mieux que tout le monde","Un moment où tu as été fier(e) de moi","Ce qui te manque quand je ne suis pas là","Une qualité que les autres ne voient pas chez moi","Ce que tu admires dans ma façon d'aimer","Un compliment en un seul mot"].map(q=>C(q,null))},
+ {id:'emoji',t:'Écris-le en emojis',s:'Le jeu par texto : décris un souvenir ou une idée uniquement avec des emojis.',k:'text',m:'EM',c:'#e6f3d8',items:["Notre premier rendez-vous","Ton film préféré","Notre rendez-vous idéal","Ta journée d'aujourd'hui","Ce que tu ressens pour moi","Nos prochaines vacances","Ton plat préféré","Notre futur ensemble"].map(q=>C(q,null,{tag:'Seulement des emojis'}))},
+ {id:'riddle',t:'Énigmes et devinettes',s:'Qui a l\'esprit le plus vif ? Le plus rapide et le plus juste gagne.',k:'choice',sc:'quiz',m:'EN',c:'#dfe7f0',items:[
+  ["Plus j'ai de gardiens, moins je suis gardé. Qui suis-je ?",["Une prison","Un secret","Un trésor","Un coffre"],1],
+  ["Je voyage partout dans le monde en restant dans un coin. Qui suis-je ?",["Une carte","Un avion","Un timbre","Un rêve"],2],
+  ["Qu'est-ce qui se brise dès qu'on prononce son nom ?",["Un verre","Une promesse","Le silence","Un cœur"],2],
+  ["J'ai des touches mais je n'ouvre aucune porte.",["Une serrure","Un piano","Un gardien","Un coffre"],1],
+  ["Qu'est-ce qui a un cœur mais ne bat pas ?",["Une horloge","Une pierre","Un livre","Un artichaut"],3],
+  ["Je monte et je descends sans jamais bouger.",["Un escalier","Un ascenseur","Une balançoire","La marée"],0],
+  ["Qu'est-ce qui t'appartient, mais que les autres utilisent plus que toi ?",["Ton téléphone","Ton prénom","Ta voiture","Ton temps"],1],
+  ["Je suis plein de trous mais je retiens l'eau.",["Un filet","Une passoire","Une éponge","Un seau"],2],
+  ["Qu'est-ce qui court sans jamais marcher ?",["Le vent","Une horloge","Une rumeur","Une rivière"],3],
+  ["Plus tu en prends, plus tu en laisses derrière toi.",["Des pas","Des photos","Du temps","Des souvenirs"],0]
+ ].map(([q,o,c])=>C(q,o,{ok:c}))}
+];
+export const MODE=Object.fromEntries(MODES.map(m=>[m.id,m]));
+export const range=n=>Array.from({length:n},(_,i)=>i);
+export const itemOf=(g,i)=>MODE[g.mode].items[g.qs[i]];
+export function pickQs(mode){const m=MODE[mode],n=Math.min(m.k==='text'?8:10,m.items.length),idx=range(m.items.length);if(m.order)return idx;for(let i=idx.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[idx[i],idx[j]]=[idx[j],idx[i]]}return idx.slice(0,n)}
+/* texte lisible d'une réponse */
+export function labelOf(g,pl,i,v){const m=MODE[g.mode],it=itemOf(g,i);if(v==null)return'';if(m.k==='text')return String(v);if(m.k==='who'){const p=pl.find(x=>x.id===v);return p?p.name:'Quelqu\'un'}if(m.k==='know')return it.o[v.s];return it.o[v]}
+/* vérifie qu'une réponse a la bonne forme pour la question */
+export function validAnswer(g,i,v,pl){const m=MODE[g.mode],it=itemOf(g,i);if(!it)return false;
+ if(m.k==='text')return typeof v==='string'&&v.trim().length>0&&v.length<=600;
+ if(m.k==='who')return typeof v==='string'&&pl.some(p=>p.id===v);
+ if(m.k==='know')return v&&Number.isInteger(v.s)&&Number.isInteger(v.g)&&v.s>=0&&v.g>=0&&v.s<it.o.length&&v.g<it.o.length;
+ return Number.isInteger(v)&&v>=0&&v<it.o.length}
+const norm=s=>String(s).toLowerCase().replace(/[^a-z0-9à-ÿ]/g,'');
+/* scores : complicité par paire, fidélité, connaissance, énigmes */
+export function compute(g,pl){
+ const m=MODE[g.mode],N=g.qs.length,it=i=>itemOf(g,i);const out={pairs:[],per:[],headline:null,label:''};
+ const H=(p,i)=>p.ans&&p.ans[i]!=null;
+ if(pl.length<2)return out;
+ for(let a=0;a<pl.length;a++)for(let b=a+1;b<pl.length;b++){
+  let both=0,same=0;for(let i=0;i<N;i++)if(H(pl[a],i)&&H(pl[b],i)){both++;let x=pl[a].ans[i],y=pl[b].ans[i];
+   if(m.k==='know'){x=x.s;y=y.s}if(m.k==='text'){x=norm(x);y=norm(y)}if(x===y)same++}
+  out.pairs.push({a:pl[a].name,b:pl[b].name,pct:both?Math.round(same/both*100):0,both})}
+ if(m.sc==='fid'){out.per=pl.map(p=>{let s=0,n=0;for(let i=0;i<N;i++)if(H(p,i)){s+=it(i).p[p.ans[i]];n++}return{n:p.name,v:n?Math.round(s/(n*3)*100):0}});out.headline=Math.round(out.per.reduce((s,x)=>s+x.v,0)/out.per.length);out.label='de confiance'}
+ else if(m.sc==='know'){out.per=pl.map((p,k)=>{const tg=pl[(k+1)%pl.length];let ok=0,n=0;for(let i=0;i<N;i++)if(H(p,i)&&H(tg,i)){n++;if(p.ans[i].g===tg.ans[i].s)ok++}return{n:`${p.name} connaît ${tg.name}`,v:n?Math.round(ok/n*100):0}});out.headline=Math.round(out.per.reduce((s,x)=>s+x.v,0)/out.per.length);out.label='de connaissance'}
+ else if(m.sc==='quiz'){out.per=pl.map(p=>{let ok=0,n=0;for(let i=0;i<N;i++)if(H(p,i)){n++;if(p.ans[i]===it(i).ok)ok++}return{n:p.name,v:n?Math.round(ok/n*100):0}});out.headline=Math.max(...out.per.map(x=>x.v));out.label='meilleur score'}
+ else if(m.k!=='text'||m.sc==='same'){out.headline=Math.round(out.pairs.reduce((s,x)=>s+x.pct,0)/out.pairs.length);out.label='de complicité'}
+ return out;
+}
+export function titleFor(m,v){if(v==null)return'Vos réponses sont là';
+ if(m.sc==='fid')return v>=85?'Couple solide et fidèle':v>=65?'Une confiance réelle':'Des limites à mettre au clair';
+ if(m.sc==='know')return v>=80?'Vous vous connaissez par cœur':v>=50?'Vous vous connaissez bien':'Encore beaucoup à découvrir';
+ if(m.sc==='quiz')return v>=80?'Esprits très vifs':'Bien joué';
+ return v>=80?'Très grande complicité':v>=50?'Belle complicité':'Des différences à explorer'}
