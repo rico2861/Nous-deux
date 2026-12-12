@@ -315,7 +315,7 @@ function Lobby({ G, players, me, mail, onStart, onChoose, onSettings }) {
         )}
         <label className="rs-row switch-row">
           <div className="rs-txt"><b>Trouver un partenaire</b><span>{G.isPublic ? 'Visible par les joueurs en ligne sur Nous Deux' : 'Privée : seulement sur invitation'}</span></div>
-          <input type="checkbox" className="switch" checked={!!G.isPublic} onChange={e => onSettings({ public: e.target.checked })} />
+          <input type="checkbox" className="toggle" checked={!!G.isPublic} onChange={e => onSettings({ public: e.target.checked })} />
         </label>
       </section>
       <ol className="steps compact">
