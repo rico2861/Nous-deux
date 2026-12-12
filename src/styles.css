@@ -1301,3 +1301,35 @@ button.lv-opt:active { transform: scale(.97); }
 .lv-say-form { display: flex; gap: 8px; }
 .lv-say-form .field { flex: 1; min-width: 0; margin: 0; }
 .lv-say-form .btn { flex: 0 0 auto; }
+/* Je n'ai jamais : bluff, annonce, verdict */
+.lv-total .av { width: 26px; height: 26px; font-size: 12px; }
+.lv-total.me { border-color: var(--rose); }
+.lv-nv-label { margin: 16px 0 0; font-weight: 900; color: var(--mute); font-size: 13px; text-transform: uppercase; letter-spacing: .04em; }
+.lv-nv-bluff { display: flex; align-items: center; gap: 12px; margin: 14px 0; padding: 14px 16px; border-radius: 18px; border: 2px dashed var(--line); background: var(--card); cursor: pointer; }
+.lv-nv-bluff input { width: 22px; height: 22px; accent-color: var(--rose); flex: 0 0 auto; }
+.lv-nv-bluff span { display: grid; gap: 2px; }
+.lv-nv-bluff small { color: var(--mute); font-weight: 700; }
+.lv-nv-bluff.on { border-style: solid; border-color: var(--rose); background: color-mix(in srgb, var(--rose) 8%, var(--card)); }
+.lv-nv-bluff.none { opacity: .55; cursor: default; }
+.lv-bluff { display: inline-block; margin-left: 6px; padding: 1px 9px; border-radius: 999px; background: #2a1636; color: #fff; font-size: 12px; font-weight: 900; text-transform: uppercase; letter-spacing: .04em; vertical-align: middle; }
+.lv-nv-done { margin-top: 14px; text-align: center; }
+.lv-nv-done p { margin: 4px 0; }
+.lv-claim { display: flex; align-items: center; gap: 14px; margin: 16px 0 4px; padding: 18px; border-radius: var(--r); background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow); }
+.lv-claim .av { width: 56px; height: 56px; font-size: 22px; }
+.lv-claim span { display: grid; }
+.lv-claim small { color: var(--mute); font-weight: 800; }
+.lv-claim b { font-size: 24px; }
+.lv-opt.lv-accuse { border-color: #2a1636; }
+.lv-nv-rows { display: grid; gap: 10px; margin: 14px 0 4px; }
+.lv-nv-row { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; padding: 12px; border-radius: 16px; background: var(--soft); border: 1px solid var(--line); animation: fade .4s ease-out; }
+.lv-nv-row.bluff { border-color: #2a1636; }
+.lv-nv-row > span { display: grid; gap: 2px; font-size: 15px; }
+.lv-nv-row > span > span { display: block; }
+.lv-nv-row small { color: var(--mute); font-weight: 800; }
+.lv-nv-pts { font-size: 18px; color: var(--leaf); }
+.lv-duel { display: flex; justify-content: center; gap: 14px; margin: 12px 0; }
+.lv-duel > span { display: grid; justify-items: center; gap: 4px; min-width: 120px; padding: 14px; border-radius: 20px; background: var(--soft); border: 2px solid var(--line); }
+.lv-duel > span.win { border-color: var(--sun); box-shadow: var(--glow); }
+.lv-duel .av { width: 48px; height: 48px; font-size: 20px; }
+.lv-duel b { font-size: 30px; font-weight: 900; }
+.lv-duel small { color: var(--mute); font-weight: 800; }

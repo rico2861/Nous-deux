@@ -64,7 +64,21 @@ const CFG = {
     pick: (it, c, players, me) => (players[c] ? (players[c].id === me.id ? 'toi' : players[c].name) : '—'),
     talk: true,
   },
+  never: {
+    kicker: 'Je n\'ai jamais · confession ou bluff',
+    h2: 'Dis la vérité… ou pas.',
+    rules: L => [<><b>{L.rhythm === 'live' ? '12 secondes' : 'Sans chrono'}</b> pour donner ta vraie réponse. Tu peux <b>bluffer</b> : l'autre verra l'inverse (3 bluffs par partie).</>,
+      <>Puis tu <b>juges l'annonce</b> de l'autre : « Je te crois » ou « Bluff ! ».</>,
+      <><b>Bon jugement +100</b>, bluff cru +150, faux soupçon +50 pour la victime. La finale vaut double.</>],
+    question: it => ['', /^Je n'ai jamais/.test(it.q) ? it.q : 'Je n\'ai jamais… ' + it.q],
+    options: () => [],
+    tag: (r, L) => (r === L.n - 1 ? 'Finale · confession · ×2' : `Manche ${r + 1} / ${L.n}`),
+    banner: (r, L) => (r === L.n - 1 ? { cls: 'final', title: 'Finale', sub: 'Une confession plus personnelle · points doublés' } : null),
+    pick: (it, c) => (c === 0 ? 'déjà fait' : c === 1 ? 'jamais' : '—'),
+    talk: true, duel: true, talkHint: 'Raconte ton anecdote (facultatif)…',
+  },
 };
+const TRUTH = { done: 'Je l\'ai déjà fait', never: 'Jamais' };
 
 export default function Live({ id, view, me, apply, top, onOpen, onExit }) {
   const toast = useToast();
@@ -127,7 +141,8 @@ export default function Live({ id, view, me, apply, top, onOpen, onExit }) {
 
   const scoreBar = (
     <div className="lv-bar">
-      <span className="lv-total" aria-label={`Score du duo : ${L.score.total} points`}><Icon.star />{fmt(L.score.total)}</span>
+      {C.duel ? players.map(p => <span key={p.id} className={'lv-total' + (p.id === me.id ? ' me' : '')}><Avatar id={p.id} name={p.name} />{fmt(L.score.per?.[p.id] || 0)}</span>)
+        : <span className="lv-total" aria-label={`Score du duo : ${L.score.total} points`}><Icon.star />{fmt(L.score.total)}</span>}
       {L.score.streak >= 2 && <span className="lv-streak"><Icon.flame />Série {L.score.streak} · prochain accord ×{comma(Math.min(3, 1 + 0.5 * L.score.streak))}</span>}
       <span className="lv-rhythm">{L.rhythm === 'live' ? 'En direct' : 'À ton rythme'}</span>
     </div>
@@ -215,6 +230,7 @@ export default function Live({ id, view, me, apply, top, onOpen, onExit }) {
       </div>
     );
   }
+  if (L.game === 'never') return <NeverOpen {...{ G, L, C, it, r, players, me, others, act, busy, now, top, scoreBar, final }} />;
   const mine = L.mine ? L.mine.c : picked;
   const [theme, q] = C.question(it, r, L);
   const opts = C.options(it, players, me);
@@ -250,6 +266,103 @@ export default function Live({ id, view, me, apply, top, onOpen, onExit }) {
   );
 }
 
+/* Je n'ai jamais : 1) vraie réponse + bluff éventuel, 2) jugement de l'annonce de l'autre */
+function NeverOpen({ G, L, C, it, r, players, me, others, act, busy, now, top, scoreBar, final }) {
+  const [truth, setTruth] = useState(null);
+  const [bluff, setBluff] = useState(false);
+  const [sent, setSent] = useState(null);
+  useEffect(() => { setTruth(null); setBluff(false); setSent(null); }, [r, L.step]);
+  const pub = L.pub || {};
+  const [, q] = C.question(it, r, L);
+  const total = L.deadline_at ? L.deadline_at - L.opened_at : 0;
+  const left = L.deadline_at ? Math.max(0, L.deadline_at - now) : 0;
+  const late = L.deadline_at && now > L.deadline_at + GRACE;
+  const done = !!L.mine || sent != null;
+  const tgt = players.find(p => p.id === pub.target);
+  const claim = pub.claims?.[pub.target];
+  const flip = t => (t === 'done' ? 'never' : 'done');
+  async function send(payload) { setSent(payload); if (!(await act('answer', { round: r, step: L.step, ...payload }))) setSent(null); }
+  return (
+    <div className={'room lv' + (final ? ' lv-final' : '')}>{top}{scoreBar}
+      <div className="lv-q fade" key={'q' + r + '-' + L.step}>
+        <span className="tag">{C.tag(r, L)} · {L.step === 0 ? 'ta réponse' : 'ton verdict'}</span>
+        <h2>{q}</h2>
+        {L.deadline_at && <div className={'lv-timer' + (left < 2500 ? ' hot' : '')} role="timer" aria-label={`${sec(left)} secondes`}><i style={{ width: (100 * left / total) + '%' }} /></div>}
+      </div>
+      {L.step === 0 ? (
+        done ? (
+          <div className="card lv-nv-done fade">
+            <p>Tu as annoncé <b>« {TRUTH[(L.mine || sent).claim || ((sent?.bluff ? flip(sent.truth) : sent?.truth))]} »</b>{(L.mine || sent).bluff ? <span className="lv-bluff">bluff</span> : null}</p>
+            <p className="small">{L.waiting.length ? `${others.map(p => p.name).join(', ')} réfléchit…` : 'Place au verdict…'}</p>
+          </div>
+        ) : (
+          <>
+            <p className="lv-nv-label">Ta vraie réponse</p>
+            <div className="lv-opts n2">
+              {['done', 'never'].map(t => <button key={t} className={'lv-opt' + (truth === t ? ' sel' : truth ? ' off' : '')} disabled={late || busy} onClick={() => setTruth(t)}><span>{TRUTH[t]}</span></button>)}
+            </div>
+            <label className={'lv-nv-bluff' + (bluff ? ' on' : '') + (pub.bluffs_left > 0 ? '' : ' none')}>
+              <input type="checkbox" checked={bluff} disabled={!pub.bluffs_left || late} onChange={e => setBluff(e.target.checked)} />
+              <span><b>Bluffer</b>{truth ? <>{others[0]?.name || 'L\'autre'} verra « {TRUTH[flip(truth)]} »</> : 'L\'autre verra l\'inverse de ta réponse'}<small>{pub.bluffs_left > 0 ? `${pub.bluffs_left} bluff${pub.bluffs_left > 1 ? 's' : ''} restant${pub.bluffs_left > 1 ? 's' : ''}` : 'Plus de bluff'}</small></span>
+            </label>
+            <button className="btn full" disabled={!truth || busy || late} onClick={() => send({ truth, bluff })}>{late ? 'Trop tard !' : bluff ? 'Annoncer (en bluffant)' : 'Annoncer'}</button>
+          </>
+        )
+      ) : !L.needs ? (
+        <div className="card lv-nv-done fade"><p><b>{tgt?.name || 'L\'autre'}</b> n'a rien annoncé à temps : rien à juger.</p><p className="small">On attend le verdict de {others.map(p => p.name).join(', ')}…</p></div>
+      ) : (
+        <>
+          <div className="lv-claim fade">
+            <Avatar id={tgt?.id} name={tgt?.name} />
+            <span><small>{tgt?.name} annonce</small><b>« {TRUTH[claim] || '…'} »</b></span>
+          </div>
+          {done ? <p className="lv-center small">Verdict envoyé : <b>{(L.mine ?? sent)?.believe ? 'Je te crois' : 'Bluff !'}</b>. {L.waiting.length ? 'On attend l\'autre verdict…' : ''}</p> : (
+            <div className="lv-opts n2">
+              <button className="lv-opt" disabled={busy || late} onClick={() => send({ believe: true })}><span>Je te crois</span></button>
+              <button className="lv-opt lv-accuse" disabled={busy || late} onClick={() => send({ believe: false })}><span>Bluff !</span></button>
+            </div>
+          )}
+          {pub.mine && <p className="small lv-center">Toi, tu as annoncé « {TRUTH[pub.mine.claim]} »{pub.mine.bluff ? ' (bluff)' : ''}.</p>}
+        </>
+      )}
+    </div>
+  );
+}
+
+// « Nadia t'a cru : bluff réussi ! », « Tu l'as démasqué ! », « Nadia a crié au bluff… à tort. »
+function outcomeText(c, J, j, you, judgeIsMe, nameOf) {
+  if (!J || j == null) return 'Pas de verdict à temps.';
+  const who = judgeIsMe ? 'Tu' : nameOf(J.id), obj = you ? 't\'' : 'l\'', has = judgeIsMe ? 'as' : 'a';
+  if (c.bluff) return j ? `${who} ${obj}${has} cru : bluff réussi !` : `${who} ${obj}${has} démasqué !`;
+  return j ? `${who} ${obj}${has} cru.` : `${who} ${has} crié au bluff… à tort.`;
+}
+
+function NeverReveal({ res, players, me, nameOf }) {
+  const target = p => players[(players.findIndex(x => x.id === p.id) + 1) % players.length];
+  const judgeOf = p => players.find(J => target(J).id === p.id); // celui qui juge p
+  return (
+    <div className="lv-nv-rows" role="status">
+      {players.map(p => {
+        const c = res.claims?.[p.id], J = judgeOf(p), j = J ? res.judge?.[J.id] : null, you = p.id === me.id;
+        if (!c) return <div key={p.id} className="lv-nv-row"><Avatar id={p.id} name={p.name} /><span>{you ? <><b>Tu</b> n'as rien annoncé à temps.</> : <><b>{nameOf(p.id)}</b> n'a rien annoncé à temps.</>}</span></div>;
+        const outcome = outcomeText(c, J, j, you, J?.id === me.id, nameOf);
+        return (
+          <div key={p.id} className={'lv-nv-row' + (c.bluff ? ' bluff' : '')}>
+            <Avatar id={p.id} name={p.name} />
+            <span>
+              <span>{you ? <><b>Tu</b> as annoncé</> : <><b>{nameOf(p.id)}</b> a annoncé</>} « {TRUTH[c.claim]} »
+              {c.bluff ? <> <span className="lv-bluff">bluff</span> en vrai : {TRUTH[c.truth].toLowerCase()}</> : <> : c'est vrai.</>}</span>
+              <small>{outcome}</small>
+            </span>
+            <b className="lv-nv-pts">{res.per?.[p.id] ? '+' + res.per[p.id] : '0'}</b>
+          </div>
+        );
+      })}
+      {res.final && <p className="small lv-center">Finale : points doublés.</p>}
+    </div>
+  );
+}
+
 /* La révélation d'une manche : les choix de chacun, les points, les réactions, la justification */
 function RevealCard({ C, G, L, players, me, nameOf, act, busy, res, talkOpen }) {
   const it = itemOf(G, res.r);
@@ -275,15 +388,16 @@ function RevealCard({ C, G, L, players, me, nameOf, act, busy, res, talkOpen }) 
           );
         })}
       </div>
+      {L.game === 'never' ? <NeverReveal res={res} players={players} me={me} nameOf={nameOf} /> : (
       <p className="lv-verdict" role="status">
         {res.match ? C.good(res, players, me) : late.length ? <><b>Trop tard…</b> {lateText(late, players.length, me.id, nameOf)}</> : C.bad(res, players, me)}
-      </p>
-      {C.talk && !res.match && !late.length && (
+      </p>)}
+      {C.talk && !res.match && (!late.length || L.game === 'never') && (
         <div className="lv-talk">
           {players.filter(p => L.says[res.r + ':' + p.id]).map(p => <p key={p.id} className="lv-say"><b>{nameOf(p.id)}</b> « {L.says[res.r + ':' + p.id]} »</p>)}
           {talkOpen && !mySay && (
             <form className="lv-say-form" onSubmit={async e => { e.preventDefault(); if (text.trim().length >= 2 && (await act('say', { round: res.r, text }))) setText(''); }}>
-              <input className="field" maxLength={100} value={text} onChange={e => setText(e.target.value)} placeholder="Justifie-toi en une phrase…" aria-label="Ta justification" />
+              <input className="field" maxLength={L.game === 'never' ? 140 : 100} value={text} onChange={e => setText(e.target.value)} placeholder={C.talkHint || 'Justifie-toi en une phrase…'} aria-label="Ton message" />
               <button className="btn" disabled={busy || text.trim().length < 2}>Envoyer</button>
             </form>
           )}
@@ -314,6 +428,7 @@ function Results({ C, G, L, players, me, nameOf, top, onOpen, onExit, toast, id 
   const other = players.find(p => p.id !== me.id);
   const pickText = (x, p) => { const c = x.a[p.id]; return c == null ? '—' : C.pick(itemOf(G, x.r), c, players, me); };
   const who = L.game === 'who';
+  if (C.duel) return <DuelResults {...{ C, G, L, players, me, nameOf, top, onOpen, onExit, rematch, other, pickText }} />;
   const named = p => L.stats?.[p.id]?.named || 0;
   const top2 = who ? players.slice().sort((a, b) => named(b) - named(a)) : [];
   const most = who && top2.length && (top2.length < 2 || named(top2[0]) > named(top2[1])) ? top2[0] : null;
@@ -342,6 +457,41 @@ function Results({ C, G, L, players, me, nameOf, top, onOpen, onExit, toast, id 
         <h3 className="h3">Les {L.n} manches</h3>
         <ol>{L.results.map(x => { const it = itemOf(G, x.r); const [th, q] = C.question(it, x.r, L); return (
           <li key={x.r} className={x.match ? 'ok' : ''}><span>{th ? th + ' : ' : ''}{q}</span><span className="small">{players.map(p => `${nameOf(p.id)}${who ? ' → ' : ' : '}${pickText(x, p)}`).join(' · ')}</span><b>{x.points ? '+' + x.points : '0'}</b></li>
+        ); })}</ol>
+      </div>
+    </div>
+  );
+}
+
+/* Fin d'un jeu en duel (Je n'ai jamais) : un vainqueur, le score de chacun, des statistiques ludiques */
+function DuelResults({ C, G, L, players, me, nameOf, top, onOpen, onExit, rematch, other, pickText }) {
+  const w = L.stats?.winner ? players.find(p => p.id === L.stats.winner) : null;
+  useEffect(() => { if (w?.id === me.id) burst(90); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const st = p => L.stats?.[p.id] || {};
+  return (
+    <div className="room lv">{top}
+      <div className="card lv-end fade">
+        <span className="lv-kicker">{L.title}</span>
+        <h2 className="lv-title">{w ? (w.id === me.id ? 'Tu l\'emportes !' : `${w.name} l'emporte !`) : 'Égalité parfaite'}</h2>
+        <div className="lv-duel">
+          {players.map(p => (
+            <span key={p.id} className={w?.id === p.id ? 'win' : ''}><Avatar id={p.id} name={p.name} /><b>{fmt(L.score.per?.[p.id] || 0)}</b><small>{p.id === me.id ? 'toi' : p.name}</small></span>
+          ))}
+        </div>
+        <div className="lv-stats">
+          {players.map(p => <span key={p.id + 'b'}><b>{st(p).fooled ?? 0}<small> / {st(p).bluffs ?? 0}</small></b><small>bluffs réussis · {p.id === me.id ? 'toi' : p.name}</small></span>)}
+          {players.map(p => <span key={p.id + 'r'}><b>{st(p).right ?? 0}</b><small>bons verdicts · {p.id === me.id ? 'toi' : p.name}</small></span>)}
+          {players.map(p => <span key={p.id + 'd'}><b>{st(p).done ?? 0}</b><small>« déjà fait » · {p.id === me.id ? 'toi' : p.name}</small></span>)}
+        </div>
+        <div className="row">
+          {G.nextId ? <button className="btn" onClick={() => onOpen(G.nextId)}>{other?.name || 'L\'autre'} veut une revanche</button> : <button className="btn" onClick={rematch}>Revanche</button>}
+          <button className="btn ghost" onClick={onExit}>Autre jeu</button>
+        </div>
+      </div>
+      <div className="card lv-log">
+        <h3 className="h3">Les {L.n} confessions</h3>
+        <ol>{L.results.map(x => { const [, q] = C.question(itemOf(G, x.r)); return (
+          <li key={x.r}><span>{q}</span><span className="small">{players.map(p => { const c = x.claims?.[p.id]; return `${nameOf(p.id)} : ${c ? TRUTH[c.truth].toLowerCase() + (c.bluff ? ' (bluff)' : '') : '—'}`; }).join(' · ')}{Object.keys(L.says).some(k => k.startsWith(x.r + ':')) ? ' · anecdote' : ''}</span><b>{players.map(p => '+' + (x.per?.[p.id] || 0)).join(' / ')}</b></li>
         ); })}</ol>
       </div>
     </div>

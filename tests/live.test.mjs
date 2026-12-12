@@ -163,3 +163,48 @@ test('Qui de nous deux : on ne peut désigner qu\'un joueur de la partie', () =>
   assert.equal(act(st, 'r', 'answer', { round: 0, choice: 2 }, st.opened_at, W).error.code, 'INVALID_ANSWER');
   assert.ok(act(st, 'r', 'answer', { round: 0, choice: 1 }, st.opened_at, W).state);
 });
+
+/* ---------------- Je n'ai jamais — Confession ou bluff ---------------- */
+const NV = Array.from({ length: 8 }, (_, k) => ({ q: 'Je n\'ai jamais… dansé sous la pluie', o: ['Je l\'ai déjà fait', 'Jamais'], final: k === 7 }));
+
+test('Je n\'ai jamais : annonce, jugement, bluffs, partie complète de l\'exemple', () => {
+  // [vérité R, bluff R, vérité N (null = pas d'annonce), bluff N, R croit N ?, N croit R ?]
+  const plan = [['done', false, 'never', false, true, true], ['never', true, 'done', false, true, true], ['done', false, 'done', true, false, true],
+    ['never', false, 'never', false, false, true], ['done', true, 'never', true, true, false], ['never', false, null, false, null, true],
+    ['done', false, 'never', false, true, false], ['never', true, 'done', false, true, true]];
+  let st = advance(init('never', P, { live: true, now: 0, n: 8, items: NV }), T.INTRO_MS, {});
+  let t;
+  plan.forEach(([tr, br, tn, bn, jr, jn], r) => {
+    assert.equal(st.round, r); assert.equal(st.step, 0);
+    t = st.opened_at + 500;
+    assert.equal(view(st, 'r').pub.claims, undefined, 'à l\'annonce, rien n\'est public');
+    st = act(st, 'r', 'answer', { round: r, step: 0, truth: tr, bluff: br }, t, NV).state;
+    if (tn) st = act(st, 'n', 'answer', { round: r, step: 0, truth: tn, bluff: bn }, t, NV).state;
+    else { t = st.deadline_at + T.GRACE_MS + 1; }
+    st = advance(st, t, {});
+    assert.equal(st.step, 1, 'étape du jugement'); t = st.opened_at + 300;
+    const vr = view(st, 'r');
+    if (tn) {
+      assert.equal(vr.pub.claims.n, bn ? (tn === 'done' ? 'never' : 'done') : tn, 'Richo voit l\'annonce de Nadia');
+      assert.equal(typeof vr.pub.claims.n, 'string', 'seulement son annonce, jamais sa vérité ni son bluff');
+      assert.equal(vr.pub.mine.truth, tr); assert.equal('ans' in vr, false);
+    } else assert.equal(vr.needs, false, 'rien à juger sans annonce');
+    if (jr !== null) st = act(st, 'r', 'answer', { round: r, step: 1, believe: jr }, t, NV).state;
+    else assert.equal(act(st, 'r', 'answer', { round: r, step: 1, believe: true }, t, NV).error.code, 'NOTHING_TO_DO');
+    st = act(st, 'n', 'answer', { round: r, step: 1, believe: jn }, t, NV).state;
+    st = advance(st, t, {});
+    assert.equal(st.phase, 'reveal');
+    if (r === 0) assert.ok(act(st, 'n', 'say', { round: 0, text: 'C\'était à Jacmel, sous une averse !' }, t, NV).state, 'anecdote possible même sans désaccord');
+    st = advance(st, st.phase_until, {});
+  });
+  assert.equal(st.phase, 'results');
+  assert.deepEqual(st.results.map(x => [x.per.r, x.per.n]), [[100, 100], [250, 0], [100, 100], [0, 150], [0, 250], [0, 100], [150, 0], [500, 0]]);
+  assert.deepEqual(st.score.per, { r: 1100, n: 700 });
+  assert.equal(RULES.never.title(0, st), 'Maître du bluff');
+  const ex = RULES.never.extra(st);
+  assert.equal(ex.winner, 'r');
+  assert.deepEqual(ex.r, { bluffs: 3, fooled: 2, right: 5, done: 4 });
+  assert.deepEqual(ex.n, { bluffs: 2, fooled: 1, right: 5, done: 3 });
+  assert.equal(RULES.never.validate(st, 'r', 0, { truth: 'done', bluff: true }).error[1], 'NO_BLUFF_LEFT', '3 bluffs maximum');
+  assert.deepEqual(st.results[1].a, { r: 1, n: 0 }, 'historique : vraie réponse au format existant (0 = déjà fait, 1 = jamais)');
+});

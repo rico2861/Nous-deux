@@ -16,6 +16,7 @@ export const T = {
   GRACE_MS: 500,     // tolérance réseau après l'échéance
   REVEAL_DELAY: 400, // les deux écrans lancent la révélation au même instant
   REVEAL_MS: 2500,   // durée de la révélation
+  STEP_MS: 700,      // respiration entre deux étapes d'une même manche
   AWAY_MS: 22000,    // sans nouvelles d'un joueur depuis ce délai : pause (la présence est notée toutes les 10 s)
   BACK_MS: 12000,    // un joueur est « revenu » s'il s'est manifesté depuis moins que ce délai
 };
@@ -106,7 +107,90 @@ export const RULES = {
     },
     legacy: (st, c) => st.players[c], // l'ancien format enregistrait l'identifiant du joueur désigné
   },
+
+  /* Je n'ai jamais — Confession ou bluff. Chaque manche a deux temps :
+     1) chacun donne sa vraie réponse (Déjà fait / Jamais) et peut bluffer : l'autre verra alors l'inverse ;
+     2) chacun juge l'annonce de l'autre : « Je te crois » ou « Bluff ! ».
+     Bon jugement +100 ; bluff cru +150 pour le bluffeur ; vérité prise pour un bluff +50 pour celui qu'on a soupçonné.
+     3 bluffs par joueur et par partie. Finale doublée. Après la révélation, chacun peut raconter son anecdote. */
+  never: {
+    rounds: 8, // 7 manches + la finale
+    steps: 2,
+    duration: (round, st, s) => (s === 1 ? 10000 : round === st.n - 1 ? 15000 : 12000),
+    options: () => 2,
+    special: (r, st) => r === st.n - 1,
+    needs(st, s, p) { return s === 0 || !!st.ans[akey(st.round, 0, target(st, p))]; }, // pas d'annonce = rien à juger
+    validate(st, uid, s, pl) {
+      if (s === 0) {
+        if (!['done', 'never'].includes(pl.truth)) return { error: [400, 'INVALID_ANSWER', 'Choisis ta vraie réponse.'] };
+        const bluff = pl.bluff === true;
+        if (bluff && bluffsUsed(st, uid) >= NEVER_BLUFFS) return { error: [409, 'NO_BLUFF_LEFT', 'Tu n\'as plus de bluff.'] };
+        return { value: { truth: pl.truth, bluff, claim: bluff ? flipTruth(pl.truth) : pl.truth } };
+      }
+      if (typeof pl.believe !== 'boolean') return { error: [400, 'INVALID_ANSWER', 'Tu le crois, ou c\'est un bluff ?'] };
+      return { value: { believe: pl.believe } };
+    },
+    // ce que chacun voit pendant la manche : sa propre réponse ; à l'étape du jugement, les annonces (jamais la vérité des autres)
+    pub(st, uid, get) {
+      const out = { mine: get(0, uid), target: target(st, uid), bluffs_left: NEVER_BLUFFS - bluffsUsed(st, uid) };
+      if ((st.step || 0) >= 1) out.claims = Object.fromEntries(st.players.map(p => [p, get(0, p) ? get(0, p).claim : null]));
+      return out;
+    },
+    score({ st, get, final }) {
+      const k = final ? 2 : 1, per = {}, a = {}, claims = {}, judge = {}, verdict = {};
+      for (const p of st.players) { per[p] = 0; const c = get(0, p); a[p] = c ? (c.truth === 'done' ? 0 : 1) : null; claims[p] = c ? { truth: c.truth, bluff: c.bluff, claim: c.claim } : null; }
+      for (const J of st.players) {
+        const P = target(st, J), c = get(0, P), j = get(1, J);
+        judge[J] = j ? j.believe : null;
+        if (!c || !j) continue;
+        const right = j.believe === !c.bluff;
+        if (right) per[J] += 100 * k;
+        else if (c.bluff) per[P] += 150 * k; // bluff cru
+        else per[P] += 50 * k;               // vérité prise pour un bluff
+        verdict[J] = right ? 'right' : c.bluff ? 'fooled' : 'wrong';
+      }
+      return { points: Object.values(per).reduce((x, y) => x + y, 0), match: false, per, a, claims, judge, verdict, mult: final ? 2 : null };
+    },
+    revealMs: (res, st) => (st.rhythm === 'live' ? 9000 : 3500),
+    talk: true,
+    canTalk: () => true, // raconter son anecdote, même quand tout le monde a dit vrai
+    talkMax: 140,
+    duel: true,
+    title(total, st) {
+      const w = duelWinner(st);
+      return w ? 'Maître du bluff' : 'Égalité parfaite';
+    },
+    extra(st) {
+      const out = {};
+      for (const p of st.players) {
+        const mine = st.results.map(x => x.claims?.[p]).filter(Boolean);
+        out[p] = {
+          bluffs: mine.filter(c => c.bluff).length,
+          fooled: st.results.filter(x => x.claims?.[p]?.bluff && st.players.some(J => target(st, J) === p && x.judge?.[J] === true)).length,
+          right: st.results.filter(x => x.verdict?.[p] === 'right').length,
+          done: mine.filter(c => c.truth === 'done').length,
+        };
+      }
+      out.winner = duelWinner(st);
+      return out;
+    },
+  },
 };
+
+const NEVER_BLUFFS = 3;
+const flipTruth = t => (t === 'done' ? 'never' : 'done');
+// le joueur que l'on juge : le suivant dans l'ordre (à deux : l'autre)
+function target(st, p) { const i = st.players.indexOf(p); return st.players[(i + 1) % st.players.length]; }
+function bluffsUsed(st, uid) { return st.results.filter(x => x.claims?.[uid]?.bluff).length; }
+// vainqueur d'un duel : plus de points, puis plus de bons jugements ; null = égalité
+export function duelWinner(st) {
+  const per = st.score.per || {};
+  const right = p => st.results.filter(x => x.verdict?.[p] === 'right').length;
+  const order = st.players.slice().sort((a, b) => (per[b] || 0) - (per[a] || 0) || right(b) - right(a));
+  const [x, y] = order;
+  if (!y) return x || null;
+  return (per[x] || 0) === (per[y] || 0) && right(x) === right(y) ? null : x;
+}
 
 // vitesse moyenne de chacun (manches sans réponse exclues)
 function speeds(st) {
@@ -133,12 +217,20 @@ export function init(game, players, { live, now, rand = Math.random, n, items = 
     ans: {},        // "manche:joueur" → { c: choix, ms: temps de réponse }
     results: [],    // une entrée par manche révélée
     reactions: {},  // "manche:joueur" → emoji
-    score: { total: 0, streak: 0, best: 0, matches: 0 },
+    score: { total: 0, streak: 0, best: 0, matches: 0, per: Object.fromEntries(base.players.map(p => [p, 0])) },
+    step: 0,
   };
 }
 
 const key = (r, uid) => r + ':' + uid;
-const answeredAll = st => st.players.every(p => st.ans[key(st.round, p)] != null);
+// réponse d'une étape de manche (étape 0 : même clé qu'avant, pour les parties déjà commencées)
+const akey = (r, s, uid) => (s ? r + '~' + s : r) + ':' + uid;
+const cur = st => st.step || 0;
+// qui doit agir à l'étape en cours (par défaut : tout le monde)
+const needs = (st, p) => (RULES[st.game].needs ? RULES[st.game].needs(st, cur(st), p) : true);
+const pending = st => st.players.filter(p => needs(st, p) && st.ans[akey(st.round, cur(st), p)] == null);
+const answeredAll = st => pending(st).length === 0;
+const durationOf = (st, r, s) => RULES[st.game].duration(r, st, s);
 
 function openRound(st, r, now) {
   const live = st.rhythm === 'live';
@@ -146,24 +238,37 @@ function openRound(st, r, now) {
   const lead = r === 0 ? T.COUNT_MS : live && special ? T.BANNER_MS : T.GAP_MS;
   const opened = now + lead;
   return {
-    ...st, phase: 'open', round: r, opened_at: opened,
-    deadline_at: live ? opened + RULES[st.game].duration(r, st) : null,
+    ...st, phase: 'open', round: r, step: 0, opened_at: opened,
+    deadline_at: live ? opened + durationOf(st, r, 0) : null,
     reveal_at: null, phase_until: null, paused_at: null,
   };
 }
 
+// étape suivante d'une manche à plusieurs temps (ex. annoncer, puis juger)
+function openStep(st, s, now) {
+  const opened = now + T.STEP_MS;
+  return { ...st, phase: 'open', step: s, opened_at: opened, deadline_at: st.rhythm === 'live' ? opened + durationOf(st, st.round, s) : null, paused_at: null };
+}
+function endStep(st, now) {
+  const steps = RULES[st.game].steps || 1;
+  return cur(st) + 1 < steps ? openStep(st, cur(st) + 1, now) : closeRound(st, now);
+}
+
 function closeRound(st, now) {
   const R = RULES[st.game], r = st.round, live = st.rhythm === 'live';
-  const picks = st.players.map(p => st.ans[key(r, p)] || null);
+  const picks = st.players.map(p => st.ans[akey(r, 0, p)] || null);
   const res = R.score({
     choices: picks.map(a => (a ? a.c : null)), times: picks.map(a => (a ? a.ms : null)),
     live, flash: live && r === st.flash, final: r === st.n - 1, streak: st.score.streak, st, r,
+    get: (s, p) => st.ans[akey(r, s, p)] || null,
   });
   const a = {}, ms = {};
   st.players.forEach((p, k) => { a[p] = picks[k] ? picks[k].c : null; ms[p] = picks[k] ? picks[k].ms : null; });
+  const per = { ...(st.score.per || {}) };
+  if (res.per) for (const [p, v] of Object.entries(res.per)) per[p] = (per[p] || 0) + v;
   const score = {
-    total: st.score.total + res.points, streak: res.streak,
-    best: Math.max(st.score.best, res.streak), matches: st.score.matches + (res.match ? 1 : 0),
+    total: st.score.total + res.points, streak: res.streak || 0,
+    best: Math.max(st.score.best, res.streak || 0), matches: st.score.matches + (res.match ? 1 : 0), per,
   };
   const entry = { r, a, ms, ...res, flash: live && r === st.flash, final: r === st.n - 1, card: st.cards?.[r] || null, total: score.total };
   const results = st.results.concat([entry]);
@@ -201,13 +306,14 @@ function step(st, now, seen) {
       if (st.players.every(p => st.ready[p]) || now >= st.intro_until) return openRound(st, 0, now);
       return st;
     case 'open':
-      if (answeredAll(st)) return closeRound(st, now);
-      if (live && now > st.deadline_at + T.GRACE_MS) return closeRound(st, now);
+      if (answeredAll(st)) return endStep(st, now);
+      if (live && now > st.deadline_at + T.GRACE_MS) return endStep(st, now);
       // en direct, quelqu'un qui n'a pas encore répondu a disparu : on met en pause
-      if (live && st.players.some(p => st.ans[key(st.round, p)] == null && away(p))) return { ...st, phase: 'paused', paused_at: now };
+      if (live && pending(st).some(away)) return { ...st, phase: 'paused', paused_at: now };
       return st;
     case 'paused':
-      if (st.players.every(p => seen[p] == null || now - seen[p] < T.BACK_MS)) return openRound(st, st.round, now); // reprise, échéance pleine, réponses gardées
+      if (st.players.every(p => seen[p] == null || now - seen[p] < T.BACK_MS)) // reprise, échéance pleine, réponses gardées
+        return cur(st) ? openStep(st, cur(st), now) : openRound(st, st.round, now);
       return st;
     case 'reveal':
       // fin du temps de révélation, ou tout le monde a touché « Continuer »
@@ -231,15 +337,20 @@ export function act(st, uid, type, payload = {}, now, items = []) {
   }
 
   if (type === 'answer') {
-    const r = Number(payload.round), c = Number(payload.choice);
-    if (st.phase !== 'open' || r !== st.round) return err(409, 'WRONG_ROUND', 'Cette manche n\'est plus ouverte.');
+    const r = Number(payload.round), s = Number(payload.step || 0), c = Number(payload.choice);
+    const R = RULES[st.game];
+    if (st.phase !== 'open' || r !== st.round || s !== cur(st)) return err(409, 'WRONG_ROUND', 'Cette manche n\'est plus ouverte.');
     if (now < st.opened_at - 250) return err(409, 'NOT_OPEN', 'Attends le signal de départ.');
     if (st.rhythm === 'live' && now > st.deadline_at + T.GRACE_MS) return err(410, 'DEADLINE_PASSED', 'Trop tard !');
     const it = items[r];
-    if (!Number.isInteger(c) || !it || c < 0 || c >= RULES[st.game].options(st, it)) return err(400, 'INVALID_ANSWER', 'Choisis une réponse.');
-    if (st.ans[key(r, uid)] != null) return err(409, 'ALREADY_ANSWERED', 'Tu as déjà répondu.');
-    const ms = Math.min(st.rhythm === 'live' ? RULES[st.game].duration(r, st) : Infinity, Math.max(0, now - st.opened_at));
-    return { state: { ...st, ans: { ...st.ans, [key(r, uid)]: { c, ms: st.rhythm === 'live' ? ms : null } }, ver: st.ver + 1 } };
+    if (!it) return err(400, 'INVALID_ANSWER', 'Choisis une réponse.');
+    if (!needs(st, uid)) return err(409, 'NOTHING_TO_DO', 'Rien à faire pour toi à cette étape.');
+    if (st.ans[akey(r, s, uid)] != null) return err(409, 'ALREADY_ANSWERED', 'Tu as déjà répondu.');
+    let value;
+    if (R.validate) { const v = R.validate(st, uid, s, payload, it); if (v.error) return err(...v.error); value = v.value; }
+    else { if (!Number.isInteger(c) || c < 0 || c >= R.options(st, it)) return err(400, 'INVALID_ANSWER', 'Choisis une réponse.'); value = { c }; }
+    const ms = Math.min(st.rhythm === 'live' ? durationOf(st, r, s) : Infinity, Math.max(0, now - st.opened_at));
+    return { state: { ...st, ans: { ...st.ans, [akey(r, s, uid)]: { ...value, ms: st.rhythm === 'live' ? ms : null } }, ver: st.ver + 1 } };
   }
 
   if (type === 'react') {
@@ -256,9 +367,10 @@ export function act(st, uid, type, payload = {}, now, items = []) {
     const res = st.results.find(x => x.r === r);
     if (!RULES[st.game].talk) return err(400, 'UNKNOWN_ACTION', 'Action inconnue.');
     if (!res) return err(409, 'NOT_REVEALED', 'Cette manche n\'est pas encore révélée.');
-    if (res.match) return err(409, 'NO_DEBATE', 'Vous étiez d\'accord !');
+    if (!(RULES[st.game].canTalk ? RULES[st.game].canTalk(res, uid) : !res.match)) return err(409, 'NO_DEBATE', 'Vous étiez d\'accord !');
     if (st.rhythm === 'live' && !(st.phase === 'reveal' && st.round === r)) return err(409, 'TOO_LATE', 'La manche suivante a commencé.');
-    if (text.length < 2 || text.length > 100) return err(400, 'INVALID_TEXT', 'Une phrase de 2 à 100 caractères.');
+    const maxLen = RULES[st.game].talkMax || 100;
+    if (text.length < 2 || text.length > maxLen) return err(400, 'INVALID_TEXT', `Une phrase de 2 à ${maxLen} caractères.`);
     if (st.says[key(r, uid)]) return err(409, 'ALREADY_SAID', 'Tu t\'es déjà justifié.');
     return { state: { ...st, says: { ...st.says, [key(r, uid)]: text }, ver: st.ver + 1 } };
   }
@@ -284,8 +396,10 @@ export function act(st, uid, type, payload = {}, now, items = []) {
 export function view(st, uid) {
   if (!st || st.engine !== 'live') return null;
   const r = st.round;
-  const answered = st.phase === 'open' || st.phase === 'paused' ? st.players.filter(p => st.ans[key(r, p)] != null) : [];
-  const mine = st.ans[key(r, uid)] || null;
+  const opened = st.phase === 'open' || st.phase === 'paused';
+  const answered = opened ? st.players.filter(p => st.ans[akey(r, cur(st), p)] != null) : [];
+  const mine = st.ans[akey(r, cur(st), uid)] || null;
+  const R = RULES[st.game];
   return {
     game: st.game, rhythm: st.rhythm, phase: st.phase, round: r, n: st.n, flash: st.rhythm === 'live' ? st.flash : null,
     players: st.players, ready: st.ready, intro_until: st.intro_until,
@@ -293,6 +407,8 @@ export function view(st, uid) {
     answered, mine: st.phase === 'open' || st.phase === 'paused' ? mine : null,
     results: st.results, reactions: st.reactions, score: st.score, ver: st.ver,
     cards: st.cards || {}, says: st.says || {}, next: st.phase === 'reveal' ? st.players.filter(p => st.next?.[key(r, p)]) : [],
+    step: cur(st), waiting: opened ? pending(st) : [], needs: opened ? needs(st, uid) : false,
+    pub: R.pub && opened ? R.pub(st, uid, (s, p) => st.ans[akey(r, s, p)] || null) : null,
   };
 }
 
@@ -302,7 +418,7 @@ export function turnOf(st, uid) {
   if (st.phase === 'results') return [null, 'Terminée'];
   if (st.phase === 'intro') return st.ready[uid] ? ['them', 'On attend les autres'] : ['me', 'La partie commence'];
   if (st.phase === 'paused') return ['me', 'Partie en pause'];
-  if (st.phase === 'open' && st.ans[key(st.round, uid)] == null) return ['me', `Manche ${st.round + 1} sur ${st.n}`];
+  if (st.phase === 'open' && pending(st).includes(uid)) return ['me', `Manche ${st.round + 1} sur ${st.n}`];
   return ['them', 'On attend les autres'];
 }
 

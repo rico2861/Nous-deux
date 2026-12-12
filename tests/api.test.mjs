@@ -449,3 +449,26 @@ test('Qui de nous deux en direct : désignation par rang, justification, histori
   await A('next'); const n2 = await Bx('next');
   assert.equal(n2.d.live.phase, 'open'); assert.equal(n2.d.live.round, 1, 'tout le monde a continué');
 });
+
+test('Je n\'ai jamais en direct : annonce secrète, jugement, vérité cachée jusqu\'à la révélation', async () => {
+  const id = (await call('A', '/games', { mode: 'never', maxPlayers: 2 })).d.game.id;
+  const j = await call('B', `/games/${id}/join`, {});
+  assert.equal(j.d.live.game, 'never'); assert.equal(j.d.live.n, 8);
+  const [pa, pb] = j.d.live.players;
+  const A = (type, payload) => call('A', `/games/${id}/action`, { action_id: crypto.randomUUID(), type, payload });
+  const Bx = (type, payload) => call('B', `/games/${id}/action`, { action_id: crypto.randomUUID(), type, payload });
+  await A('ready'); const r = await Bx('ready');
+  await new Promise(ok => setTimeout(ok, r.d.live.opened_at - r.d.serverNow + 50));
+  await A('answer', { round: 0, step: 0, truth: 'never', bluff: true }); // Richo bluffe : il annonce « déjà fait »
+  const s1 = (await Bx('answer', { round: 0, step: 0, truth: 'done', bluff: false })).d.live;
+  assert.equal(s1.step, 1);
+  await new Promise(ok => setTimeout(ok, s1.opened_at - Date.now() + 900));
+  const vb = (await call('B', `/games/${id}`)).d;
+  assert.equal(vb.live.pub.claims[pa], 'done', 'Nadia voit l\'annonce de Richo…');
+  assert.equal(JSON.stringify(vb).includes('"truth":"never"'), false, '…mais jamais sa vraie réponse');
+  await A('answer', { round: 0, step: 1, believe: true });
+  const rv = (await Bx('answer', { round: 0, step: 1, believe: true })).d.live; // Nadia croit Richo : bluff réussi
+  assert.equal(rv.phase, 'reveal');
+  assert.deepEqual(rv.results[0].per, { [pa]: 250, [pb]: 0 }, 'Richo : bon verdict 100 + bluff cru 150');
+  assert.equal((await Bx('say', { round: 0, text: 'Bien joué… mais je te surveille.' })).s, 200);
+});

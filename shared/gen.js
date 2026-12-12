@@ -171,7 +171,17 @@ export function whoFinal(seen = new Set(), rel = 'couple') {
   const fresh = pool.filter(q => !seen.has(qkey(q)));
   return { q: R(fresh.length ? fresh : pool), o: null, final: true };
 }
-export const LIVE_FINAL = { tot: seen => totFinal(seen), who: (seen, rel) => whoFinal(seen, rel) };
+/* Je n'ai jamais : la finale est une confession plus personnelle */
+const NEVER_FINAL = {
+  couple: ['caché un cadeau pendant des semaines pour te faire la surprise', 'relu nos premiers messages', 'pleuré en pensant à nous', 'eu envie de te dire « je t\'aime » sans oser', 'imaginé notre mariage', 'parlé de toi à ma mère dès le début', 'gardé un objet de notre premier rendez-vous'],
+  new: ['parlé de toi à un(e) ami(e) après notre premier échange', 'relu notre conversation avant de m\'endormir', 'regardé tes photos plus d\'une fois', 'hésité longtemps avant de t\'écrire', 'imaginé notre premier rendez-vous'],
+};
+function neverFinal(seen = new Set(), rel = 'couple') {
+  const pool = NEVER_FINAL[rel] || NEVER_FINAL.couple;
+  const fresh = pool.filter(q => !seen.has(qkey('Je n\'ai jamais… ' + q)));
+  return { q: 'Je n\'ai jamais… ' + R(fresh.length ? fresh : pool), o: ['Je l\'ai déjà fait', 'Jamais'], final: true };
+}
+export const LIVE_FINAL = { tot: seen => totFinal(seen), who: (seen, rel) => whoFinal(seen, rel), never: (seen, rel) => neverFinal(seen, rel) };
 
 export function generate(mode, base, n, seen = new Set(), rel = 'couple') {
   if (mode === 'mash') return MASH.map(([q, pool]) => ({ q, o: sample(pool, 4) }));

@@ -28,7 +28,7 @@ const HOOK = {
   fid: 'Ex à minuit, collègue trop charmant(e) : jusqu\'où va votre confiance ?',
   know: 'Tu crois le/la connaître par cœur ? Prouve-le.',
   q36: 'Les 36 questions qui rapprochent deux personnes.',
-  never: 'Je n\'ai jamais… Les aveux vont tomber.',
+  never: 'Confession ou bluff : l\'autre doit deviner si tu mens.',
   sync: 'Pensez-vous vraiment pareil ? Le score ne ment pas.',
   who: 'Accusation secrète : le plus jaloux ? Le plus têtu ? Verdicts simultanés.',
   blind: 'Les chansons de votre histoire, titre par titre.',
