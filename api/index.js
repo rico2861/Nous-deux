@@ -172,7 +172,7 @@ async function verify(req, res, params) {
 }
 
 /* ---------- parties ---------- */
-const toGame = r => r && { id: r.id, mode: r.mode, qs: r.qs, status: r.status, host: r.host, hostName: r.host_name, createdAt: r.created_at, startedAt: r.started_at, doneAt: r.done_at, secret: r.secret, result: r.result, nextId: r.next_id, updatedAt: r.updated_at };
+const toGame = r => r && { id: r.id, mode: r.mode, qs: r.qs, status: r.status, host: r.host, hostName: r.host_name, setter: r.setter || r.host, createdAt: r.created_at, startedAt: r.started_at, doneAt: r.done_at, secret: r.secret, result: r.result, nextId: r.next_id, updatedAt: r.updated_at };
 async function loadGame(id) {
   if (!GID_RE.test(id)) fail(404, 'Partie introuvable.');
   const g = toGame(await one('select * from nous_deux.games where id = $1', [id]));
@@ -242,7 +242,7 @@ async function loadMoves(id) {
 }
 async function q25View(g, u, isAdmin) {
   const moves = await loadMoves(g.id);
-  const show = g.host === u.id || g.status === 'done' || isAdmin;
+  const show = g.setter === u.id || g.status === 'done' || isAdmin;
   return { secretSet: !!g.secret, secret: show ? g.secret : null, moves, used: moves.length, max: Q25_MAX, result: g.result, nextId: g.nextId };
 }
 async function needQ25(id, u) {
@@ -252,24 +252,81 @@ async function needQ25(id, u) {
   return g;
 }
 async function finish(g, result) {
-  await q(`update nous_deux.games set status = 'done', done_at = $2, result = $3, updated_at = $2 where id = $1 and status <> 'done'`, [g.id, now(), result]);
+  const r = await one(`update nous_deux.games set status = 'done', done_at = $2, result = $3, updated_at = $2 where id = $1 and status <> 'done' returning id`, [g.id, now(), result]);
+  if (r) await notifyDone(g.id);
+}
+
+/* ---------- notifications (lues = effacées de la liste) ---------- */
+async function notify(userId, kind, title, body, gameId, fromUser) {
+  if (!userId) return;
+  try {
+    await q(`insert into nous_deux.notifications (id, user_id, kind, title, body, game_id, from_user, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      ['n_' + crypto.randomBytes(9).toString('base64url'), userId, kind, String(title).slice(0, 120), body ? String(body).slice(0, 200) : null, gameId || null, fromUser || null, now()]);
+  } catch (e) { console.error('[notify]', e.message); }
+}
+async function notifyDone(gid) {
+  const g = await loadGame(gid);
+  for (const p of await loadPlayers(gid)) await notify(p.id, 'done', `Partie terminée : ${MODE[g.mode].t}`, 'Les résultats sont prêts.', gid, null);
+}
+async function myNotifications(req, res, u) {
+  const rows = await all(`select n.id, n.kind, n.title, n.body, n.game_id, n.created_at, f.prenom as from_prenom, f.pseudo as from_pseudo
+     from nous_deux.notifications n left join nous_deux.users f on f.id = n.from_user
+     where n.user_id = $1 and n.read_at is null order by n.created_at desc limit 30`, [u.id]);
+  json(res, 200, { notifications: rows.map(r => ({ id: r.id, kind: r.kind, title: r.title, body: r.body, gameId: r.game_id, at: Number(r.created_at), from: r.from_pseudo ? { prenom: r.from_prenom, pseudo: r.from_pseudo } : null })) });
+}
+// Marque comme lues : une notification ({id}), celles d'une partie ({gameId}) ou toutes ({all:true}).
+async function readNotifications(req, res, u, b) {
+  const t = now();
+  if (b.all) await q('update nous_deux.notifications set read_at = $2 where user_id = $1 and read_at is null', [u.id, t]);
+  else if (b.gameId) await q('update nous_deux.notifications set read_at = $3 where user_id = $1 and game_id = $2 and read_at is null', [u.id, String(b.gameId).slice(0, 12), t]);
+  else await q('update nous_deux.notifications set read_at = $3 where user_id = $1 and id = $2 and read_at is null', [u.id, String(b.id || '').slice(0, 40), t]);
+  json(res, 200, { ok: true });
+}
+
+/* ---------- mes joueurs : les personnes avec qui on a déjà joué ---------- */
+async function myPlayers(req, res, u) {
+  const rows = await all(
+    `select o.id, o.prenom, o.pseudo, count(distinct p1.game_id)::int as games, max(g.created_at) as last, max(p2.last_seen) as seen
+     from nous_deux.players p1
+     join nous_deux.players p2 on p2.game_id = p1.game_id and p2.user_id <> p1.user_id
+     join nous_deux.users o on o.id = p2.user_id
+     join nous_deux.games g on g.id = p1.game_id
+     where p1.user_id = $1 and o.banned_at is null and o.role <> 'admin'
+     group by o.id, o.prenom, o.pseudo order by count(distinct p1.game_id) desc, max(g.created_at) desc limit 60`, [u.id]);
+  const t = now();
+  json(res, 200, { players: rows.map(r => ({ id: r.id, prenom: r.prenom, pseudo: r.pseudo, games: r.games, last: Number(r.last), online: !!r.seen && t - Number(r.seen) < 25000 })) });
 }
 
 async function setSecret(req, res, u, id, b) {
   const g = await needQ25(id, u);
-  if (g.host !== u.id) fail(403, 'C\'est la personne qui a lancé la partie qui choisit le mot.');
+  if (g.setter !== u.id) fail(403, 'C\'est l\'autre joueur qui choisit le mot.');
   if (g.status !== 'play') fail(409, 'La partie n\'a pas commencé.');
   const word = str(b.word, 40, 'Le mot');
   if (word.length < 2) fail(400, 'Choisis un mot d\'au moins 2 lettres.');
   const r = await one('update nous_deux.games set secret = $2, updated_at = $3 where id = $1 and secret is null returning id', [id, word, now()]);
   if (!r) fail(409, 'Le mot est déjà choisi.');
+  for (const p of await loadPlayers(id)) if (p.id !== u.id) await notify(p.id, 'turn', `${u.prenom} a choisi son mot`, 'À toi de poser tes questions pour le deviner.', id, u.id);
+  json(res, 200, await gameView(await loadGame(id), u));
+}
+
+// 25 questions : qui fait deviner ? Avant que le mot soit choisi, on peut prendre le rôle ou le laisser à l'autre.
+async function setSetter(req, res, u, id, b) {
+  const g = await needQ25(id, u);
+  if (g.status !== 'play' || g.secret) fail(409, 'Le mot est déjà choisi.');
+  const other = (await loadPlayers(id)).find(p => p.id !== u.id);
+  if (!other) fail(409, 'Attends que l\'autre joueur arrive.');
+  let to;
+  if (b.me) to = u.id;
+  else { if (g.setter !== u.id) fail(403, 'Ce n\'est pas toi qui fais deviner.'); to = other.id; }
+  await q('update nous_deux.games set setter = $2, updated_at = $3 where id = $1 and secret is null', [id, to, now()]);
+  if (to !== u.id) await notify(to, 'turn', `${u.prenom} te laisse choisir le mot`, 'Choisis un mot secret pour 25 questions.', id, u.id);
   json(res, 200, await gameView(await loadGame(id), u));
 }
 
 async function ask(req, res, u, id, b) {
   await limit('ask:' + u.id, 120, 60);
   const g = await needQ25(id, u);
-  if (g.host === u.id) fail(403, 'Tu connais le mot : c\'est à l\'autre de poser les questions.');
+  if (g.setter === u.id) fail(403, 'Tu connais le mot : c\'est à l\'autre de poser les questions.');
   if (g.status !== 'play' || !g.secret) fail(409, 'Attends que le mot soit choisi.');
   const kind = b.guess ? 'guess' : 'question';
   const text = str(b.text, 140, kind === 'guess' ? 'Ta proposition' : 'Ta question');
@@ -286,7 +343,7 @@ async function ask(req, res, u, id, b) {
 
 async function reply(req, res, u, id, b) {
   const g = await needQ25(id, u);
-  if (g.host !== u.id) fail(403, 'Seule la personne qui connaît le mot peut répondre.');
+  if (g.setter !== u.id) fail(403, 'Seule la personne qui connaît le mot peut répondre.');
   if (g.status !== 'play') fail(409, 'La partie est terminée.');
   const mv = await one('select id, kind from nous_deux.moves where id = $1 and game_id = $2 and answer is null', [Number(b.moveId) || 0, id]);
   if (!mv) fail(409, 'Cette question a déjà une réponse.');
@@ -301,7 +358,7 @@ async function reply(req, res, u, id, b) {
 
 async function giveUp(req, res, u, id) {
   const g = await needQ25(id, u);
-  if (g.host === u.id || g.status !== 'play' || !g.secret) fail(409, 'Impossible maintenant.');
+  if (g.setter === u.id || g.status !== 'play' || !g.secret) fail(409, 'Impossible maintenant.');
   await finish(g, 'chooser');
   json(res, 200, await gameView(await loadGame(id), u));
 }
@@ -320,10 +377,11 @@ async function rematch(req, res, u, id) {
   if (!claimed) return json(res, 200, { id: (await loadGame(id)).nextId });
   const pl = await loadPlayers(id);
   const q25 = MODE[g.mode].k === 'q25';
-  const chooser = q25 ? (pl.find(p => p.id !== g.host) || { id: u.id, name: u.prenom }) : { id: u.id, name: u.prenom };
+  const chooser = q25 ? (pl.find(p => p.id !== g.setter) || { id: u.id, name: u.prenom }) : { id: u.id, name: u.prenom };
   await q(`insert into nous_deux.games (id, mode, qs, status, host, host_name, created_at, started_at, updated_at) values ($1, $2, $3::jsonb, 'play', $4, $5, $6, $6, $6)`,
     [nid, g.mode, JSON.stringify(q25 ? [] : pickQs(g.mode)), chooser.id, chooser.name, now()]);
   for (const p of pl) await q('insert into nous_deux.players (game_id, user_id, name, joined_at) values ($1, $2, $3, $4) on conflict do nothing', [nid, p.id, p.name, p.id === chooser.id ? now() - 1 : now()]);
+  for (const p of pl) if (p.id !== u.id) await notify(p.id, 'invite', `${u.prenom} propose une revanche`, MODE[g.mode].t, nid, u.id);
   json(res, 201, { id: nid });
 }
 
@@ -357,7 +415,7 @@ async function uploadPhoto(req, res, u, id, b) {
   const { remaining } = await one(`select count(*)::int as remaining from nous_deux.players p, generate_series(0, $2::int - 1) k
      where p.game_id = $1 and not (p.ans ? k::text)`, [id, g.qs.length]);
   const { n } = await one('select count(*)::int as n from nous_deux.players where game_id = $1', [id]);
-  if (remaining === 0 && n > 1) await q(`update nous_deux.games set status = 'done', done_at = $2 where id = $1`, [id, now()]);
+  if (remaining === 0 && n > 1 && await one(`update nous_deux.games set status = 'done', done_at = $2 where id = $1 and status <> 'done' returning id`, [id, now()])) await notifyDone(id);
   await touch(id);
   json(res, 200, await gameView(await loadGame(id), u));
 }
@@ -429,6 +487,8 @@ async function inviteUser(req, res, u, id, b) {
   await q(`insert into nous_deux.invites (id, game_id, from_user, to_user, status, created_at) values ($1, $2, $3, $4, 'pending', $5)
            on conflict (game_id, to_user) do update set status = 'pending', created_at = excluded.created_at, answered_at = null`,
     ['i_' + crypto.randomBytes(9).toString('base64url'), id, u.id, to.id, now()]);
+  await q(`update nous_deux.notifications set read_at = $3 where user_id = $1 and game_id = $2 and kind = 'invite' and read_at is null`, [to.id, id, now()]);
+  await notify(to.id, 'invite', `${u.prenom} t'invite à jouer`, g.mode === 'open' ? 'Vous choisirez le jeu ensemble.' : MODE[g.mode].t, id, u.id);
   json(res, 200, { ok: true, to: { pseudo: to.pseudo, prenom: to.prenom } });
 }
 
@@ -441,9 +501,11 @@ async function myInvites(req, res, u) {
 }
 
 async function answerInvite(req, res, u, iid, accept) {
-  const inv = await one(`update nous_deux.invites set status = $3, answered_at = $4 where id = $1 and to_user = $2 and status = 'pending' returning game_id`,
+  const inv = await one(`update nous_deux.invites set status = $3, answered_at = $4 where id = $1 and to_user = $2 and status = 'pending' returning game_id, from_user`,
     [iid, u.id, accept ? 'accepted' : 'declined', now()]);
   if (!inv) fail(404, 'Invitation introuvable ou déjà traitée.');
+  await q(`update nous_deux.notifications set read_at = $3 where user_id = $1 and game_id = $2 and kind = 'invite' and read_at is null`, [u.id, inv.game_id, now()]);
+  await notify(inv.from_user, accept ? 'accepted' : 'declined', accept ? `${u.prenom} a accepté ton invitation` : `${u.prenom} a refusé ton invitation`, accept ? 'Rejoins la partie pour jouer ensemble.' : 'Tu peux inviter quelqu\'un d\'autre.', inv.game_id, u.id);
   json(res, 200, { ok: true, gameId: inv.game_id });
 }
 
@@ -567,7 +629,7 @@ async function answerQ(req, res, u, id, b) {
     `select count(*)::int as remaining from nous_deux.players p, generate_series(0, $2::int - 1) k
      where p.game_id = $1 and not (p.ans ? k::text)`, [id, g.qs.length]);
   if (remaining === 0 && pl.length > 1 && g.status !== 'done') {
-    await q(`update nous_deux.games set status = 'done', done_at = $2 where id = $1`, [id, now()]);
+    if (await one(`update nous_deux.games set status = 'done', done_at = $2 where id = $1 and status <> 'done' returning id`, [id, now()])) await notifyDone(id);
     g.status = 'done';
   }
   json(res, 200, await gameView(g, u));
@@ -579,7 +641,8 @@ async function startGame(req, res, u, id) {
   if (MODE[g.mode].k === 'open') fail(409, 'Choisissez d\'abord le jeu.');
   const { count } = await one('select count(*)::int as count from nous_deux.players where game_id = $1', [id]);
   if (count < 2) fail(409, 'Attends qu\'au moins une autre personne rejoigne.');
-  await q(`update nous_deux.games set status = 'play', started_at = $2, updated_at = $2 where id = $1 and status = 'lobby'`, [id, now()]);
+  const started = await one(`update nous_deux.games set status = 'play', started_at = $2, updated_at = $2 where id = $1 and status = 'lobby' returning mode`, [id, now()]);
+  if (started) for (const p of await loadPlayers(id)) if (p.id !== u.id) await notify(p.id, 'start', `La partie commence : ${MODE[started.mode].t}`, `${u.prenom} a lancé la partie.`, id, u.id);
   json(res, 200, await gameView(await loadGame(id), u));
 }
 
@@ -729,6 +792,9 @@ export default async function handler(req, res) {
     if (method === 'GET' && path === '/games/mine') return await myGames(req, res, u);
     if (method === 'GET' && path === '/users/search') return await searchUsers(req, res, u, url.searchParams.get('q'));
     if (method === 'GET' && path === '/invites') return await myInvites(req, res, u);
+    if (method === 'GET' && path === '/notifications') return await myNotifications(req, res, u);
+    if (method === 'POST' && path === '/notifications/read') return await readNotifications(req, res, u, b);
+    if (method === 'GET' && path === '/players') return await myPlayers(req, res, u);
     if ((mm = path.match(/^\/invites\/(i_[A-Za-z0-9_-]{8,20})\/(accept|decline)$/)) && method === 'POST') return await answerInvite(req, res, u, mm[1], mm[2] === 'accept');
     if (method === 'POST' && path === '/games') return await createGame(req, res, u, b);
     if ((mm = path.match(/^\/games\/(ND-[A-Z0-9]{5})(\/[a-z-]+)?$/))) {
@@ -754,6 +820,7 @@ export default async function handler(req, res) {
       if (method === 'POST' && action === '/analyze') return await runAnalysis(req, res, u, id);
       if (method === 'POST' && action === '/email-results') return await emailResults(req, res, u, id);
       if (method === 'POST' && action === '/secret') return await setSecret(req, res, u, id, b);
+      if (method === 'POST' && action === '/setter') return await setSetter(req, res, u, id, b);
       if (method === 'POST' && action === '/ask') return await ask(req, res, u, id, b);
       if (method === 'POST' && action === '/reply') return await reply(req, res, u, id, b);
       if (method === 'POST' && action === '/give-up') return await giveUp(req, res, u, id);

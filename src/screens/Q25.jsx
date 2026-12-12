@@ -16,9 +16,10 @@ const ANS = { oui: ['Oui', 'yes'], non: ['Non', 'no'], parfois: ['Parfois', 'may
 export default function Q25({ id, view, me, apply, top, onOpen, onExit }) {
   const toast = useToast();
   const { game: G, players, q25 } = view;
-  const chooser = G.host === me.id;
+  const setterId = G.setter || G.host;          // celui ou celle qui fait deviner (choisit le mot)
+  const chooser = setterId === me.id;
   const other = players.find(p => p.id !== me.id);
-  const host = players.find(p => p.id === G.host);
+  const host = players.find(p => p.id === setterId);
   const [text, setText] = useState('');
   const [guessMode, setGuessMode] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -61,6 +62,10 @@ export default function Q25({ id, view, me, apply, top, onOpen, onExit }) {
           <h2 className="h2">{host?.name} choisit un mot…</h2>
           <p className="muted">Dès que c'est fait, tu pourras poser tes questions. Tu as 25 questions en oui ou non pour le trouver.</p>
           <div className="typing"><i /><i /><i /></div>
+          <div className="role-swap">
+            <span className="small">Tu préfères faire deviner ?</span>
+            <button type="button" className="btn ghost sm" disabled={busy} onClick={() => call('setter', { me: true })}>C'est moi qui choisis le mot</button>
+          </div>
         </div>
       </div>
     );
@@ -68,17 +73,18 @@ export default function Q25({ id, view, me, apply, top, onOpen, onExit }) {
       <div className="room">{top}
         <form className="card fade" onSubmit={async e => { e.preventDefault(); if (word.trim().length >= 2) await call('secret', { word: word.trim() }); }}>
           <span className="eyebrow">C'est toi qui fais deviner</span>
-          <h2 className="h2">Choisis un mot secret</h2>
-          <p className="muted" style={{ marginTop: 6 }}>{other ? other.name : 'L\'autre'} ne le verra pas. Il ou elle aura 25 questions pour le trouver, et tu répondras par oui ou non.</p>
-          <label className="lbl" htmlFor="w">Ton mot</label>
+          <h2 className="h2">Quel est ton mot secret&nbsp;?</h2>
+          <p className="muted" style={{ marginTop: 6 }}>Écris le mot de ton choix, ou choisis-en un dans la liste. {other ? other.name : 'L\'autre'} ne le verra pas : il ou elle aura 25 questions pour le trouver, et tu répondras par oui ou non.</p>
+          <label className="lbl" htmlFor="w">Écris ton mot</label>
           <div className="join" style={{ marginTop: 0 }}>
             <input id="w" className="field" maxLength={40} value={word} onChange={e => setWord(e.target.value)} placeholder="Ex : girafe" autoComplete="off" />
             <button type="button" className="btn ghost" onClick={random}>Au hasard</button>
           </div>
-          <p className="lbl">Ou pioche une idée</p>
+          <p className="lbl">Ou choisis-en un</p>
           <div className="chips" role="group" aria-label="Catégories">{Object.keys(WORDS).map(c => <button type="button" key={c} className="chip" aria-pressed={cat === c} onClick={() => setCat(c)}>{c}</button>)}</div>
           <div className="word-grid">{WORDS[cat].map(w => <button type="button" key={w} className={'word' + (word === w ? ' sel' : '')} onClick={() => setWord(w)}>{w}</button>)}</div>
-          <button className="btn full" style={{ marginTop: 18 }} disabled={busy || word.trim().length < 2}>{busy ? 'Un instant…' : 'Valider ce mot'}</button>
+          <button className="btn full" style={{ marginTop: 18 }} disabled={busy || word.trim().length < 2}>{busy ? 'Un instant…' : word.trim().length >= 2 ? `Valider « ${word.trim()} »` : 'Valider ce mot'}</button>
+          {other && <button type="button" className="link sm role-pass" disabled={busy} onClick={() => call('setter', {})}>Laisser {other.name} choisir le mot</button>}
         </form>
       </div>
     );

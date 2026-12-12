@@ -177,3 +177,38 @@ test('admin : page d\'une partie avec participants et échanges', async () => {
   const d = (await call('ADM', `/admin/games/${id}`)).d;
   assert.equal(d.pl.length, 2); assert.ok(d.pl.every(p => p.pseudo && p.email)); assert.equal(d.moves[0].text, 'Dans le ciel ?'); assert.equal(d.g.secret, 'lune');
 });
+
+test('25 questions : laisser l\'autre choisir le mot, ou le reprendre', async () => {
+  const id = (await call('A', '/games', { mode: 'q25' })).d.game.id;
+  await call('B', `/games/${id}/join`, {}); await call('A', `/games/${id}/start`, {});
+  assert.equal((await call('B', `/games/${id}/secret`, { word: 'chat' })).s, 403, 'B ne fait pas deviner');
+  assert.equal((await call('A', `/games/${id}/setter`, {})).s, 200, 'A passe la main');
+  assert.equal((await call('A', `/games/${id}/secret`, { word: 'lune' })).s, 403);
+  assert.equal((await call('A', `/games/${id}/setter`, { me: true })).s, 200, 'A reprend');
+  assert.equal((await call('B', `/games/${id}/setter`, { me: true })).s, 200, 'B prend le rôle');
+  const v = (await call('B', `/games/${id}/secret`, { word: 'girafe' })).d;
+  assert.equal(v.q25.secret, 'girafe');
+  assert.equal((await call('A', `/games/${id}`)).d.q25.secret, null, 'A ne voit pas le mot');
+  assert.equal((await call('B', `/games/${id}/setter`, { me: false })).s, 409, 'plus de changement après le mot');
+  assert.equal((await call('A', `/games/${id}/ask`, { text: 'Un animal ?' })).s, 200, 'A devine maintenant');
+});
+
+test('notifications : invitation reçue, lue = effacée ; liste de mes joueurs', async () => {
+  const me = id => call(id, '/auth/me').then(r => r.d.user);
+  const b = await me('B');
+  await call('B', '/notifications/read', { all: true });
+  const id = (await call('A', '/games', { mode: 'q25' })).d.game.id;
+  await call('A', `/games/${id}/invite-user`, { pseudo: b.pseudo });
+  let n = (await call('B', '/notifications')).d.notifications;
+  assert.equal(n[0].kind, 'invite'); assert.equal(n[0].gameId, id);
+  assert.equal((await call('A', '/notifications/read', { id: n[0].id })).s, 200);
+  assert.equal((await call('B', '/notifications')).d.notifications.length, n.length, 'A ne peut pas lire les notifications de B');
+  await call('B', '/notifications/read', { id: n[0].id });
+  assert.equal((await call('B', '/notifications')).d.notifications.filter(x => x.id === n[0].id).length, 0, 'lue = effacée');
+  const inv = (await call('B', '/invites')).d.invites.find(i => i.gameId === id);
+  await call('B', `/invites/${inv.id}/accept`, {});
+  assert.ok((await call('A', '/notifications')).d.notifications.some(x => x.kind === 'accepted' && x.gameId === id), 'l\'hôte est prévenu');
+  const pl = (await call('A', '/players')).d.players;
+  assert.ok(pl.some(p => p.pseudo === b.pseudo && p.games >= 1), 'B est dans mes joueurs');
+  assert.equal((await call('X', '/players')).s, 401);
+});

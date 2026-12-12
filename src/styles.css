@@ -706,3 +706,52 @@ details.gi.qa summary b { display: flex; gap: 10px; align-items: baseline; overf
 .inv-line:first-child { border-top: 0; }
 .inv-line > span:first-child { flex: 1; min-width: 12em; }
 .report-card { padding: 12px; }
+
+/* ===================== Notifications ===================== */
+.bell { position: relative; width: 44px; height: 44px; flex: none; border-radius: 14px; display: grid; place-items: center; color: var(--ink); background: transparent; }
+.bell:hover { background: var(--soft); color: var(--rose); }
+.bell svg { width: 22px; height: 22px; }
+.bell-n { position: absolute; top: 4px; right: 3px; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 99px; background: var(--rose); color: #fff; font-size: 11px; font-weight: 900; display: grid; place-items: center; box-shadow: 0 0 0 2px var(--bg); animation: pop .3s; }
+.side-brand .bell { margin-left: auto; }
+.mtop-act { display: flex; align-items: center; gap: 6px; }
+.notif-allow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px; border-radius: 14px; background: color-mix(in srgb, var(--rose) 8%, var(--card)); margin-bottom: 12px; font-size: 14px; }
+.notif-allow > svg { width: 20px; height: 20px; color: var(--rose); flex: none; }
+.notif-allow > span { flex: 1; min-width: 12em; }
+.notif-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.notif-list li { display: flex; align-items: stretch; gap: 4px; background: var(--soft); border-radius: 14px; animation: fade .25s ease-out; }
+.notif-item { flex: 1; min-width: 0; display: flex; gap: 12px; align-items: center; text-align: left; padding: 12px; border-radius: 14px; }
+.notif-item:hover { background: color-mix(in srgb, var(--rose) 6%, transparent); }
+.notif-ic { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--card); color: var(--rose); }
+.notif-ic svg { width: 20px; height: 20px; }
+.notif-txt { display: grid; gap: 2px; min-width: 0; }
+.notif-txt b { font-size: 15px; overflow-wrap: anywhere; }
+.notif-txt span { font-size: 14px; color: var(--mute); overflow-wrap: anywhere; }
+.notif-txt small { font-size: 12px; color: var(--mute); font-weight: 700; }
+.notif-x { align-self: center; margin-right: 4px; width: 40px; height: 40px; }
+/* ===================== Mes joueurs ===================== */
+.find-card .h3 { display: flex; align-items: center; gap: 8px; }
+.find-card .h3 svg { width: 20px; height: 20px; color: var(--rose); }
+.find-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: start; margin-top: 12px; }
+.find-row .pseudo-field { margin-top: 0; }
+.find-row > .btn { min-height: 52px; }
+@media (max-width: 560px) { .find-row { grid-template-columns: 1fr; } .find-row > .btn { width: 100%; } }
+.section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.count-pill { font-size: 13px; background: var(--soft); border-radius: 99px; padding: 2px 10px; vertical-align: middle; margin-left: 6px; }
+.mini-search { width: min(100%, 240px); }
+.mini-search .field { min-height: 44px; }
+.player-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.player-item { display: flex; align-items: center; gap: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; }
+.av-wrap { position: relative; flex: none; }
+.dot-online { position: absolute; right: 0; bottom: 0; width: 12px; height: 12px; border-radius: 50%; background: var(--leaf); box-shadow: 0 0 0 2px var(--card); }
+.pl-txt { flex: 1; min-width: 0; display: grid; }
+.pl-txt b, .pl-txt small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-txt small { font-size: 13px; color: var(--mute); }
+.pl-txt small.pseudo { color: var(--rose); }
+.player-item .btn svg { width: 18px; height: 18px; }
+@media (max-width: 420px) { .hide-xs { display: none; } .player-item .btn { width: 44px; padding: 0; } }
+/* 25 questions : rôle */
+.role-swap { display: grid; justify-items: center; gap: 8px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+.role-pass { display: block; margin: 12px auto 0; }
+
+.room-top .bell { background: var(--card); border: 1px solid var(--line); border-radius: 50%; }
+@media (max-width: 420px) { .room-top .btn.sm { width: 40px; padding: 0; } }

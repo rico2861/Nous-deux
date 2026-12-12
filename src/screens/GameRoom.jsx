@@ -8,7 +8,7 @@ import AgeGate from '../components/AgeGate.jsx';
 import { PhotoPicker, Photo } from '../components/Photo.jsx';
 
 // Une partie en direct : salle d'attente, questions, révélation, résultats.
-export default function GameRoom({ id, me, setMe, onExit, onOpen }) {
+export default function GameRoom({ id, me, setMe, onExit, onOpen, bell }) {
   const toast = useToast();
   const [view, setView] = useState(null); // { game, players, analysis, ai, mail }
   const [err, setErr] = useState('');
@@ -43,6 +43,7 @@ export default function GameRoom({ id, me, setMe, onExit, onOpen }) {
   // entrer dans la partie, puis suivre en direct
   useEffect(() => {
     let stop = false, t;
+    api('/notifications/read', { gameId: id }).catch(() => {}); // ouvrir la partie = ses notifications sont lues
     api(`/games/${id}/join`, {}).then(apply).catch(x => { if (x.code === 'adult_required') setNeedAdult(true); else setErr(x.message); });
     const tick = async () => {
       if (stop) return;
@@ -99,7 +100,7 @@ export default function GameRoom({ id, me, setMe, onExit, onOpen }) {
   }
 
   const top = <>
-    <Top title={m.t} sub={G.id} onBack={onExit} online={online} onRules={() => setShowRules(true)} />
+    <Top title={m.t} sub={G.id} onBack={onExit} online={online} onRules={() => setShowRules(true)} bell={bell} />
     {showRules && <Rules mode={G.mode} onClose={() => setShowRules(false)} />}
   </>;
 
@@ -180,13 +181,14 @@ export default function GameRoom({ id, me, setMe, onExit, onOpen }) {
   );
 }
 
-function Top({ title, sub, onBack, online = true, onRules }) {
+function Top({ title, sub, onBack, online = true, onRules, bell }) {
   return (
     <header className="room-top">
       <button className="back" onClick={onBack} aria-label="Retour"><Icon.back /></button>
       <div className="t">{title}<small>{sub}</small></div>
       {!online && <span className="live bad"><i />Hors ligne</span>}
-      {onRules && <button className="btn ghost sm" onClick={onRules}><Icon.book />Règles</button>}
+      {onRules && <button className="btn ghost sm" onClick={onRules} aria-label="Règles du jeu"><Icon.book /><span className="hide-xs">Règles</span></button>}
+      {bell}
     </header>
   );
 }

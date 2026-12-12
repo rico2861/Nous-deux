@@ -36,9 +36,9 @@ export function PseudoField({ value, onPick, autoFocus }) {
 }
 
 // Assistant « Inviter à jouer » : 1. qui ? 2. qui choisit le jeu ? 3. c'est parti.
-export default function InviteFlow({ me, setMe, onClose, onOpen, preset }) {
+export default function InviteFlow({ me, setMe, onClose, onOpen, preset, to }) {
   const toast = useToast();
-  const [who, setWho] = useState(null);
+  const [who, setWho] = useState(to || null);
   const [chooser, setChooser] = useState(preset ? 'me' : null);
   const [mode, setMode] = useState(preset || null);
   const [busy, setBusy] = useState(false);
@@ -100,7 +100,7 @@ export function InvitesInbox({ onOpen, compact }) {
   const toast = useToast();
   const [list, setList] = useState([]);
   const load = () => api('/invites').then(d => setList(d.invites)).catch(() => {});
-  useEffect(() => { load(); const t = setInterval(load, 20000); return () => clearInterval(t); }, []);
+  useEffect(() => { load(); const t = setInterval(load, 20000); addEventListener('nd-notif', load); return () => { clearInterval(t); removeEventListener('nd-notif', load); }; }, []);
   if (!list.length) return null;
   const MODE_T = id => (MODES.find(m => m.id === id) || { t: 'un jeu à choisir ensemble' }).t;
   async function answer(inv, ok) {
