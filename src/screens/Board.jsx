@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { MODE } from '../../shared/content.js';
-import { C4W, C4H, HANG_MAX, RPS } from '../../shared/boards.js';
+import { C4W, C4H, HANG_MAX, RPS, C4_GOALS, C4_TURN_MS, HANG_CATS } from '../../shared/boards.js';
 import { api, burst, useToast, Avatar, Icon } from '../lib.jsx';
 
 /* Jeux classiques en direct : Morpion, Puissance 4, Pendu, Pierre-feuille-ciseaux. */
@@ -28,6 +28,10 @@ export default function Board({ id, view, me, apply, top, onOpen, onExit }) {
   const myTurnKey = s && !s.over && ((v === 'ttt' || v === 'c4') ? s.turn === p : v === 'hang' ? (s.phase === 'word' ? s.setter === p : s.phase === 'guess' && s.setter !== p) : !s.picks?.[p]);
   useEffect(() => { if (myTurnKey) buzz(20); }, [myTurnKey, s?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const [, tick] = useState(0);
+  useEffect(() => { if (!(v === 'c4' && s?.timer && !s?.over)) return; const t = setInterval(() => tick(x => x + 1), 500); return () => clearInterval(t); }, [v, s?.timer, s?.over]);
+  const offset = useRef(0);
+  useEffect(() => { if (view.serverNow) offset.current = view.serverNow - Date.now(); }, [view.serverNow]);
   async function move(body) {
     setBusy(true);
     try { apply(await api(`/games/${id}/move`, body)); return true; }
@@ -43,7 +47,11 @@ export default function Board({ id, view, me, apply, top, onOpen, onExit }) {
   if (v === 'hang') { const setter = s.setter === p; mine = (s.phase === 'word' && setter) || (s.phase === 'guess' && !setter); say = s.phase === 'word' ? (setter ? 'Choisis un mot secret : l\'autre doit le deviner.' : `${nm(s.setter)} choisit un mot secret…`) : s.phase === 'guess' ? (setter ? `${nm(1 - s.setter)} devine ton mot, lettre par lettre…` : 'Devine le mot : touche une lettre, ou propose le mot entier.') : ''; }
   if (v === 'rps') { mine = !s.done && !s.picks[p]; say = s.done ? '' : mine ? 'Choisis en secret : pierre, feuille ou ciseaux ?' : `Choix envoyé. On attend ${nm(1 - p)}…`; }
 
-  const result = s.over ? (s.winner === 'draw' ? 'Match nul !' : s.winner === p ? 'Tu gagnes la manche !' : `${nm(s.winner)} gagne la manche`) : '';
+  const match = s.match != null;
+  const result = s.over ? (match ? (s.match === p ? 'Tu remportes le match !' : `${nm(s.match)} remporte le match`) : s.winner === 'draw' ? 'Match nul !' : s.winner === p ? 'Tu gagnes la manche !' : `${nm(s.winner)} gagne la manche`) : '';
+  const fresh0 = s.round === 1 && s.scores[0] + s.scores[1] === 0 && (s.cells || []).every(x => x == null) && !done;
+  // Puissance 4 avec chrono : temps restant pour le coup en cours (heure du serveur)
+  const left = v === 'c4' && s.timer && s.turnAt && !s.over ? Math.max(0, Math.ceil((s.turnAt + C4_TURN_MS - (Date.now() + offset.current)) / 1000)) : null;
 
   return (
     <div className="room board-room">{top}
@@ -55,14 +63,31 @@ export default function Board({ id, view, me, apply, top, onOpen, onExit }) {
             <strong>{s.scores[k]}</strong>
           </div>
         ))}
-        <span className="bs-round">Manche {s.round}</span>
+        <span className="bs-round">{s.target && v !== 'rps' ? `Manche ${s.round} · premier à ${s.target}` : `Manche ${s.round}`}{v === 'hang' ? ' · points' : ''}</span>
       </div>
 
+      {fresh0 && v === 'ttt' && (
+        <div className="board-opts">
+          <button className={'chip' + (s.variant !== 'chaos' ? ' on' : '')} disabled={busy} onClick={() => move({ action: 'option', variant: 'classic' })}>Classique</button>
+          <button className={'chip' + (s.variant === 'chaos' ? ' on' : '')} disabled={busy} onClick={() => move({ action: 'option', variant: 'chaos' })}>🌀 Chaos : 3 pions max</button>
+        </div>
+      )}
+      {fresh0 && v === 'c4' && (
+        <div className="board-opts">
+          <button className={'chip' + (!s.timer ? ' on' : '')} disabled={busy} onClick={() => move({ action: 'option', timer: false })}>Sans chrono</button>
+          <button className={'chip' + (s.timer ? ' on' : '')} disabled={busy} onClick={() => move({ action: 'option', timer: true })}>⏱️ 15 s par coup</button>
+        </div>
+      )}
+      {v === 'ttt' && s.variant === 'chaos' && !s.over && <p className="small board-note">Chaos : au 4e pion, ton plus ancien disparaît (il clignote).</p>}
+      {v === 'c4' && s.goals?.[p] && !s.over && <p className="small board-note">🎯 Ton objectif secret : {C4_GOALS[s.goals[p]]} (+1 étoile bonus)</p>}
+      {left != null && <p className={'board-say' + (left <= 5 ? ' mine' : '')}>⏱️ {left} s {s.turn === p ? 'pour jouer' : `pour ${nm(s.turn)}`}</p>}
       {!done && !s.over && say && <p className={'board-say' + (mine ? ' mine' : '')}>{mine && <span className="dot-live" />}{say}</p>}
       {s.over && <div className={'board-result fade' + (s.winner === p ? ' win' : s.winner === 'draw' ? '' : ' lose')}>
         <b>{result}</b>
-        {v === 'hang' && s.word && <span>Le mot était <em className="word-reveal">{s.word}</em></span>}
-        {!done && <button className="btn" disabled={busy} onClick={() => move({ action: 'next' })}>Manche suivante</button>}
+        {v === 'hang' && s.word && <span>Le mot était <em className="word-reveal">{s.word}</em>{s.points ? ` · +${s.points} point${s.points > 1 ? 's' : ''}` : ''}</span>}
+        {v === 'c4' && s.goals && <span className="small">Objectifs : toi « {C4_GOALS[s.goals[p]]} » {s.got?.[p] ? '✓' : '✗'} · {nm(1 - p)} « {C4_GOALS[s.goals[1 - p]]} » {s.got?.[1 - p] ? '✓' : '✗'}{s.bonus ? ` · étoiles ${s.bonus[p]} – ${s.bonus[1 - p]}` : ''}</span>}
+        {match && s.matches && <span className="small">Matchs gagnés : toi {s.matches[p]} · {nm(1 - p)} {s.matches[1 - p]}</span>}
+        {!done && <button className="btn" disabled={busy} onClick={() => move({ action: 'next' })}>{match ? 'Nouveau match' : 'Manche suivante'}</button>}
       </div>}
 
       {v === 'ttt' && <TTT s={s} p={p} busy={busy} move={move} />}
@@ -89,7 +114,7 @@ function TTT({ s, p, busy, move }) {
   return (
     <div className="ttt" role="grid" aria-label="Plateau du morpion">
       {s.cells.map((c, i) => (
-        <button key={i} className={'ttt-c' + (s.line?.includes(i) ? ' win' : '')} disabled={busy || s.over || s.turn !== p || c != null} onClick={() => move({ cell: i })} aria-label={c == null ? `Case ${i + 1} libre` : c === 0 ? 'Croix' : 'Rond'}>
+        <button key={i} className={'ttt-c' + (s.line?.includes(i) ? ' win' : '') + (s.variant === 'chaos' && !s.over && s.turn === c && s.order?.[c]?.length >= 3 && s.order[c][0] === i ? ' fading' : '')} disabled={busy || s.over || s.turn !== p || c != null} onClick={() => move({ cell: i })} aria-label={c == null ? `Case ${i + 1} libre` : c === 0 ? 'Croix' : 'Rond'}>
           {c === 0 && <svg viewBox="0 0 40 40" className="mk x"><path d="M10 10L30 30M30 10L10 30" /></svg>}
           {c === 1 && <svg viewBox="0 0 40 40" className="mk o"><circle cx="20" cy="20" r="11" /></svg>}
         </button>
@@ -131,12 +156,15 @@ function Hang({ s, p, busy, move, nm }) {
         </div>
         <p className="small">L'autre verra seulement le nombre de lettres. Il ou elle a 7 cœurs : chaque mauvaise lettre en coûte un.</p>
         <button className="btn full" disabled={busy || w.trim().length < 3}>Valider ce mot</button>
+        <p className="lv-nv-label">Ou un mot tiré au sort dans une catégorie (la catégorie sera montrée à l'autre) :</p>
+        <div className="board-opts">{Object.keys(HANG_CATS).map(c => <button type="button" key={c} className="chip" disabled={busy} onClick={() => move({ action: 'word', cat: c })}>{c}</button>)}</div>
       </form>
     );
   }
   const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
   return (
     <div className="hang fade">
+      {s.cat && <p className="small board-note">Catégorie : <b>{s.cat}</b></p>}
       <div className="hearts" aria-label={`${lives} cœurs restants`}>{Array.from({ length: HANG_MAX }, (_, k) => <span key={k} className={k < lives ? 'full' : 'lost'}><Icon.heart /></span>)}</div>
       <div className="mask" aria-label="Le mot à deviner">{[...(s.over && s.word ? s.word.toUpperCase() : s.mask)].map((ch, k) => <span key={k} className={ch === ' ' ? 'sp' : ch === '_' ? 'blank' : 'got'}>{ch === '_' ? '' : ch}</span>)}</div>
       {setter && s.word && !s.over && <p className="small" style={{ textAlign: 'center' }}>Ton mot : <b>{s.word}</b></p>}
@@ -149,7 +177,8 @@ function Hang({ s, p, busy, move, nm }) {
           <input className="field" maxLength={24} value={guess} onChange={e => setGuess(e.target.value)} placeholder="Je pense que c'est…" autoComplete="off" />
           <button className="btn dark" disabled={busy || guess.trim().length < 2}>Proposer</button>
         </form>
-        <p className="small" style={{ textAlign: 'center' }}>Un mot proposé faux coûte 2 cœurs.</p>
+        <p className="small" style={{ textAlign: 'center' }}>Un mot proposé faux coûte 2 cœurs. Trouvé : autant de points que de cœurs restants.</p>
+        {!s.hint && lives > 1 && <button className="link" style={{ display: 'block', margin: '6px auto 0' }} disabled={busy} onClick={() => move({ action: 'hint' })}>💡 Indice : révéler une lettre (1 cœur)</button>}
       </>}
       {setter && !s.over && <p className="small" style={{ textAlign: 'center' }}>Lettres déjà proposées : {s.guessed.join(' ') || 'aucune'}</p>}
     </div>

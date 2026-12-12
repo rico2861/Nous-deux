@@ -22,6 +22,7 @@ export const T = {
 };
 
 export const REACTIONS = ['😂', '❤️', '😳', '🔥'];
+import { register as registerMore } from './live-more.js';
 
 const err = (status, code, message) => ({ error: { status, code, message } });
 
@@ -436,6 +437,8 @@ RULES.truth = {
   rounds: 6,
   steps: 4,
   items: n => Array.from({ length: n }, () => ({ q: 'Action ou vérité' })),
+  // étape où l'on peut envoyer une photo (preuve d'une action) ; -1 : pas de photo attendue
+  photoStep: (st, uid) => { const tv = tvOf(st, st.round); return (st.step || 0) === 2 && tv && tv.kind === 'action' && tv.doers.includes(uid) ? 2 : -1; },
   setup: (st, { rand }) => ({ seed: Math.floor(rand() * 2 ** 31), tv: {}, jokers: Object.fromEntries(st.players.map(p => [p, 1])) }),
   duration: (r, st, s) => [20000, 45000, 90000, 30000][s] || 30000,
   options: () => 0,
@@ -558,6 +561,17 @@ const AV_FALLBACK = [
     action: ['Prends un selfie avec ton regard le plus charmeur', 'Envoie une photo de ta tenue préférée pour un date', 'Envoie une photo en noir et blanc de ton plus beau profil', 'Envoie un selfie miroir dans ton plus bel habit'] },
 ];
 const avTier = (st, r) => st.roundTier?.[r] ?? 0;
+// la roue coquine : Action, Vérité, Compliment ou Confidence (pas de Duel ni de Surprise). Compliment et
+// Confidence ne s'écrivent pas : la carte donne la consigne, celui qui joue répond, l'autre valide.
+const AV_CARDS = {
+  compliment: [['Fais-moi un compliment sincère que tu ne m\'as encore jamais fait.', 'Dis-moi ce que tu préfères dans mon sourire, et pourquoi.', 'Dis-moi le détail de moi que tu remarques toujours.'],
+    ['Dis-moi ce qui te trouble chez moi.', 'Décris ce que tu ressens quand je te prends la main.', 'Dis-moi ce que tu aimes quand je te regarde.'],
+    ['Dis-moi ce qui me rend irrésistible à tes yeux.', 'Décris la tenue dans laquelle tu me trouves le plus séduisant(e).', 'Dis-moi quel geste de moi te fait le plus d\'effet.']],
+  confidence: [['Confie-moi un rêve que tu n\'as jamais dit à personne.', 'Confie-moi ce que tu as pensé de moi la première fois.', 'Confie-moi un petit secret qui te fait sourire.'],
+    ['Confie-moi un moment où tu as eu envie de m\'embrasser sans le dire.', 'Confie-moi ce qui te rend timide avec moi.', 'Confie-moi le message de moi que tu as relu plusieurs fois.'],
+    ['Confie-moi ton rendez-vous parfait, sans détails crus.', 'Confie-moi le moment où tu m\'as trouvé(e) le plus séduisant(e).', 'Confie-moi ce que tu n\'oserais me dire qu\'à voix basse.']],
+};
+const AV_KIND = x => (x < 0.3 ? 'action' : x < 0.6 ? 'verite' : x < 0.8 ? 'compliment' : 'confidence');
 RULES.avhot = {
   ...RULES.truth,
   introMs: 40000,
@@ -565,6 +579,25 @@ RULES.avhot = {
   start: RULES.wyrhot.start,
   onOpen: (st, r) => ({ ...st, roundTier: { ...(st.roundTier || {}), [r]: Math.min(AV_PLAN[r] ?? 2, st.cap ?? 0) } }),
   fallback: (st, r, kind) => AV_FALLBACK[avTier(st, r)][kind],
+  onStep(st, s) {
+    const r = st.round;
+    if (s === 1) {
+      if (tvOf(st, r)) return st;
+      let next = RULES.truth.onStep(st, 1); const tv = tvOf(next, r);
+      if (!tv.spun) return next;
+      const P = tvPlayer(st, r), kind = AV_KIND(seeded(st.seed, r * 10 + 1)), card = kind === 'compliment' || kind === 'confidence' ? kind : null;
+      return { ...next, tv: { ...next.tv, [r]: { ...tv, kind: card ? 'verite' : kind, card, duel: false, swap: false, doers: [P], writer: target(st, P) } } };
+    }
+    if (s === 2) {
+      const tv = tvOf(st, r);
+      if (!tv?.card) return RULES.truth.onStep(st, 2);
+      if (tv.prompt) return st;
+      const list = AV_CARDS[tv.card][avTier(st, r)];
+      return { ...st, tv: { ...st.tv, [r]: { ...tv, prompt: list[Math.floor(seeded(st.seed, r * 10 + 5 + (tv.retries || 0)) * list.length)], wrote: false } } };
+    }
+    return st;
+  },
+  needs(st, s, p) { const tv = tvOf(st, st.round); if (s === 1 && tv?.card) return false; return RULES.truth.needs(st, s, p); },
   actions: {
     ...RULES.truth.actions,
     lower(st, uid) {
@@ -584,8 +617,15 @@ RULES.avhot = {
       return { state: next };
     },
   },
-  pub(st, uid, get) { return { ...RULES.truth.pub(st, uid, get), tier: avTier(st, st.round) }; },
-  score(a) { return { ...RULES.truth.score(a), tier: avTier(a.st, a.r) }; },
+  pub(st, uid, get) { const o = RULES.truth.pub(st, uid, get), tv = tvOf(st, st.round); if (o.tv && tv?.card) o.tv.card = tv.card; return { ...o, tier: avTier(st, st.round) }; },
+  // aucun point pour l'intimité (Livrable 2) : seuls les tours au palier doux comptent ; aux paliers intime
+  // et audacieux, on relève les défis pour le plaisir, jamais pour gagner
+  score(a) {
+    const res = RULES.truth.score(a), tier = avTier(a.st, a.r);
+    if (tier === 0) return { ...res, tier };
+    const per = Object.fromEntries(Object.keys(res.per).map(p => [p, 0]));
+    return { ...res, per, points: 0, tier, noPoints: true };
+  },
   title: (total, st) => (duelWinner(st) ? 'Le plus brûlant' : 'Égalité parfaite'),
   extra(st) { return { ...RULES.truth.extra(st), lowered: st.lowered || 0 }; },
 };
@@ -851,3 +891,6 @@ export function stats(st) {
   const R = RULES[st.game];
   return R.extra ? R.extra(st) : {};
 }
+
+// jeux P1 et P2 (shared/live-more.js)
+registerMore(RULES, { akey, err, target, seeded, REACTIONS, duelWinner });

@@ -7,7 +7,7 @@ import { currentUser, setSession, clearSession, publicUser, roleOf, adminEmail, 
 import { sendMail, templates, mailReady } from '../lib/mail.js';
 import { analyze, aiReady } from '../lib/ai.js';
 import { MODE, compute, titleFor, validAnswer, pickQs, isAdult, isDuel, duelVariant, canCustom, twoOnly, seatsOf, itemOf } from '../shared/content.js';
-import { initBoard, applyMove, publicBoard } from '../shared/boards.js';
+import { initBoard, applyMove, publicBoard, tickBoard, drawGoals } from '../shared/boards.js';
 import { generate, itemKey, COUNT, LIVE_FINAL, LIVE_GEN } from '../shared/gen.js';
 import { init as liveInit, advance as liveAdvance, act as liveAct, view as liveView, turnOf as liveTurn, stats as liveStats, RULES as LIVE_RULES } from '../shared/live.js';
 import { putObject, deleteObject, signedUrl, localObject, sniff, PREFIX, storageReady } from '../lib/storage.js';
@@ -262,18 +262,28 @@ async function gameView(g, u) {
     return { id: p.id, name: p.name, joinedAt: p.joinedAt, answered, ans, online: now() - (p.lastSeen || 0) < 25000 };
   });
   const an = await one('select by_user, data, created_at from nous_deux.analyses where game_id = $1', [g.id]);
-  const { secret, state, ...pub } = g; // le mot secret n'est jamais envoyé à celui qui doit deviner
+  let { secret, state, ...pub } = g; // le mot secret n'est jamais envoyé à celui qui doit deviner
+  // Puissance 4 avec chrono : le tour passe tout seul après 15 s, constaté à la lecture
+  if (MODE[g.mode].k === 'board' && g.status === 'play') { const t = tickBoard(state, now()); if (t !== state && await one(`update nous_deux.games set state = $2::jsonb, updated_at = $4 where id = $1 and (state->>'seq')::int = $3 returning id`, [g.id, JSON.stringify(t), state.seq, now()])) state = t; }
+  // jeux en direct : la bonne réponse (énigmes) reste au serveur jusqu'à la fin de la partie
+  if (live && state.phase !== 'results' && Array.isArray(pub.qs)) pub.qs = pub.qs.map(it => (it && typeof it === 'object' && 'ok' in it ? (({ ok, ...x }) => x)(it) : it));
   return {
     game: pub, players, analysis: an && { by: an.by_user, at: an.created_at, data: an.data }, member: true, ai: aiReady(), mail: mailReady(),
     ...(live ? { live: { ...liveView(state, u.id), ...(state.phase === 'results' ? { stats: liveStats(state), record: await liveRecord(g, state), title: LIVE_RULES[state.game].title?.(state.score.total, state) } : {}) }, serverNow: now() } : {}),
     ...(MODE[g.mode].k === 'q25' ? { q25: await q25View(g, u, isAdmin) } : {}),
     ...(isDuel(g) && !live ? { duel: await duelView(g, u, isAdmin, pl) } : {}),
-    ...(MODE[g.mode].k === 'board' ? { board: publicBoard(state, pl.findIndex(p => p.id === u.id), secret, isAdmin) } : {}),
+    ...(MODE[g.mode].k === 'board' ? { board: publicBoard(state, pl.findIndex(p => p.id === u.id), secret, isAdmin), serverNow: now() } : {}),
   };
 }
 
 /* ---------- jeu « 25 questions » ---------- */
 const Q25_MAX = 25;
+/* 25 questions « Le mot mystère » : mode classique (25) ou rapide (10), catégorie annoncée, indice payant
+   (l'indice, écrit par celui qui connaît le mot, coûte 3 questions). Options rangées dans games.state. */
+export const Q25_CATS = ['Personne', 'Animal', 'Objet', 'Lieu', 'Nourriture', 'Film ou série', 'Métier', 'Souvenir à nous'];
+const Q25_HINT_COST = 3;
+const q25Max = g => (g.state && g.state.max) || Q25_MAX;
+const q25Used = (g, moves) => moves.length + (g.state && g.state.hint ? Q25_HINT_COST : 0);
 const QA = ['oui', 'non', 'parfois', 'chaud', 'sais-pas'], GA = ['correct', 'faux'];
 const normWord = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
   .replace(/[^a-z0-9]+/g, ' ').trim().replace(/^(le|la|les|un|une|l|des|du|de la|d) /, '').replace(/s$/, '');
@@ -296,7 +306,8 @@ async function q25View(g, u, isAdmin) {
     for (const r of rows) { const win = r.result === 'chooser' ? r.setter : pl.find(p => p.id !== r.setter)?.id; if (win in w) w[win]++; }
     series = pl.map(p => ({ id: p.id, name: p.name, wins: w[p.id] }));
   }
-  return { secretSet: !!g.secret, secret: show ? g.secret : null, moves, used: moves.length, max: Q25_MAX, result: g.result, nextId: g.nextId, series };
+  const o = g.state || {};
+  return { secretSet: !!g.secret, secret: show ? g.secret : null, moves, used: q25Used(g, moves), max: q25Max(g), cat: o.cat || null, hint: o.hint || null, hintCost: Q25_HINT_COST, cats: Q25_CATS, result: g.result, nextId: g.nextId, series };
 }
 async function needQ25(id, u) {
   const g = await loadGame(id);
@@ -435,10 +446,9 @@ async function markSeen(ids, items) {
 async function buildQs(mode, ids, wanted, rel = 'couple') {
   const m = MODE[mode];
   if (m && LIVE_RULES[mode] && LIVE_RULES[mode].items) return LIVE_RULES[mode].items(LIVE_RULES[mode].rounds); // ex. pierre-feuille-ciseaux, action ou vérité : pas de questions tirées
+  if (m && LIVE_RULES[mode] && LIVE_GEN[mode]) { const seen = await seenKeys(ids); const items = LIVE_GEN[mode](LIVE_RULES[mode].rounds, seen, rel); await markSeen(ids, items); return items; }
   if (!m || m.k === 'q25' || m.k === 'open' || m.k === 'duel') return [];
   if (m.order) return m.items.map((_, i) => i); // 36 questions, 5-4-3-2-1 : un ordre qui a du sens
-  if (LIVE_RULES[mode] && LIVE_RULES[mode].items) return LIVE_RULES[mode].items(LIVE_RULES[mode].rounds); // ex. pierre-feuille-ciseaux : pas de questions
-  if (LIVE_RULES[mode] && LIVE_GEN[mode]) { const seen = await seenKeys(ids); const items = LIVE_GEN[mode](LIVE_RULES[mode].rounds, seen); await markSeen(ids, items); return items; }
   if (LIVE_RULES[mode]) { // jeux du moteur « en direct » : nombre de manches fixé par leurs règles
     const seen = await seenKeys(ids);
     const items = generate(mode, m.items, LIVE_RULES[mode].rounds - 1, seen, rel).concat([LIVE_FINAL[mode](seen, rel)]);
@@ -457,7 +467,7 @@ async function startNow(id, by) {
   if (!s) return false;
   const g = await loadGame(id);
   if (isDuel(g) && !isLive(g)) await newRound(g, 0);
-  if (MODE[g.mode].k === 'board') await q('update nous_deux.games set state = $2::jsonb where id = $1', [id, JSON.stringify(initBoard(MODE[g.mode].v, 0))]);
+  if (MODE[g.mode].k === 'board') await q('update nous_deux.games set state = $2::jsonb where id = $1', [id, JSON.stringify(initBoard(MODE[g.mode].v, 0, { now: now(), goals: drawGoals() }))]);
   if (isLive(g)) await startLive(g);
   for (const p of await loadPlayers(id)) if (!by || p.id !== by.id) await notify(p.id, 'start', `La partie commence : ${MODE[g.mode].t}`, by ? `${by.prenom} a lancé la partie.` : 'Tout le monde est là : à vous de jouer !', id, by ? by.id : null);
   return true;
@@ -537,8 +547,8 @@ function clientPayload(p) { const out = { ...(p && typeof p === 'object' ? p : {
 async function livePhoto(req, res, u, g, b) {
   const st = g.state, r = st.round, pl = await loadPlayers(g.id);
   if (!pl.some(p => p.id === u.id)) fail(403, 'Tu ne fais pas partie de cette partie.');
-  const tv = st.tv?.[r];
-  if (st.phase !== 'open' || (st.step || 0) !== 2 || !tv || tv.kind !== 'action' || !tv.doers.includes(u.id)) fail(409, 'Ce n\'est pas le moment d\'envoyer une photo.');
+  const ps = st.phase === 'open' && LIVE_RULES[st.game].photoStep ? LIVE_RULES[st.game].photoStep(st, u.id) : -1;
+  if (ps < 0) fail(409, 'Ce n\'est pas le moment d\'envoyer une photo.');
   const { bytes, mime } = await readImage(b);
   const caption = typeof b.caption === 'string' ? b.caption.trim().slice(0, 140) : '';
   const mid = 'm_' + crypto.randomBytes(12).toString('base64url');
@@ -548,7 +558,7 @@ async function livePhoto(req, res, u, g, b) {
   const seen = seenOf(pl);
   const out = await mutateLive(g.id, s0 => {
     const t = now();
-    const a = liveAct(liveAdvance(s0, t, seen), u.id, 'answer', { round: r, step: 2, media: mid, caption, trusted: true }, t, g.qs.map((_, i) => itemOf(g, i) || null));
+    const a = liveAct(liveAdvance(s0, t, seen), u.id, 'answer', { round: r, step: ps, media: mid, caption, trusted: true }, t, g.qs.map((_, i) => itemOf(g, i) || null));
     return a.error ? a : { state: liveAdvance(a.state, t, seen) };
   });
   if (out.error) { await deleteObject(key); await q('delete from nous_deux.media where id = $1', [mid]); fail(out.error.status, out.error.message, out.error.code); }
@@ -688,7 +698,7 @@ async function boardMove(req, res, u, id, b) {
   if (p < 0 || p > 1) fail(403, 'Tu ne fais pas partie de cette partie.');
   if (b.action === 'end') { if (g.status === 'play') await finish(g, null); return json(res, 200, await gameView(await loadGame(id), u)); }
   if (g.status !== 'play' || !g.state) fail(409, 'La partie n\'est pas en cours.');
-  const r = applyMove(g.state, p, b, g.secret);
+  const r = applyMove(tickBoard(g.state, now()), p, { ...b, now: now(), rand: Math.random() }, g.secret);
   if (r.error) fail(400, r.error);
   // l'ordre des coups est garanti : si quelqu'un a joué entre-temps, on refuse et l'écran se met à jour
   const ok = await one(`update nous_deux.games set state = $2::jsonb, secret = case when $4::boolean then $5 else secret end, updated_at = $6
@@ -704,7 +714,8 @@ async function setSecret(req, res, u, id, b) {
   if (g.status !== 'play') fail(409, 'La partie n\'a pas commencé.');
   const word = str(b.word, 40, 'Le mot');
   if (word.length < 2) fail(400, 'Choisis un mot d\'au moins 2 lettres.');
-  const r = await one('update nous_deux.games set secret = $2, updated_at = $3 where id = $1 and secret is null returning id', [id, word, now()]);
+  const opts = { max: b.quick === true ? 10 : Q25_MAX, cat: Q25_CATS.includes(b.cat) ? b.cat : null, hint: null };
+  const r = await one('update nous_deux.games set secret = $2, state = $4::jsonb, updated_at = $3 where id = $1 and secret is null returning id', [id, word, now(), JSON.stringify(opts)]);
   if (!r) fail(409, 'Le mot est déjà choisi.');
   for (const p of await loadPlayers(id)) if (p.id !== u.id) await notify(p.id, 'turn', `${u.prenom} a choisi son mot`, 'À toi de poser tes questions pour le deviner.', id, u.id);
   json(res, 200, await gameView(await loadGame(id), u));
@@ -733,7 +744,7 @@ async function ask(req, res, u, id, b) {
   const text = str(b.text, 140, kind === 'guess' ? 'Ta proposition' : 'Ta question');
   const moves = await loadMoves(id);
   if (moves.some(m => !m.answer)) fail(409, 'Attends la réponse à ta dernière question.');
-  if (moves.length >= Q25_MAX) fail(409, 'Les 25 questions sont utilisées.');
+  if (q25Used(g, moves) >= q25Max(g)) fail(409, 'Toutes les questions sont utilisées.');
   // une proposition exacte est validée tout de suite
   const auto = kind === 'guess' && normWord(text) === normWord(g.secret);
   await q(`insert into nous_deux.moves (game_id, user_id, kind, text, answer, created_at, answered_at) values ($1, $2, $3, $4, $5, $6, $7)`,
@@ -753,7 +764,28 @@ async function reply(req, res, u, id, b) {
   await q('update nous_deux.moves set answer = $2, answered_at = $3 where id = $1', [mv.id, answer, now()]);
   await touch(id);
   if (answer === 'correct') await finish(g, 'guesser');
-  else if ((await loadMoves(id)).length >= Q25_MAX) await finish(g, 'chooser');
+  else if (q25Used(g, await loadMoves(id)) >= q25Max(g)) await finish(g, 'chooser');
+  json(res, 200, await gameView(await loadGame(id), u));
+}
+
+// indice payant : celui qui devine le demande (3 questions), celui qui connaît le mot l'écrit
+async function hint25(req, res, u, id, b) {
+  const g = await needQ25(id, u);
+  if (g.status !== 'play' || !g.secret) fail(409, 'Attends que le mot soit choisi.');
+  const st = g.state || {};
+  if (g.setter !== u.id) {
+    if (st.hint) fail(409, 'Un seul indice par partie.');
+    if (q25Used(g, await loadMoves(id)) + Q25_HINT_COST >= q25Max(g)) fail(409, 'Plus assez de questions pour un indice.');
+    await q('update nous_deux.games set state = $2::jsonb, updated_at = $3 where id = $1', [id, JSON.stringify({ ...st, hint: { asked: now(), text: null } }), now()]);
+    const setter = (await loadPlayers(id)).find(p => p.id === g.setter);
+    if (setter) await notify(setter.id, 'turn', `${u.prenom} demande un indice`, 'Écris un petit indice sur ton mot.', id, u.id);
+  } else {
+    if (!st.hint || st.hint.text) fail(409, 'Aucun indice à écrire.');
+    const text = str(b.text, 80, 'L\'indice');
+    if (text.length < 2) fail(400, 'Écris un indice.');
+    if (normWord(text).includes(normWord(g.secret))) fail(400, 'L\'indice ne doit pas contenir le mot.');
+    await q('update nous_deux.games set state = $2::jsonb, updated_at = $3 where id = $1', [id, JSON.stringify({ ...st, hint: { ...st.hint, text } }), now()]);
+  }
   json(res, 200, await gameView(await loadGame(id), u));
 }
 
@@ -787,7 +819,7 @@ async function rematch(req, res, u, id) {
   await q('update nous_deux.games set rel = $2 where id = $1', [nid, g.rel]);
   for (const p of pl) await q('insert into nous_deux.players (game_id, user_id, name, joined_at, last_seen) values ($1, $2, $3, $4, $5) on conflict do nothing', [nid, p.id, p.name, p.id === chooser.id ? now() - 1 : now(), p.id === u.id ? now() : p.lastSeen || null]);
   if (duel && !isLive(g)) await newRound(await loadGame(nid), 0);
-  if (board) await q('update nous_deux.games set state = $2::jsonb where id = $1', [nid, JSON.stringify(initBoard(MODE[g.mode].v, 0))]);
+  if (board) await q('update nous_deux.games set state = $2::jsonb where id = $1', [nid, JSON.stringify(initBoard(MODE[g.mode].v, 0, { now: now(), goals: drawGoals() }))]);
   if (isLive(g)) await startLive(await loadGame(nid));
   for (const p of pl) if (p.id !== u.id) await notify(p.id, 'invite', `${u.prenom} propose une revanche`, MODE[g.mode].t, nid, u.id);
   json(res, 201, { id: nid });
@@ -1345,6 +1377,7 @@ export default async function handler(req, res) {
       if (method === 'POST' && action === '/ask') return await ask(req, res, u, id, b);
       if (method === 'POST' && action === '/reply') return await reply(req, res, u, id, b);
       if (method === 'POST' && action === '/give-up') return await giveUp(req, res, u, id);
+      if (method === 'POST' && action === '/clue') return await hint25(req, res, u, id, b);
       if (method === 'POST' && action === '/rematch') return await rematch(req, res, u, id);
     }
     if ((mm = path.match(/^\/media\/(m_[A-Za-z0-9_-]{8,40})(\/[a-z]+)?$/))) {

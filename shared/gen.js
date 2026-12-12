@@ -2,6 +2,7 @@
    de combinaisons (modèles × listes), sans répéter celles qu'un joueur a déjà vues.
    Partagé entre le serveur (création des parties) et le navigateur (suggestions « Au hasard »). */
 
+import { WYL_SCALE, WYL_LEVELS, WYL_CONS, WYL_FINAL, wylText, SYNC_OPEN, photoChallenge, ASK_THEMES, ASK_NEW, ASK_FORBIDDEN, FLIRT_MISSIONS, MASH_CARDS, MASH_STAGES, MASH_AMBIANCE, MASH_EVENTS, Q36, Q36_DOORS } from './bank2.js';
 import { wylQ, neverQ, whoQ, numQ, flagQ, hotPair, hotPairTier, veriteQ, actionQ, photoQ, askQ, flirtQ, hotActionQ, hotVeriteQ, syncItem, knowItem, syncNew, knowNew, askNew, veriteNew, fr } from './bank.js';
 const R = a => a[Math.floor(Math.random() * a.length)];
 const shuffle = a => { const b = a.slice(); for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; } return b; };
@@ -204,7 +205,50 @@ export function wyrhotTiered(n, seen = new Set()) {
   return out;
 }
 
-export const LIVE_GEN = { wyrhot: (n, seen) => wyrhotTiered(n, seen) };
+/* jeux P1 et P2 : chaque générateur renvoie les questions de toute la partie, dans l'ordre */
+const uniq = (n, seen, make) => { const out = [], keys = new Set(); for (let t = 0; t < 600 && out.length < n; t++) { const it = make(out.length); if (!it) break; it.q = fr(it.q); const k = qkey(it.q); if (keys.has(k) || (t < 300 && seen.has(k))) continue; keys.add(k); out.push(it); } return out; };
+const withFinal = items => items.map((it, i) => (i === items.length - 1 ? { ...it, final: true } : it));
+function wylGen(n, seen, rel) {
+  const lvl = i => (i < 2 ? 0 : i < 4 ? 1 : 2);
+  const items = uniq(n - 1, seen, i => ({ q: wylText(R(WYL_LEVELS[lvl(i)]), rel), o: WYL_SCALE, lvl: lvl(i) + 1, ...(i === 2 || i === 3 ? { cons: R(WYL_CONS) } : {}) }));
+  return items.concat([{ q: fr(wylText(R(WYL_FINAL), rel)), o: WYL_SCALE, lvl: 3, final: true }]);
+}
+function flirtGen(n, seen) {
+  const plan = [0, 0, 1, 1, 2, 2], lv = ['doux', 'intime', 'audacieux'];
+  return Array.from({ length: n }, (_, i) => {
+    const tiers = [0, 1, 2].map(t => { const out = new Set(); for (let k = 0; k < 40 && out.size < 3; k++) out.add(fr(flirtQ(lv[t]))); return [...out]; });
+    return { q: tiers[plan[i] ?? 2][0], tiers, ...(i === 2 || i === 4 ? { mission: FLIRT_MISSIONS.map(R) } : {}) };
+  });
+}
+function askGen(n, seen, rel) {
+  const themes = rel === 'new' ? { ...ASK_THEMES, ...ASK_NEW } : ASK_THEMES, names = Object.keys(themes), forb = sample(ASK_FORBIDDEN, n);
+  return Array.from({ length: n }, (_, i) => ({ q: 'Pose-moi une question', cards: sample(names, 3).map(t => ({ theme: t, q: fr(R(themes[t])) })), forbidden: fr(forb[i % forb.length]) }));
+}
+function mashGen(n) {
+  const cards = Object.fromEntries(Object.entries(MASH_CARDS).map(([k, l]) => [k, R(l)]));
+  const lieu = cards.lieu[0][0], budget = ['petit', 'moyen', 'folie'].indexOf(cards.budget[0]);
+  const stages = MASH_STAGES.map(st => (lieu === 'm' && /comment/.test(st[0]) ? MASH_AMBIANCE : st));
+  const events = new Set(sample([1, 2, 3, 4, 5], 2));
+  return stages.slice(0, n).map(([q, pool], i) => {
+    let ok = pool.filter(([, where, b]) => where.includes(lieu) && b <= budget);
+    if (ok.length < 4) ok = ok.concat(sample(pool.filter(x => !ok.includes(x)), 4 - ok.length));
+    return { q, o: sample(ok, 4).map(x => x[0]), cards: { budget: cards.budget[1], lieu: cards.lieu[1], moment: cards.moment[1] }, ...(events.has(i) ? { event: R(MASH_EVENTS) } : {}) };
+  });
+}
+export const LIVE_GEN = {
+  wyrhot: (n, seen) => wyrhotTiered(n, seen),
+  wyl: wylGen,
+  flag: (n, seen) => withFinal(uniq(n, seen, () => G.flag())),
+  guessnum: (n, seen) => uniq(n, seen, () => ({ q: numQ() })),
+  sync: (n, seen) => withFinal(uniq(n, seen, () => ({ q: R(SYNC_OPEN) }))),
+  riddle: (n, seen) => withFinal(uniq(n, seen, () => G.riddle())),
+  photo: (n, seen) => withFinal(uniq(n, seen, () => photoChallenge())),
+  askme: askGen,
+  fid: (n, seen) => withFinal(uniq(n, seen, () => G.fid())),
+  mash: mashGen,
+  flirt: flirtGen,
+  q36: () => Q36.map((q, i) => ({ q, tag: `Porte ${Math.floor(i / 6) + 1} · ${Q36_DOORS[Math.floor(i / 6)]}` })),
+};
 export const LIVE_FINAL = { know: (seen, rel) => knowOpen(seen, rel), tot: seen => totFinal(seen), who: (seen, rel) => whoFinal(seen, rel), never: (seen, rel) => neverFinal(seen, rel) };
 
 export function generate(mode, base, n, seen = new Set(), rel = 'couple') {

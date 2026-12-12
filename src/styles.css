@@ -1391,3 +1391,34 @@ button.lv-opt:active { transform: scale(.97); }
 .lv-ideas .chip { padding: 8px 14px; text-align: left; white-space: normal; height: auto; }
 .lv-tv-judge .photo-box img, .lv-tv-row .photo-box img { max-height: 42vh; width: 100%; object-fit: contain; background: var(--soft); }
 .lv-ideas .chip { flex: 1 1 100%; max-width: 100%; }
+/* jeux P1 / P2 en direct */
+.lv-sub { margin: 6px 0 0; font-weight: 700; opacity: .9; }
+.lv-num { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 14px; }
+.lv-num .lv-opt { min-height: 64px; justify-content: center; font-size: 26px; }
+.lv-num .lv-opt:disabled { opacity: .3; }
+.lv-num-trail { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 12px 0 0; }
+.lv-num-trail .chip.up, .lv-num-trail .chip.down { background: var(--soft, #fff1f2); }
+.lv-big-num { font-size: 64px; font-weight: 900; text-align: center; margin: 0; line-height: 1; }
+.lv-stars { display: flex; justify-content: center; gap: 6px; margin: 10px 0; }
+.lv-star { font-size: 38px; line-height: 1; background: none; border: 0; color: var(--line); cursor: pointer; padding: 4px; }
+.lv-star.on { color: #f5b301; }
+.lv-cards { display: grid; gap: 12px; margin-top: 14px; }
+.lv-card-q { display: grid; justify-items: start; gap: 4px; font-size: 17px; }
+.lv-card-q small, .lv-forbidden small { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--mute); }
+.lv-forbidden { display: grid; justify-items: start; gap: 4px; font-size: 16px; background: linear-gradient(135deg, #2b1036, #6d1b3f); color: #fff; border-color: transparent; }
+.lv-forbidden small { color: #ffd6e0; }
+.lv-mash-cards { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-bottom: 10px; }
+.lv-story { font-size: 17px; line-height: 1.5; font-weight: 600; padding: 14px; border-radius: var(--r); background: var(--soft, #fff7ed); }
+.lv-door { text-align: center; display: grid; gap: 10px; }
+.lv-door .row { justify-content: center; }
+.lv-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+.lv-gallery figure { margin: 0; }
+.lv-ideas .chip.on, .lv-nv-row .chip.on { background: var(--brand, #ff4d6d); color: #fff; }
+.lv-nv-row .chip { white-space: nowrap; }
+.board-opts { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 8px 0; }
+.board-opts .chip.on { background: var(--brand, #ff4d6d); color: #fff; }
+.board-note { text-align: center; margin: 6px 0; }
+.ttt-c.fading .mk { animation: ttt-fade 1s ease-in-out infinite alternate; }
+@keyframes ttt-fade { to { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .ttt-c.fading .mk { animation: none; opacity: .4; } }
+.q25-extra { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 6px 0; } .q25-extra .chip.on { background: var(--brand, #ff4d6d); color: #fff; }

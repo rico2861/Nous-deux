@@ -3,6 +3,7 @@ import { itemOf as rawItem } from '../../shared/content.js';
 import { api, burst, useToast, Avatar, Icon, store } from '../lib.jsx';
 import { suggestion } from '../../shared/gen.js';
 import { PhotoPicker, Photo } from '../components/Photo.jsx';
+import { MORE, SoftResults, Gallery, mashStory } from './LiveMore.jsx';
 
 /* Jeux « en direct » : le serveur ouvre les manches, tient le chrono et révèle les réponses.
    L'écran ne décide rien : il affiche l'état reçu, à l'heure du serveur.
@@ -128,6 +129,8 @@ CFG.wyrhot = {
   stats: st => [[st.right ?? 0, 'prédictions justes'], [<>{st.betsWon ?? 0}<small> / {st.bets ?? 0}</small></>, 'paris gagnés']],
 };
 const KIND = { action: 'Action', verite: 'Vérité' };
+const CARD = { compliment: '💐 Compliment', confidence: '🤫 Confidence' };
+const kindOf = tv => (tv.card ? CARD[tv.card] : tv.duel ? 'Duel' : KIND[tv.kind]);
 CFG.truth = {
   kicker: 'Action ou vérité · la roulette infernale',
   h2: 'Tu oses, ou tu avoues ?',
@@ -147,13 +150,14 @@ CFG.avhot = {
   kicker: 'Action ou vérité coquin · la roulette brûlante',
   h2: 'Jusqu\'où oserez-vous aller ?',
   rules: L => [<>Choisis ta <b>limite d'intensité</b>, en secret. La partie suit <b>la plus douce</b> des deux et monte doucement au fil des tours.</>,
-    <>À ton tour : <b>Action</b>, <b>Vérité</b> ou <b>la roue</b> (points doublés). L'autre écrit ton défi ; une action se prouve en photo, <b>toujours habillé(e)</b>.</>,
-    <>Défi validé : <b>+100</b> (+200 avec la roue). Tu peux <b>passer</b>, jouer ton <b>joker</b> ou <b>baisser l'intensité</b> à tout moment, sans pénalité.</>],
+    <>À ton tour : <b>Action</b>, <b>Vérité</b> ou <b>la roue</b> (points doublés : Action, Vérité, <b>Compliment</b> ou <b>Confidence</b>). L'autre écrit ton défi ; une action se prouve en photo, <b>toujours habillé(e)</b>.</>,
+    <>Au palier doux, défi validé <b>+100</b> (+200 avec la roue). Aux paliers intime et audacieux, <b>aucun point</b> : on ose pour le plaisir. <b>Passer</b>, <b>joker</b> ou <b>baisser l'intensité</b> : toujours possible.</>],
   tag: (r, L) => `${r === L.n - 1 ? `Dernier tour · ${r + 1} / ${L.n}` : `Tour ${r + 1} / ${L.n}`} · ${TIER[L.roundTier?.[r] ?? 0]}`,
   banner: (r, L) => (r === L.n - 1 ? { cls: 'final', title: 'Dernier tour', sub: 'Le plus brûlant' } : null),
 };
+Object.assign(CFG, MORE);
 const TV_GAMES = ['truth', 'avhot'];
-const LEVEL_GAMES = ['wyrhot', 'avhot'];
+const LEVEL_GAMES = ['wyrhot', 'avhot', 'flirt'];
 const VERDICT = { yes: 'Exact', close: 'Presque', no: 'Raté' };
 
 const TRUTH = { done: 'Je l\'ai déjà fait', never: 'Jamais' };
@@ -220,7 +224,7 @@ export default function Live({ id, view, me, apply, top, onOpen, onExit }) {
 
   const scoreBar = (
     <div className="lv-bar">
-      {C.duel ? players.map(p => <span key={p.id} className={'lv-total' + (p.id === me.id ? ' me' : '')}><Avatar id={p.id} name={p.name} />{fmt(L.score.per?.[p.id] || 0)}</span>)
+      {C.noScore ? <span className="lv-total" aria-hidden="true">{C.hot ? '💗' : '💬'}</span> : C.duel ? players.map(p => <span key={p.id} className={'lv-total' + (p.id === me.id ? ' me' : '')}><Avatar id={p.id} name={p.name} />{fmt(L.score.per?.[p.id] || 0)}</span>)
         : <span className="lv-total" aria-label={`Score du duo : ${L.score.total} points`}><Icon.star />{fmt(L.score.total)}</span>}
       {L.score.streak >= 2 && <span className="lv-streak"><Icon.flame />Série {L.score.streak} · prochain accord ×{comma(Math.min(3, 1 + 0.5 * L.score.streak))}</span>}
       <span className="lv-rhythm">{L.rhythm === 'live' ? 'En direct' : 'À ton rythme'}</span>
@@ -247,8 +251,13 @@ export default function Live({ id, view, me, apply, top, onOpen, onExit }) {
               <p className="small lv-center">Personne ne verra ton choix.</p>
             </div>
           )}
+          {C.introChoice && !ready && (
+            <div className="lv-levels" role="radiogroup" aria-label={C.introChoice.label}>
+              {C.introChoice.options.map(([v, t, d], k) => <button key={k} role="radio" aria-checked={level === k} className={'lv-level' + (level === k ? ' sel' : '')} onClick={() => setLevel(k)}><span>{k ? '⏱️' : '🚪'}</span><b>{t}</b><small>{d}</small></button>)}
+            </div>
+          )}
           {LEVEL_GAMES.includes(L.game) && ready && L.myLevel != null && <p className="small lv-center">Ta limite : <b>{TIER[L.myLevel]}</b>. Tu pourras toujours baisser l'intensité pendant la partie.</p>}
-          <button className="btn full" disabled={ready || busy || (LEVEL_GAMES.includes(L.game) && level == null)} onClick={() => act('ready', LEVEL_GAMES.includes(L.game) ? { level: ['doux', 'intime', 'audacieux'][level] } : undefined)}>{ready ? 'Prêt ! On attend ' + (other?.name || 'l\'autre') + '…' : LEVEL_GAMES.includes(L.game) && level == null ? 'Choisis ta limite' : 'Je suis prêt'}</button>
+          <button className="btn full" disabled={ready || busy || (LEVEL_GAMES.includes(L.game) && level == null)} onClick={() => act('ready', LEVEL_GAMES.includes(L.game) ? { level: ['doux', 'intime', 'audacieux'][level] } : C.introChoice ? { [C.introChoice.key]: C.introChoice.options[level ?? 0][0] } : undefined)}>{ready ? 'Prêt ! On attend ' + (other?.name || 'l\'autre') + '…' : LEVEL_GAMES.includes(L.game) && level == null ? 'Choisis ta limite' : 'Je suis prêt'}</button>
           <p className="small lv-center">Départ automatique dans {sec(L.intro_until - now)} s</p>
         </div>
       </div>
@@ -317,6 +326,7 @@ export default function Live({ id, view, me, apply, top, onOpen, onExit }) {
       </div>
     );
   }
+  if (MORE[L.game]) { const Open = MORE[L.game].Open; return <Open {...{ G, L, C, it, r, players, me, others, act, busy, now, top, scoreBar, final, id, apply, toast, itemOf }} />; }
   if (L.game === 'never') return <NeverOpen {...{ G, L, C, it, r, players, me, others, act, busy, now, top, scoreBar, final }} />;
   if (TV_GAMES.includes(L.game)) return <TruthOpen {...{ G, L, C, r, players, me, others, act, busy, now, top, scoreBar, final, id, apply, toast }} />;
   if (L.game === 'wyrhot') return <WyrOpen {...{ G, L, C, it, r, players, me, others, act, busy, now, top, scoreBar, final }} />;
@@ -466,9 +476,9 @@ function RevealCard({ C, G, L, players, me, nameOf, act, busy, res, talkOpen }) 
   return (
     <div className={'lv-reveal fade' + (res.match ? ' ok' : ' ko')}>
       <span className="tag">{C.tag(res.r, L)}{theme ? ' · ' + theme : ''}</span>
-      {!TV_GAMES.includes(L.game) && <h2>{q}</h2>}
+      {MORE[L.game] ? (C.revealTitle ? <h2>{C.revealTitle(res, G, itemOf)}</h2> : !C.noQ && <h2>{q}</h2>) : !TV_GAMES.includes(L.game) && <h2>{q}</h2>}
       <div className={'lv-opts' + (opts[0]?.player ? ' who n' + opts.length : '')}>
-        {!['know', 'rps', 'wyrhot', 'truth', 'avhot'].includes(L.game) && opts.map((o, k) => {
+        {!['know', 'rps', 'wyrhot', 'truth', 'avhot'].includes(L.game) && !MORE[L.game] && opts.map((o, k) => {
           const who = players.filter(p => res.a[p.id] === k);
           return (
             <div key={k} className={'lv-opt shown' + (o.player ? ' lv-person' : '') + (who.length ? ' sel' : ' off')}>
@@ -479,7 +489,7 @@ function RevealCard({ C, G, L, players, me, nameOf, act, busy, res, talkOpen }) 
           );
         })}
       </div>
-      {L.game === 'never' ? <NeverReveal res={res} players={players} me={me} nameOf={nameOf} /> : L.game === 'know' ? <KnowReveal res={res} it={it} players={players} me={me} nameOf={nameOf} /> : L.game === 'rps' ? <RpsReveal res={res} players={players} me={me} /> : TV_GAMES.includes(L.game) ? <TruthReveal res={res} players={players} me={me} nameOf={nameOf} /> : L.game === 'wyrhot' ? <WyrReveal res={res} it={tierItem(it, L, res.r)} players={players} me={me} nameOf={nameOf} /> : (
+      {MORE[L.game] ? (() => { const Rv = MORE[L.game].Reveal; return <Rv res={res} it={it} players={players} me={me} nameOf={nameOf} />; })() : L.game === 'never' ? <NeverReveal res={res} players={players} me={me} nameOf={nameOf} /> : L.game === 'know' ? <KnowReveal res={res} it={it} players={players} me={me} nameOf={nameOf} /> : L.game === 'rps' ? <RpsReveal res={res} players={players} me={me} /> : TV_GAMES.includes(L.game) ? <TruthReveal res={res} players={players} me={me} nameOf={nameOf} /> : L.game === 'wyrhot' ? <WyrReveal res={res} it={tierItem(it, L, res.r)} players={players} me={me} nameOf={nameOf} /> : (
       <p className="lv-verdict" role="status">
         {res.match ? C.good(res, players, me) : late.length ? <><b>Trop tard…</b> {lateText(late, players.length, me.id, nameOf)}</> : C.bad(res, players, me)}
       </p>)}
@@ -519,6 +529,7 @@ function Results({ C, G, L, players, me, nameOf, top, onOpen, onExit, toast, id 
   const other = players.find(p => p.id !== me.id);
   const pickText = (x, p) => { const c = x.a[p.id]; return c == null ? '—' : C.pick(itemOf(G, x.r), c, players, me); };
   const who = L.game === 'who';
+  if (C.noScore) return <SoftResults {...{ C, G, L, players, me, nameOf, top, onOpen, onExit, rematch, other, itemOf }} />;
   if (C.duel) return <DuelResults {...{ C, G, L, players, me, nameOf, top, onOpen, onExit, rematch, other, pickText }} />;
   const named = p => L.stats?.[p.id]?.named || 0;
   const top2 = who ? players.slice().sort((a, b) => named(b) - named(a)) : [];
@@ -533,12 +544,13 @@ function Results({ C, G, L, players, me, nameOf, top, onOpen, onExit, toast, id 
         <div className="lv-stats">
           <span><b>{L.score.matches}<small> / {L.n}</small></b><small>{who ? 'verdicts communs' : 'accords'}</small></span>
           {!who && <span><b>{L.score.best}</b><small>meilleure série</small></span>}
-          {!who && L.rhythm === 'live' && players.map(p => <span key={p.id}><b>{L.stats?.[p.id]?.avg_ms != null ? comma((L.stats[p.id].avg_ms / 1000).toFixed(1)) + ' s' : '—'}</b><small>vitesse de {p.id === me.id ? 'toi' : p.name}</small></span>)}
+          {!who && L.game === 'tot' && L.rhythm === 'live' && players.map(p => <span key={p.id}><b>{L.stats?.[p.id]?.avg_ms != null ? comma((L.stats[p.id].avg_ms / 1000).toFixed(1)) + ' s' : '—'}</b><small>vitesse de {p.id === me.id ? 'toi' : p.name}</small></span>)}
           {who && players.map(p => <span key={p.id}><b>{L.stats?.[p.id]?.named ?? 0}</b><small>désignations · {p.id === me.id ? 'toi' : p.name}</small></span>)}
           {who && players.map(p => <span key={p.id + 's'}><b>{L.stats?.[p.id]?.self ?? 0}</b><small>aveux · {p.id === me.id ? 'toi' : p.name}</small></span>)}
         </div>
         {who && <p className="small">{most ? <>Le plus souvent désigné : <b>{most.id === me.id ? 'toi' : most.name}</b>.</> : 'Autant désignés l\'un que l\'autre.'}</p>}
-        {!who && best && <p className="small">Moment fort : manche {best.r + 1}, {C.pick(itemOf(G, best.r), Object.values(best.a)[0], players, me)} pour tous les deux, +{best.points}.</p>}
+        {C.story && <p className="lv-story">{mashStory(L, G, itemOf)}</p>}
+        {!who && best && !C.story && <p className="small">Moment fort : manche {best.r + 1}, {C.pick(itemOf(G, best.r), Object.values(best.a)[0], players, me)} pour tous les deux, +{best.points}.</p>}
         <div className="row">
           {G.nextId ? <button className="btn" onClick={() => onOpen(G.nextId)}>{other?.name || 'L\'autre'} veut une revanche</button> : <button className="btn" onClick={rematch}>Revanche</button>}
           <button className="btn ghost" onClick={onExit}>Autre jeu</button>
@@ -569,6 +581,7 @@ function DuelResults({ C, G, L, players, me, nameOf, top, onOpen, onExit, rematc
             <span key={p.id} className={w?.id === p.id ? 'win' : ''}><Avatar id={p.id} name={p.name} /><b>{fmt(L.score.per?.[p.id] || 0)}</b><small>{p.id === me.id ? 'toi' : p.name}</small></span>
           ))}
         </div>
+        {C.note && <p className="small">{C.note}</p>}
         <div className="lv-stats">
           {C.stats && C.stats(st(players[0]), players[0]).map((_, k) => players.map(p => { const [v, label] = C.stats(st(p), p)[k]; return <span key={p.id + k}><b>{v}</b><small>{label} · {p.id === me.id ? 'toi' : p.name}</small></span>; }))}
         </div>
@@ -580,19 +593,21 @@ function DuelResults({ C, G, L, players, me, nameOf, top, onOpen, onExit, rematc
       <div className="card lv-log">
         <h3 className="h3">{L.game === 'never' ? `Les ${L.n} confessions` : L.game === 'rps' ? `Les ${L.results.length} coups` : TV_GAMES.includes(L.game) ? `Les ${L.n} tours` : `Les ${L.n} manches`}</h3>
         <ol>{L.results.map(x => { const q = TV_GAMES.includes(L.game) ? `Tour ${x.r + 1} · ${nameOf(x.tv?.doers?.[0])}` : L.game === 'rps' ? `Coup ${x.r + 1}${x.flip ? ' (inversé)' : ''}` : L.game === 'wyrhot' ? (x.skipped ? `Manche ${x.r + 1}` : tierItem(itemOf(G, x.r), L, x.r).q) : C.question(itemOf(G, x.r))[1]; return (
-          <li key={x.r}><span>{q}</span><span className="small">{logLine(L.game, x, G, players, nameOf)}{Object.keys(L.says).some(k => k.startsWith(x.r + ':')) ? ' · anecdote' : ''}</span><b>{players.map(p => '+' + (x.per?.[p.id] || 0)).join(' / ')}</b></li>
+          <li key={x.r}><span>{q}</span><span className="small">{C.log ? C.log(x, players, nameOf) : logLine(L.game, x, G, players, nameOf)}{Object.keys(L.says).some(k => k.startsWith(x.r + ':')) ? ' · anecdote' : ''}</span><b>{players.map(p => '+' + (x.per?.[p.id] || 0)).join(' / ')}</b></li>
         ); })}</ol>
       </div>
+      {C.gallery && <Gallery L={L} players={players} />}
     </div>
   );
 }
 
 // une ligne de l'historique d'un duel
 function logLine(game, x, G, players, nameOf) {
-  if (TV_GAMES.includes(game)) { const tv = x.tv; if (!tv) return '—'; return `${tv.spun ? 'Roue · ' : ''}${tv.duel ? 'Duel' : KIND[tv.kind]}${tv.swap ? ' (surprise)' : ''} : « ${tv.prompt || '…'} » · ` + tv.doers.map(d => `${nameOf(d)} ${x.done?.[d]?.answer?.pass ? 'a passé' : x.done?.[d]?.ok ? '✓' : '✗'}`).join(' · '); }
+  if (TV_GAMES.includes(game)) { const tv = x.tv; if (!tv) return '—'; return `${tv.spun ? 'Roue · ' : ''}${kindOf(tv)}${tv.swap ? ' (surprise)' : ''} : « ${tv.prompt || '…'} » · ` + tv.doers.map(d => `${nameOf(d)} ${x.done?.[d]?.answer?.pass ? 'a passé' : x.done?.[d]?.ok ? '✓' : '✗'}`).join(' · '); }
   if (game === 'wyrhot') { if (x.skipped) return 'Manche passée'; const it = itemOf(G, x.r); const o = (it.tiers ? it.tiers[x.tier] : it).o || []; return players.map(p => `${nameOf(p.id)} : ${x.a[p.id] != null ? o[x.a[p.id]] : '—'}${x.pred?.[p.id] ? ' ✓' : ''}`).join(' · ') + (x.match ? ' · même envie' : ''); }
   if (game === 'rps') return players.map(p => `${nameOf(p.id)} ${x.a[p.id] != null ? HANDS[x.a[p.id]] : '—'}`).join(' · ') + (x.flip ? ' · inversé' : '') + ' → ' + (x.win ? nameOf(x.win) : 'égalité');
   if (game === 'never') return players.map(p => { const c = x.claims?.[p.id]; return `${nameOf(p.id)} : ${c ? TRUTH[c.truth].toLowerCase() + (c.bluff ? ' (bluff)' : '') : '—'}`; }).join(' · ');
+  if (['riddle', 'fid'].includes(game)) { const it = itemOf(G, x.r); return players.map(p => `${nameOf(p.id)} : ${x.a[p.id] != null ? it.o?.[x.a[p.id]] : '—'}${x.pred?.[p.id] ? ' ✓' : ''}`).join(' · '); }
   if (x.open) return players.map(p => { const o = x.open[p.id]; return o && o.guess ? `${nameOf(p.id)} pensait « ${o.guess} » (${VERDICT[o.verdict] || 'sans verdict'})` : `${nameOf(p.id)} : —`; }).join(' · ');
   const it = itemOf(G, x.r);
   return `${nameOf(x.cible)} : ${x.answer != null ? it.o?.[x.answer] : '—'} · ` + players.filter(p => x.guesses?.[p.id]).map(p => { const g = x.guesses[p.id]; return `${nameOf(p.id)} : ${g.c != null ? it.o?.[g.c] : '—'}${g.right ? ' ✓' : ''}`; }).join(' · ');
@@ -851,7 +866,7 @@ function TruthOpen({ G, L, C, r, players, me, others, act, busy, now, top, score
   }
   const head = (
     <div className={'lv-q fade lv-tv' + (tv?.kind === 'action' ? ' act' : '')} key={'q' + r + '-' + step}>
-      <span className="tag">{C.tag(r, L)}{tv ? ` · ${tv.duel ? 'Duel' : KIND[tv.kind]}${tv.spun ? ' · roue ×2' : ''}${tv.swap ? ' · surprise' : ''}` : ''}</span>
+      <span className="tag">{C.tag(r, L)}{tv ? ` · ${kindOf(tv)}${tv.spun ? ' · roue ×2' : ''}${tv.swap ? ' · surprise' : ''}` : ''}</span>
       <h2>{step === 0 ? (pub.player === me.id ? 'À toi de jouer !' : `Au tour de ${name(pub.player)}`) : tv?.prompt ? `« ${tv.prompt} »` : tv?.writer === me.id ? 'Tu écris le défi…' : `${Name(tv?.writer)} écrit ${tv?.doers?.includes(me.id) ? 'ton' : 'le'} défi…`}</h2>
       {L.deadline_at && <div className={'lv-timer' + (left < 5000 ? ' hot' : '')} role="timer" aria-label={`${sec(left)} secondes`}><i style={{ width: (100 * left / total) + '%' }} /></div>}
     </div>
@@ -863,7 +878,7 @@ function TruthOpen({ G, L, C, r, players, me, others, act, busy, now, top, score
       <div className="lv-tv-pick">
         <button className="lv-opt" disabled={busy || late} onClick={() => send({ pick: 'verite' })}><span>💬 Vérité</span></button>
         <button className="lv-opt" disabled={busy || late} onClick={() => send({ pick: 'action' })}><span>📸 Action</span></button>
-        <button className="lv-opt lv-wheel" disabled={busy || late} onClick={() => send({ pick: 'wheel' })}><span>🎡 La roue</span><small>Points doublés · Action, Vérité, Duel ou Surprise</small></button>
+        <button className="lv-opt lv-wheel" disabled={busy || late} onClick={() => send({ pick: 'wheel' })}><span>🎡 La roue</span><small>Points doublés · {hot ? 'Action, Vérité, Compliment ou Confidence' : 'Action, Vérité, Duel ou Surprise'}</small></button>
       </div>
     );
   } else if (step === 1) {
@@ -920,7 +935,7 @@ function TruthReveal({ res, players, me, nameOf }) {
   if (!tv) return null;
   return (
     <div className="lv-nv-rows" role="status">
-      <p className="lv-tv-prompt"><b>{tv.duel ? 'Duel' : KIND[tv.kind]}{tv.spun ? ' · roue ×2' : ''}{tv.swap ? ' · surprise' : ''}</b> « {tv.prompt} »</p>
+      <p className="lv-tv-prompt"><b>{kindOf(tv)}{tv.spun ? ' · roue ×2' : ''}{tv.swap ? ' · surprise' : ''}</b> « {tv.prompt} »</p>
       {tv.doers.map(d => {
         const x = res.done?.[d], a = x?.answer, p = players.find(y => y.id === d);
         return (
@@ -935,7 +950,8 @@ function TruthReveal({ res, players, me, nameOf }) {
           </div>
         );
       })}
-      {tv.wrote && <p className="small lv-center">+20 pour {nameOf(tv.writer).toLowerCase() === 'toi' ? 'toi' : nameOf(tv.writer)}, qui a écrit le défi.</p>}
+      {res.noPoints && <p className="small lv-center">Palier {res.tier === 2 ? 'audacieux' : 'intime'} : pas de points, juste pour le plaisir.</p>}
+      {tv.wrote && !res.noPoints && <p className="small lv-center">+20 pour {nameOf(tv.writer).toLowerCase() === 'toi' ? 'toi' : nameOf(tv.writer)}, qui a écrit le défi.</p>}
     </div>
   );
 }

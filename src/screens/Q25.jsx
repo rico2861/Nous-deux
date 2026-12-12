@@ -42,6 +42,9 @@ export default function Q25({ id, view, me, apply, top, onOpen, onExit }) {
   const [word, setWord] = useState('');
   const [cat, setCat] = useState('Animaux');
   const [hide, setHide] = useState(false);
+  const [quick, setQuick] = useState(false);
+  const [announce, setAnnounce] = useState(null);
+  const [hintText, setHintText] = useState('');
   const endRef = useRef(null);
   const cheered = useRef(false);
   const pending = q25.moves.find(m => !m.answer);
@@ -87,10 +90,10 @@ export default function Q25({ id, view, me, apply, top, onOpen, onExit }) {
     );
     return (
       <div className="room">{top}
-        <form className="card fade" onSubmit={async e => { e.preventDefault(); if (word.trim().length >= 2) await call('secret', { word: word.trim() }); }}>
+        <form className="card fade" onSubmit={async e => { e.preventDefault(); if (word.trim().length >= 2) await call('secret', { word: word.trim(), quick, cat: announce }); }}>
           <span className="eyebrow">C'est toi qui fais deviner</span>
           <h2 className="h2">Quel est ton mot secret&nbsp;?</h2>
-          <p className="muted" style={{ marginTop: 6 }}>Écris le mot de ton choix, ou choisis-en un dans la liste. {other ? other.name : 'L\'autre'} ne le verra pas : il ou elle aura 25 questions pour le trouver, et tu répondras par oui ou non.</p>
+          <p className="muted" style={{ marginTop: 6 }}>Écris le mot de ton choix, ou choisis-en un dans la liste. {other ? other.name : 'L\'autre'} ne le verra pas : il ou elle aura {quick ? 10 : 25} questions pour le trouver, et tu répondras par oui ou non.</p>
           <label className="lbl" htmlFor="w">Écris ton mot</label>
           <div className="join" style={{ marginTop: 0 }}>
             <input id="w" className="field" maxLength={40} value={word} onChange={e => setWord(e.target.value)} placeholder="Ex : girafe" autoComplete="off" />
@@ -99,6 +102,13 @@ export default function Q25({ id, view, me, apply, top, onOpen, onExit }) {
           <p className="lbl">Ou choisis-en un</p>
           <div className="chips" role="group" aria-label="Catégories">{Object.keys(WORDS).map(c => <button type="button" key={c} className="chip" aria-pressed={cat === c} onClick={() => setCat(c)}>{c}</button>)}</div>
           <div className="word-grid">{WORDS[cat].map(w => <button type="button" key={w} className={'word' + (word === w ? ' sel' : '')} onClick={() => setWord(w)}>{w}</button>)}</div>
+          <p className="lbl">Le mode</p>
+          <div className="chips" role="group" aria-label="Mode">
+            <button type="button" className="chip" aria-pressed={!quick} onClick={() => setQuick(false)}>Classique · 25 questions</button>
+            <button type="button" className="chip" aria-pressed={quick} onClick={() => setQuick(true)}>⚡ Rapide · 10 questions</button>
+          </div>
+          <p className="lbl">Annoncer une catégorie ? (facultatif)</p>
+          <div className="chips" role="group" aria-label="Catégorie annoncée">{(q25.cats || []).map(c => <button type="button" key={c} className="chip" aria-pressed={announce === c} onClick={() => setAnnounce(a => (a === c ? null : c))}>{c}</button>)}</div>
           <button className="btn full" style={{ marginTop: 18 }} disabled={busy || word.trim().length < 2}>{busy ? 'Un instant…' : word.trim().length >= 2 ? `Valider « ${word.trim()} »` : 'Valider ce mot'}</button>
           {other && <button type="button" className="link sm role-pass" disabled={busy} onClick={() => call('setter', {})}>Laisser {other.name} choisir le mot</button>}
         </form>
@@ -122,6 +132,13 @@ export default function Q25({ id, view, me, apply, top, onOpen, onExit }) {
           <div className="series" title="Vos victoires à 25 questions">{q25.series.map((x, k) => <span key={x.id}>{k > 0 && <em>–</em>}<b>{x.wins}</b><small>{x.id === me.id ? 'Toi' : x.name}</small></span>)}</div>
         )}
       </div>
+      {(q25.cat || q25.hint) && <div className="q25-extra">{q25.cat && <span className="chip">Catégorie : {q25.cat}</span>}{q25.hint?.text && <span className="chip on">💡 Indice : {q25.hint.text}</span>}{q25.hint && !q25.hint.text && <span className="chip">💡 Indice demandé…</span>}</div>}
+      {chooser && !done && q25.hint && !q25.hint.text && (
+        <form className="send" onSubmit={async e => { e.preventDefault(); if (hintText.trim().length >= 2 && (await call('clue', { text: hintText.trim() }))) setHintText(''); }}>
+          <input className="field" maxLength={80} value={hintText} onChange={e => setHintText(e.target.value)} placeholder={`${other?.name || 'L\'autre'} demande un indice : écris-le (sans le mot)`} aria-label="Ton indice" />
+          <button className="btn" disabled={busy || hintText.trim().length < 2}>Envoyer</button>
+        </form>
+      )}
       {!done && left <= 5 && left > 0 && <p className={'low-warn' + (left <= 2 ? ' crit' : '')}>{left === 1 ? 'Dernière question ! Propose le mot.' : `Plus que ${left} questions !`}</p>}
 
       <div className="thread" aria-live="polite">
@@ -176,6 +193,7 @@ export default function Q25({ id, view, me, apply, top, onOpen, onExit }) {
               placeholder={pending ? `${host?.name} réfléchit…` : guessMode ? 'Je pense que c\'est…' : 'Pose une question en oui ou non'} />
             <button className="send-btn" disabled={!text.trim() || !!pending || busy} aria-label="Envoyer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l16-8-6 16-2.5-6.5z" fill="currentColor" /></svg></button>
           </form>
+          {!q25.hint && left > q25.hintCost && <button className="link sm" style={{ display: 'block', margin: '4px auto' }} disabled={busy} onClick={() => call('clue', {})}>💡 Demander un indice (coûte {q25.hintCost} questions)</button>}
           <button className="link sm giveup" onClick={() => { if (confirmGiveUp()) call('give-up', {}); }}>Je donne ma langue au chat</button>
         </div>
       ))}
