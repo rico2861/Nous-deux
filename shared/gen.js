@@ -2,7 +2,7 @@
    de combinaisons (modèles × listes), sans répéter celles qu'un joueur a déjà vues.
    Partagé entre le serveur (création des parties) et le navigateur (suggestions « Au hasard »). */
 
-import { wylQ, neverQ, whoQ, numQ, flagQ, hotPair, veriteQ, actionQ, photoQ, askQ, flirtQ, hotActionQ, hotVeriteQ, syncItem, knowItem, syncNew, knowNew, askNew, veriteNew, fr } from './bank.js';
+import { wylQ, neverQ, whoQ, numQ, flagQ, hotPair, hotPairTier, veriteQ, actionQ, photoQ, askQ, flirtQ, hotActionQ, hotVeriteQ, syncItem, knowItem, syncNew, knowNew, askNew, veriteNew, fr } from './bank.js';
 const R = a => a[Math.floor(Math.random() * a.length)];
 const shuffle = a => { const b = a.slice(); for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; } return b; };
 const sample = (a, k) => shuffle(a).slice(0, k);
@@ -192,6 +192,18 @@ function knowOpen(seen = new Set(), rel = 'couple') {
   return { q: R(fresh.length ? fresh : pool), o: null, open: true, final: true };
 }
 
+/* Tu préfères coquin : chaque manche existe en 3 paliers ; le moteur choisit selon la limite la plus douce */
+export function wyrhotTiered(n, seen = new Set()) {
+  const out = [], used = new Set();
+  for (let i = 0; i < n; i++) {
+    // jamais deux fois la même option dans une partie, et pas de question déjà vue si possible
+    const tiers = [0, 1, 2].map(t => { let it; for (let k = 0; k < 60; k++) { it = hotPairTier(t); if (!it.o.some(o => used.has(o)) && (k > 40 || !seen.has(qkey(it.q)))) break; } it.o.forEach(o => used.add(o)); return it; });
+    out.push({ ...tiers[0], tiers, final: i === n - 1 });
+  }
+  return out;
+}
+
+export const LIVE_GEN = { wyrhot: (n, seen) => wyrhotTiered(n, seen) };
 export const LIVE_FINAL = { know: (seen, rel) => knowOpen(seen, rel), tot: seen => totFinal(seen), who: (seen, rel) => whoFinal(seen, rel), never: (seen, rel) => neverFinal(seen, rel) };
 
 export function generate(mode, base, n, seen = new Set(), rel = 'couple') {

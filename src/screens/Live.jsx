@@ -108,6 +108,23 @@ CFG.rps = {
   duel: true,
   stats: st => [[st.wins ?? 0, 'coups gagnés'], [st.fav ? HAND_NAMES[['pierre', 'feuille', 'ciseaux'].indexOf(st.fav)] : '—', 'main préférée'], [st.played ?? 0, 'coups joués']],
 };
+const TIER = ['Doux', 'Intime', 'Audacieux'];
+const TIER_INFO = [['🌸', 'Romantique et tendre'], ['🔥', 'Gestes, émotions, séduction'], ['🌶️', 'Séduction assumée, jamais explicite']];
+const tierItem = (it, L, r) => (it.tiers ? it.tiers[L.roundTier?.[r] ?? 0] || it : it);
+CFG.wyrhot = {
+  kicker: 'Tu préfères… coquin · le choix qui fait rougir',
+  h2: 'Jusqu\'où êtes-vous prêts à aller ?',
+  rules: L => [<>Choisis ta <b>limite d'intensité</b>, en secret. La partie suit <b>la plus douce</b> des deux, sans dire qui l'a choisie.</>,
+    <>Chaque manche : <b>ton choix</b>, puis <b>ce que l'autre va choisir</b>. Prédiction juste +100, même envie +50 chacun.</>,
+    <>Tu peux <b>passer</b> une manche ou <b>baisser l'intensité</b> à tout moment, sans pénalité.</>],
+  question: (it, r, L) => ['', tierItem(it, L, r).q],
+  options: () => [],
+  tag: (r, L) => `${r === L.n - 1 ? 'Finale · ×2' : `Manche ${r + 1} / ${L.n}`} · ${TIER[L.roundTier?.[r] ?? 0]}`,
+  banner: (r, L) => (r === L.n - 1 ? { cls: 'final', title: 'Finale', sub: 'Le dernier choix · points doublés' } : null),
+  pick: (it, c, players, me, L, r) => tierItem(it, L, r).o?.[c],
+  duel: true,
+  stats: st => [[st.right ?? 0, 'prédictions justes'], [<>{st.betsWon ?? 0}<small> / {st.bets ?? 0}</small></>, 'paris gagnés']],
+};
 const VERDICT = { yes: 'Exact', close: 'Presque', no: 'Raté' };
 
 const TRUTH = { done: 'Je l\'ai déjà fait', never: 'Jamais' };
@@ -140,6 +157,7 @@ export default function Live({ id, view, me, apply, top, onOpen, onExit }) {
 
   // envoyer une action : même identifiant en cas de nouvel essai, donc jamais deux fois
   const [busy, setBusy] = useState(false);
+  const [level, setLevel] = useState(null);
   const [picked, setPicked] = useState(null); // choix affiché tout de suite, avant la réponse du serveur
   async function act(type, payload) {
     const action_id = uid();
@@ -183,6 +201,7 @@ export default function Live({ id, view, me, apply, top, onOpen, onExit }) {
 
   /* ---------- introduction ---------- */
   if (L.phase === 'intro') {
+    // (level : limite d'intensité choisie, jeux 18+)
     const ready = !!L.ready[me.id];
     return (
       <div className="room lv">{top}
@@ -193,7 +212,14 @@ export default function Live({ id, view, me, apply, top, onOpen, onExit }) {
           <div className="lv-ready">
             {players.map(p => <span key={p.id} className={'lv-chip' + (L.ready[p.id] ? ' on' : '')}><Avatar id={p.id} name={p.name} />{p.id === me.id ? 'Toi' : p.name}{L.ready[p.id] && <Icon.check />}</span>)}
           </div>
-          <button className="btn full" disabled={ready || busy} onClick={() => act('ready')}>{ready ? 'Prêt ! On attend ' + (other?.name || 'l\'autre') + '…' : 'Je suis prêt'}</button>
+          {L.game === 'wyrhot' && !ready && (
+            <div className="lv-levels" role="radiogroup" aria-label="Ta limite d'intensité">
+              {TIER.map((t, k) => <button key={t} role="radio" aria-checked={level === k} className={'lv-level' + (level === k ? ' sel' : '')} onClick={() => setLevel(k)}><span>{TIER_INFO[k][0]}</span><b>{t}</b><small>{TIER_INFO[k][1]}</small></button>)}
+              <p className="small lv-center">Personne ne verra ton choix.</p>
+            </div>
+          )}
+          {L.game === 'wyrhot' && ready && L.myLevel != null && <p className="small lv-center">Ta limite : <b>{TIER[L.myLevel]}</b>. Tu pourras toujours baisser l'intensité pendant la partie.</p>}
+          <button className="btn full" disabled={ready || busy || (L.game === 'wyrhot' && level == null)} onClick={() => act('ready', L.game === 'wyrhot' ? { level: ['doux', 'intime', 'audacieux'][level] } : undefined)}>{ready ? 'Prêt ! On attend ' + (other?.name || 'l\'autre') + '…' : L.game === 'wyrhot' && level == null ? 'Choisis ta limite' : 'Je suis prêt'}</button>
           <p className="small lv-center">Départ automatique dans {sec(L.intro_until - now)} s</p>
         </div>
       </div>
@@ -263,6 +289,7 @@ export default function Live({ id, view, me, apply, top, onOpen, onExit }) {
     );
   }
   if (L.game === 'never') return <NeverOpen {...{ G, L, C, it, r, players, me, others, act, busy, now, top, scoreBar, final }} />;
+  if (L.game === 'wyrhot') return <WyrOpen {...{ G, L, C, it, r, players, me, others, act, busy, now, top, scoreBar, final }} />;
   if (L.game === 'rps') return <RpsOpen {...{ L, C, r, players, me, others, act, busy, now, top, scoreBar }} />;
   if (L.game === 'know') return <KnowOpen {...{ G, L, C, it, r, players, me, others, act, busy, now, top, scoreBar, final }} />;
   const mine = L.mine ? L.mine.c : picked;
@@ -411,7 +438,7 @@ function RevealCard({ C, G, L, players, me, nameOf, act, busy, res, talkOpen }) 
       <span className="tag">{C.tag(res.r, L)}{theme ? ' · ' + theme : ''}</span>
       <h2>{q}</h2>
       <div className={'lv-opts' + (opts[0]?.player ? ' who n' + opts.length : '')}>
-        {L.game !== 'know' && L.game !== 'rps' && opts.map((o, k) => {
+        {!['know', 'rps', 'wyrhot'].includes(L.game) && opts.map((o, k) => {
           const who = players.filter(p => res.a[p.id] === k);
           return (
             <div key={k} className={'lv-opt shown' + (o.player ? ' lv-person' : '') + (who.length ? ' sel' : ' off')}>
@@ -422,7 +449,7 @@ function RevealCard({ C, G, L, players, me, nameOf, act, busy, res, talkOpen }) 
           );
         })}
       </div>
-      {L.game === 'never' ? <NeverReveal res={res} players={players} me={me} nameOf={nameOf} /> : L.game === 'know' ? <KnowReveal res={res} it={it} players={players} me={me} nameOf={nameOf} /> : L.game === 'rps' ? <RpsReveal res={res} players={players} me={me} /> : (
+      {L.game === 'never' ? <NeverReveal res={res} players={players} me={me} nameOf={nameOf} /> : L.game === 'know' ? <KnowReveal res={res} it={it} players={players} me={me} nameOf={nameOf} /> : L.game === 'rps' ? <RpsReveal res={res} players={players} me={me} /> : L.game === 'wyrhot' ? <WyrReveal res={res} it={tierItem(it, L, res.r)} players={players} me={me} nameOf={nameOf} /> : (
       <p className="lv-verdict" role="status">
         {res.match ? C.good(res, players, me) : late.length ? <><b>Trop tard…</b> {lateText(late, players.length, me.id, nameOf)}</> : C.bad(res, players, me)}
       </p>)}
@@ -522,7 +549,7 @@ function DuelResults({ C, G, L, players, me, nameOf, top, onOpen, onExit, rematc
       </div>
       <div className="card lv-log">
         <h3 className="h3">{L.game === 'never' ? `Les ${L.n} confessions` : L.game === 'rps' ? `Les ${L.results.length} coups` : `Les ${L.n} manches`}</h3>
-        <ol>{L.results.map(x => { const q = L.game === 'rps' ? `Coup ${x.r + 1}${x.flip ? ' (inversé)' : ''}` : C.question(itemOf(G, x.r))[1]; return (
+        <ol>{L.results.map(x => { const q = L.game === 'rps' ? `Coup ${x.r + 1}${x.flip ? ' (inversé)' : ''}` : L.game === 'wyrhot' ? (x.skipped ? `Manche ${x.r + 1}` : tierItem(itemOf(G, x.r), L, x.r).q) : C.question(itemOf(G, x.r))[1]; return (
           <li key={x.r}><span>{q}</span><span className="small">{logLine(L.game, x, G, players, nameOf)}{Object.keys(L.says).some(k => k.startsWith(x.r + ':')) ? ' · anecdote' : ''}</span><b>{players.map(p => '+' + (x.per?.[p.id] || 0)).join(' / ')}</b></li>
         ); })}</ol>
       </div>
@@ -532,6 +559,7 @@ function DuelResults({ C, G, L, players, me, nameOf, top, onOpen, onExit, rematc
 
 // une ligne de l'historique d'un duel
 function logLine(game, x, G, players, nameOf) {
+  if (game === 'wyrhot') { if (x.skipped) return 'Manche passée'; const it = itemOf(G, x.r); const o = (it.tiers ? it.tiers[x.tier] : it).o || []; return players.map(p => `${nameOf(p.id)} : ${x.a[p.id] != null ? o[x.a[p.id]] : '—'}${x.pred?.[p.id] ? ' ✓' : ''}`).join(' · ') + (x.match ? ' · même envie' : ''); }
   if (game === 'rps') return players.map(p => `${nameOf(p.id)} ${x.a[p.id] != null ? HANDS[x.a[p.id]] : '—'}`).join(' · ') + (x.flip ? ' · inversé' : '') + ' → ' + (x.win ? nameOf(x.win) : 'égalité');
   if (game === 'never') return players.map(p => { const c = x.claims?.[p.id]; return `${nameOf(p.id)} : ${c ? TRUTH[c.truth].toLowerCase() + (c.bluff ? ' (bluff)' : '') : '—'}`; }).join(' · ');
   if (x.open) return players.map(p => { const o = x.open[p.id]; return o && o.guess ? `${nameOf(p.id)} pensait « ${o.guess} » (${VERDICT[o.verdict] || 'sans verdict'})` : `${nameOf(p.id)} : —`; }).join(' · ');
@@ -698,6 +726,73 @@ function RpsReveal({ res, players, me }) {
         <span className={res.win === b.id ? 'win' : res.win ? 'lose' : ''}><b className="r">{hand(b)}</b><small>{b.name} · {res.a[b.id] != null ? HAND_NAMES[res.a[b.id]] : 'rien'}</small></span>
       </div>
       <p className="lv-verdict"><b>{text}</b>{missing.length && res.win ? <span className="small"> ({missing.map(p => (p.id === me.id ? 'tu n\'as' : `${p.name} n'a`)).join(', ')} pas joué à temps)</span> : null}{res.flip ? <span className="small"> · coup inversé</span> : null}</p>
+    </div>
+  );
+}
+
+/* Tu préfères coquin : ton choix, ta prédiction, un pari ; passer ou baisser l'intensité à tout moment */
+function WyrOpen({ G, L, C, it, r, players, me, others, act, busy, now, top, scoreBar, final }) {
+  const [choice, setChoice] = useState(null);
+  const [predict, setPredict] = useState(null);
+  const [bet, setBet] = useState(false);
+  const [sent, setSent] = useState(false);
+  useEffect(() => { setChoice(null); setPredict(null); setBet(false); setSent(false); }, [r]);
+  const x = tierItem(it, L, r);
+  const total = L.deadline_at ? L.deadline_at - L.opened_at : 0;
+  const left = L.deadline_at ? Math.max(0, L.deadline_at - now) : 0;
+  const late = L.deadline_at && now > L.deadline_at + GRACE;
+  const betsLeft = 2 - L.results.filter(y => y.bets?.[me.id]).length;
+  const other = others[0];
+  const done = !!L.mine || sent;
+  async function send() { setSent(true); if (!(await act('answer', { round: r, choice, predict, bet }))) setSent(false); }
+  return (
+    <div className={'room lv lv-hot' + (final ? ' lv-final' : '')}>{top}{scoreBar}
+      <div className="lv-q fade" key={'q' + r}>
+        <span className="tag">{C.tag(r, L)}</span>
+        <h2>{x.q}</h2>
+        {L.deadline_at && <div className={'lv-timer' + (left < 3000 ? ' hot' : '')} role="timer" aria-label={`${sec(left)} secondes`}><i style={{ width: (100 * left / total) + '%' }} /></div>}
+      </div>
+      {done ? (
+        <div className="card lv-nv-done fade">
+          <p>Ton choix : <b>{x.o[(L.mine ?? {}).c ?? choice]}</b></p>
+          <p className="small">Tu penses que {other?.name} choisira « {x.o[(L.mine ?? {}).predict ?? predict]} »{(L.mine ?? {}).bet || bet ? ' (pari)' : ''}. {L.waiting.length ? `${other?.name} réfléchit…` : ''}</p>
+        </div>
+      ) : (
+        <>
+          <p className="lv-nv-label">Toi, tu préfères…</p>
+          <div className="lv-opts n2">{x.o.map((o, k) => <button key={k} className={'lv-opt' + (choice === k ? ' sel' : choice != null ? ' off' : '')} disabled={late || busy} onClick={() => setChoice(k)}><span>{o}</span></button>)}</div>
+          <p className="lv-nv-label">Et {other?.name || 'l\'autre'} va choisir…</p>
+          <div className="lv-opts n2 lv-small">{x.o.map((o, k) => <button key={k} className={'lv-opt' + (predict === k ? ' sel' : predict != null ? ' off' : '')} disabled={late || busy} onClick={() => setPredict(k)}><span>{o}</span></button>)}</div>
+          <label className={'lv-nv-bluff' + (bet ? ' on' : '') + (betsLeft > 0 ? '' : ' none')}>
+            <input type="checkbox" checked={bet} disabled={betsLeft <= 0 || late} onChange={e => setBet(e.target.checked)} />
+            <span><b>Parier sur ma prédiction</b>Juste : +200 au lieu de +100. Ratée : −50.<small>{betsLeft > 0 ? `${betsLeft} pari${betsLeft > 1 ? 's' : ''} restant${betsLeft > 1 ? 's' : ''}` : 'Plus de pari'}</small></span>
+          </label>
+          <button className="btn full" disabled={choice == null || predict == null || busy || late} onClick={send}>{late ? 'Trop tard !' : 'Valider'}</button>
+        </>
+      )}
+      <div className="lv-consent">
+        <button className="link" disabled={busy} onClick={() => act('skip', { round: r })}>Passer cette manche</button>
+        {L.canLower && <button className="link" disabled={busy} onClick={() => act('lower')}>Baisser l'intensité</button>}
+      </div>
+    </div>
+  );
+}
+
+function WyrReveal({ res, it, players, me, nameOf }) {
+  if (res.skipped) return <p className="lv-verdict" role="status"><b>Manche passée.</b> Aucun point, aucune question. On continue.</p>;
+  return (
+    <div className="lv-nv-rows" role="status">
+      {res.match && <p className="lv-verdict"><b>Même envie !</b> +{res.final ? 100 : 50} chacun</p>}
+      {players.map(p => (
+        <div key={p.id} className="lv-nv-row">
+          <Avatar id={p.id} name={p.name} />
+          <span>
+            <span><b>{p.id === me.id ? 'Tu préfères' : `${p.name} préfère`}</b> {res.a[p.id] != null ? `« ${it.o[res.a[p.id]]} »` : '… rien choisi à temps'}</span>
+            <small>{res.pred?.[p.id] == null ? 'Pas de prédiction' : res.pred[p.id] ? `Prédiction juste${res.bets?.[p.id] ? ' et pari gagné' : ''}` : `Prédiction ratée${res.bets?.[p.id] ? ', pari perdu' : ''}`}</small>
+          </span>
+          <b className="lv-nv-pts">{res.per?.[p.id] > 0 ? '+' + res.per[p.id] : res.per?.[p.id] || 0}</b>
+        </div>
+      ))}
     </div>
   );
 }

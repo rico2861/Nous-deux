@@ -500,3 +500,22 @@ test('Tu me connais ? en direct : la cible répond, l\'autre devine avec indice,
   const rv = (await Bx('answer', { round: 0, step: 1, choice: 2 })).d.live;
   assert.equal(rv.phase, 'reveal'); assert.equal(rv.results[0].per[pb], 50, '100 divisé par deux avec l\'indice');
 });
+
+test('Tu préfères coquin en direct : réservé aux adultes, limite secrète, palier choisi par le serveur', async () => {
+  // A et B ont confirmé leur âge plus haut dans ces tests ; sinon la création est refusée
+  const g = await call('A', '/games', { mode: 'wyrhot', maxPlayers: 2 });
+  if (g.s >= 300) { assert.equal(g.s, 403, 'réservé aux adultes'); return; }
+  const id = g.d.game.id;
+  assert.equal((await call('B', `/games/${id}/join`, {})).d.code, 'adult_required', 'sans confirmation d\'âge, Nadia ne peut pas rejoindre');
+  await call('B', '/profile/adult', { confirm: true });
+  const j = await call('B', `/games/${id}/join`, {});
+  assert.equal(j.s, 200, 'après confirmation, elle peut rejoindre');
+  assert.equal(j.d.live.game, 'wyrhot'); assert.equal(j.d.game.qs[0].tiers.length, 3);
+  const act = (w, type, payload) => call(w, `/games/${id}/action`, { action_id: crypto.randomUUID(), type, payload });
+  assert.equal((await act('A', 'ready', {})).s, 400, 'limite obligatoire');
+  await act('A', 'ready', { level: 'audacieux' });
+  const r = (await act('B', 'ready', { level: 'doux' })).d;
+  assert.equal(JSON.stringify(r).includes('"levels"'), false, 'les limites restent secrètes');
+  assert.equal(r.live.myLevel, 0); assert.equal(r.live.canLower, false, 'la partie suit la limite la plus douce');
+  assert.equal(r.live.roundTier[0], 0);
+});

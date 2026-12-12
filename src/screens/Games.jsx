@@ -24,7 +24,7 @@ const HOOK = {
   guessnum: 'Note-toi sur 10, puis devine la note de l\'autre.',
   f54321: 'Un compte à rebours de mots doux.',
   flirt: 'Des questions qui font rougir. Rien de plus… pour l\'instant.',
-  wyrhot: 'Des choix qui font monter la température.',
+  wyrhot: 'Devine ses envies, ose parier. L\'intensité suit vos limites.',
   fid: 'Ex à minuit, collègue trop charmant(e) : jusqu\'où va votre confiance ?',
   know: 'L\'un répond en secret, l\'autre devine. Qui connaît le mieux l\'autre ?',
   q36: 'Les 36 questions qui rapprochent deux personnes.',

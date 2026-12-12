@@ -1365,3 +1365,13 @@ button.lv-opt:active { transform: scale(.97); }
 .lv-duel-hands .lose { opacity: .45; }
 .lv-duel-hands em { font-style: normal; font-weight: 900; color: var(--mute); }
 @media (prefers-reduced-motion: reduce) { .lv-duel-hands b { animation: none; } }
+/* Tu préfères coquin */
+.lv-levels { display: grid; gap: 8px; margin: 4px 0 14px; }
+.lv-level { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 12px; align-items: center; text-align: left; padding: 12px 14px; border-radius: 18px; background: var(--card); border: 2px solid var(--line); }
+.lv-level span { grid-row: 1 / span 2; font-size: 28px; }
+.lv-level small { color: var(--mute); font-weight: 700; }
+.lv-level.sel { border-color: var(--rose); background: color-mix(in srgb, var(--rose) 9%, var(--card)); }
+.lv-hot .lv-q { background: linear-gradient(135deg, #b0124b, #ff5a6e); }
+.lv-opts.lv-small .lv-opt { min-height: 60px; font-size: 16px; }
+.lv-consent { display: flex; justify-content: center; gap: 18px; flex-wrap: wrap; margin-top: 16px; }
+.lv-consent .link { background: none; border: 0; padding: 6px 2px; color: var(--mute); font-weight: 800; text-decoration: underline; }

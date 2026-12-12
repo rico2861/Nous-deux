@@ -8,7 +8,7 @@ import { sendMail, templates, mailReady } from '../lib/mail.js';
 import { analyze, aiReady } from '../lib/ai.js';
 import { MODE, compute, titleFor, validAnswer, pickQs, isAdult, isDuel, duelVariant, canCustom, twoOnly, seatsOf, itemOf } from '../shared/content.js';
 import { initBoard, applyMove, publicBoard } from '../shared/boards.js';
-import { generate, itemKey, COUNT, LIVE_FINAL } from '../shared/gen.js';
+import { generate, itemKey, COUNT, LIVE_FINAL, LIVE_GEN } from '../shared/gen.js';
 import { init as liveInit, advance as liveAdvance, act as liveAct, view as liveView, turnOf as liveTurn, stats as liveStats, RULES as LIVE_RULES } from '../shared/live.js';
 import { putObject, deleteObject, signedUrl, localObject, sniff, PREFIX, storageReady } from '../lib/storage.js';
 import { pushReady, publicKey, saveSub, removeSub, sendPush } from '../lib/push.js';
@@ -437,6 +437,7 @@ async function buildQs(mode, ids, wanted, rel = 'couple') {
   if (!m || m.k === 'q25' || m.k === 'open' || m.k === 'duel') return [];
   if (m.order) return m.items.map((_, i) => i); // 36 questions, 5-4-3-2-1 : un ordre qui a du sens
   if (LIVE_RULES[mode] && LIVE_RULES[mode].items) return LIVE_RULES[mode].items(LIVE_RULES[mode].rounds); // ex. pierre-feuille-ciseaux : pas de questions
+  if (LIVE_RULES[mode] && LIVE_GEN[mode]) { const seen = await seenKeys(ids); const items = LIVE_GEN[mode](LIVE_RULES[mode].rounds, seen); await markSeen(ids, items); return items; }
   if (LIVE_RULES[mode]) { // jeux du moteur « en direct » : nombre de manches fixé par leurs règles
     const seen = await seenKeys(ids);
     const items = generate(mode, m.items, LIVE_RULES[mode].rounds - 1, seen, rel).concat([LIVE_FINAL[mode](seen, rel)]);

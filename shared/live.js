@@ -330,6 +330,94 @@ RULES.rps = {
   legacy: (st, c) => RPS_MOVES[c],
 };
 
+/* Tu préfères… version coquine — Le choix qui fait rougir (18+).
+   Avant de commencer, chacun choisit en secret sa limite : doux, intime ou audacieux. La partie suit la plus douce,
+   sans dire qui l'a choisie. L'intensité monte doucement (3 manches douces, 3 intimes, 2 audacieuses) sans dépasser
+   cette limite. Chacun peut baisser l'intensité ou passer une manche à tout moment, sans pénalité.
+   Chaque manche : ton choix + ta prédiction du choix de l'autre (+ pari facultatif, 2 par partie).
+   Prédiction juste +100 (pari : +200, pari perdu −50). Même envie : +50 chacun. Finale doublée. */
+const LEVELS = ['doux', 'intime', 'audacieux'];
+const HOT_PLAN = [0, 0, 0, 1, 1, 1, 2, 2];
+RULES.wyrhot = {
+  rounds: 8,
+  introMs: 40000,
+  duration: (r, st) => (r === st.n - 1 ? 20000 : 15000),
+  options: () => 2,
+  special: (r, st) => r === st.n - 1,
+  onReady(st, uid, pl) {
+    const lv = LEVELS.indexOf(pl.level);
+    if (lv < 0) return err(400, 'LEVEL_REQUIRED', 'Choisis ta limite d\'intensité.');
+    return { state: { ...st, levels: { ...(st.levels || {}), [uid]: lv } } };
+  },
+  // départ : la limite de la partie est la plus douce de toutes (doux si quelqu'un n'a rien choisi)
+  start: st => ({ ...st, cap: Math.min(...st.players.map(p => (st.levels?.[p] ?? 0))), roundTier: {} }),
+  onOpen: (st, r) => ({ ...st, roundTier: { ...(st.roundTier || {}), [r]: Math.min(HOT_PLAN[r] ?? 2, st.cap ?? 0) } }),
+  validate(st, uid, s, pl) {
+    const c = Number(pl.choice), pr = Number(pl.predict);
+    if (![0, 1].includes(c) || ![0, 1].includes(pr)) return { error: [400, 'INVALID_ANSWER', 'Choisis pour toi, puis devine l\'autre.'] };
+    const bet = pl.bet === true;
+    if (bet && betsUsed(st, uid) >= 2) return { error: [409, 'NO_BET_LEFT', 'Tu as déjà utilisé tes 2 paris.'] };
+    return { value: { c, predict: pr, bet } };
+  },
+  actions: {
+    // passer la manche : personne ne voit les réponses, aucun point, aucune pénalité
+    skip(st, uid, pl) {
+      if (st.phase !== 'open' || Number(pl.round) !== st.round) return err(409, 'WRONG_ROUND', 'Cette manche n\'est plus ouverte.');
+      return { state: { ...dropRound(st, st.round), skipped: { ...(st.skipped || {}), [st.round]: true }, ver: st.ver + 1 } };
+    },
+    // baisser l'intensité pour la suite ; si la manche en cours dépasse la nouvelle limite, elle est passée
+    lower(st, uid) {
+      if (st.phase === 'results' || st.phase === 'intro') return err(409, 'NOT_NOW', 'Pas maintenant.');
+      if ((st.cap ?? 0) === 0) return { state: st };
+      const cap = st.cap - 1;
+      let next = { ...st, cap, lowered: (st.lowered || 0) + 1, ver: st.ver + 1 };
+      if (st.phase === 'open' && (st.roundTier?.[st.round] ?? 0) > cap) next = { ...dropRound(next, st.round), skipped: { ...(st.skipped || {}), [st.round]: true } };
+      return { state: next };
+    },
+  },
+  score({ st, r, get, final }) {
+    const per = {}, a = {}, pred = {}, bets = {};
+    for (const p of st.players) { per[p] = 0; a[p] = null; }
+    if (st.skipped?.[r]) return { points: 0, match: false, per, a, skipped: true, tier: st.roundTier?.[r] ?? 0 };
+    const k = final ? 2 : 1;
+    for (const p of st.players) { const x = get(0, p); a[p] = x ? x.c : null; }
+    for (const J of st.players) {
+      const P = target(st, J), x = get(0, J);
+      if (!x || a[P] == null) continue;
+      const ok = x.predict === a[P];
+      pred[J] = ok; bets[J] = x.bet;
+      per[J] += (x.bet ? (ok ? 200 : -50) : ok ? 100 : 0) * k;
+    }
+    const same = st.players.every(p => a[p] != null && a[p] === a[st.players[0]]);
+    if (same) for (const p of st.players) per[p] += 50 * k;
+    return { points: Object.values(per).reduce((x, y) => x + y, 0), match: same, per, a, pred, bets, tier: st.roundTier?.[r] ?? 0, mult: final ? 2 : null };
+  },
+  revealMs: () => 4000,
+  duel: true,
+  title: (total, st) => (duelWinner(st) ? 'Celui qui lit le mieux les envies de l\'autre' : 'Égalité parfaite'),
+  extra(st) {
+    const out = {};
+    for (const p of st.players) {
+      out[p] = {
+        right: st.results.filter(x => x.pred?.[p]).length,
+        bets: st.results.filter(x => x.bets?.[p]).length,
+        betsWon: st.results.filter(x => x.bets?.[p] && x.pred?.[p]).length,
+      };
+    }
+    out.same = st.results.filter(x => x.match).length;
+    out.skipped = st.results.filter(x => x.skipped).length;
+    out.winner = duelWinner(st);
+    return out;
+  },
+};
+function betsUsed(st, uid) { return st.results.filter(x => x.bets?.[uid]).length; }
+// efface les réponses d'une manche (passée) : elles ne seront jamais révélées
+function dropRound(st, r) {
+  const ans = {};
+  for (const [k, v] of Object.entries(st.ans)) if (!k.startsWith(r + ':') && !k.startsWith(r + '~')) ans[k] = v;
+  return { ...st, ans };
+}
+
 const NEVER_BLUFFS = 3;
 const flipTruth = t => (t === 'done' ? 'never' : 'done');
 // le joueur que l'on juge : le suivant dans l'ordre (à deux : l'autre)
@@ -338,7 +426,7 @@ function bluffsUsed(st, uid) { return st.results.filter(x => x.claims?.[uid]?.bl
 // vainqueur d'un duel : plus de points, puis plus de bons jugements ; null = égalité
 export function duelWinner(st) {
   const per = st.score.per || {};
-  const right = p => st.results.filter(x => x.verdict?.[p] === 'right' || x.guesses?.[p]?.right || x.open?.[p]?.verdict === 'yes').length;
+  const right = p => st.results.filter(x => x.verdict?.[p] === 'right' || x.guesses?.[p]?.right || x.open?.[p]?.verdict === 'yes' || x.pred?.[p]).length;
   const order = st.players.slice().sort((a, b) => (per[b] || 0) - (per[a] || 0) || right(b) - right(a));
   const [x, y] = order;
   if (!y) return x || null;
@@ -365,7 +453,7 @@ export function init(game, players, { live, now, rand = Math.random, n, items = 
     engine: 'live', game, ver: 1, rhythm: live ? 'live' : 'async', ...base, flash: null,
     ...(R.setup ? R.setup(base, { live, rand, items }) : {}),
     says: {}, next: {},
-    phase: 'intro', round: -1, ready: {}, intro_until: now + T.INTRO_MS,
+    phase: 'intro', round: -1, ready: {}, intro_until: now + (R.introMs || T.INTRO_MS),
     opened_at: null, deadline_at: null, reveal_at: null, phase_until: null, paused_at: null,
     ans: {},        // "manche:joueur" → { c: choix, ms: temps de réponse }
     results: [],    // une entrée par manche révélée
@@ -390,6 +478,7 @@ function openRound(st, r, now) {
   const special = RULES[st.game].special(r, st);
   const lead = r === 0 ? T.COUNT_MS : live && special ? T.BANNER_MS : T.GAP_MS;
   const opened = now + lead;
+  if (RULES[st.game].onOpen) st = RULES[st.game].onOpen(st, r);
   return {
     ...st, phase: 'open', round: r, step: 0, opened_at: opened,
     deadline_at: live ? opened + durationOf(st, r, 0) : null,
@@ -457,10 +546,10 @@ function step(st, now, seen) {
   const away = p => live && seen[p] != null && now - seen[p] > T.AWAY_MS;
   switch (st.phase) {
     case 'intro':
-      if (st.players.every(p => st.ready[p]) || now >= st.intro_until) return openRound(st, 0, now);
+      if (st.players.every(p => st.ready[p]) || now >= st.intro_until) return openRound(RULES[st.game].start ? RULES[st.game].start(st) : st, 0, now);
       return st;
     case 'open':
-      if (answeredAll(st)) return endStep(st, now);
+      if (answeredAll(st) || st.skipped?.[st.round]) return st.skipped?.[st.round] ? closeRound(st, now) : endStep(st, now);
       if (live && now > st.deadline_at + T.GRACE_MS) return endStep(st, now);
       // en direct, quelqu'un qui n'a pas encore répondu a disparu : on met en pause
       if (live && pending(st).some(away)) return { ...st, phase: 'paused', paused_at: now };
@@ -487,7 +576,9 @@ export function act(st, uid, type, payload = {}, now, items = []) {
 
   if (type === 'ready') {
     if (st.phase !== 'intro') return { state: st };
-    return { state: { ...st, ready: { ...st.ready, [uid]: true }, ver: st.ver + 1 } };
+    let base = st;
+    if (RULES[st.game].onReady) { const o = RULES[st.game].onReady(st, uid, payload); if (o.error) return o; base = o.state; }
+    return { state: { ...base, ready: { ...base.ready, [uid]: true }, ver: st.ver + 1 } };
   }
 
   if (type === 'answer') {
@@ -562,6 +653,7 @@ export function view(st, uid) {
     opened_at: st.opened_at, deadline_at: st.deadline_at, reveal_at: st.reveal_at, phase_until: st.phase_until, paused_at: st.paused_at,
     answered, mine: st.phase === 'open' || st.phase === 'paused' ? mine : null,
     results: st.results, reactions: st.reactions, score: st.score, ver: st.ver,
+    roundTier: st.roundTier || {}, myLevel: st.levels?.[uid] ?? null, canLower: (st.cap ?? 0) > 0, skipped: st.skipped || {},
     cards: st.cards || {}, flip: st.flip ?? null, target: st.target ?? null, says: st.says || {}, next: st.phase === 'reveal' ? st.players.filter(p => st.next?.[key(r, p)]) : [],
     step: cur(st), waiting: opened ? pending(st) : [], needs: opened ? needs(st, uid) : false,
     pub: R.pub && opened ? R.pub(st, uid, (s, p) => st.ans[akey(r, s, p)] || null) : null,

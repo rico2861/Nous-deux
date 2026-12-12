@@ -280,3 +280,48 @@ test('Pierre, feuille, ciseaux : premier à 3, égalités rejouées, coup invers
   assert.equal(ex.winner, 'r'); assert.equal(ex.r.fav, 'pierre'); assert.equal(ex.n.played, 3);
   assert.equal(RULES.rps.legacy(st, 2), 'ciseaux');
 });
+
+/* ---------------- Tu préfères… version coquine (18+) ---------------- */
+const WH = Array.from({ length: 8 }, (_, k) => ({ q: 'Tu préfères… a ou b ?', o: ['A', 'B'], tiers: [0, 1, 2].map(t => ({ q: 'palier ' + t, o: ['A', 'B'] })), final: k === 7 }));
+
+test('Tu préfères coquin : limite secrète la plus douce, montée progressive, passer et baisser sans pénalité, paris', () => {
+  let st = init('wyrhot', P, { live: true, now: 0, n: 8, items: WH });
+  assert.equal(act(st, 'r', 'ready', {}, 1, WH).error.code, 'LEVEL_REQUIRED');
+  st = act(st, 'r', 'ready', { level: 'audacieux' }, 1, WH).state;
+  st = act(st, 'n', 'ready', { level: 'intime' }, 1, WH).state;
+  assert.equal(view(st, 'r').myLevel, 2); assert.equal(JSON.stringify(view(st, 'r')).includes('"levels"'), false, 'la limite de l\'autre reste secrète');
+  st = advance(st, 2, {});
+  assert.equal(st.cap, 1, 'la partie suit la limite la plus douce');
+  // [choix R, prédit R, pari R, choix N, prédit N, pari N]
+  const plan = [[0, 0, false, 0, 0, false], [1, 1, true, 0, 1, false], [0, 1, false, 1, 0, false], 'skip', [1, 1, true, 1, 1, false], 'lower', [0, 0, false, 0, 1, false], [1, 0, false, 1, 1, true]];
+  const tiers = [];
+  plan.forEach((x, r) => {
+    assert.equal(st.round, r); const t = st.opened_at + 500;
+    tiers.push(st.roundTier[r]);
+    if (x === 'skip') {
+      st = act(st, 'r', 'answer', { round: r, choice: 1, predict: 1 }, t, WH).state;
+      st = act(st, 'n', 'skip', { round: r }, t, WH).state;
+      assert.equal(st.ans[r + ':r'], undefined, 'les réponses d\'une manche passée sont effacées');
+    } else if (x === 'lower') {
+      st = act(st, 'r', 'lower', {}, t, WH).state; // la manche en cours (intime) dépasse la nouvelle limite (doux) : passée
+      assert.equal(st.cap, 0);
+    } else {
+      const [cr, pr, br, cn, pn, bn] = x;
+      st = act(st, 'r', 'answer', { round: r, choice: cr, predict: pr, bet: br }, t, WH).state;
+      st = act(st, 'n', 'answer', { round: r, choice: cn, predict: pn, bet: bn }, t, WH).state;
+    }
+    st = advance(st, t, {});
+    assert.equal(st.phase, 'reveal'); st = advance(st, st.phase_until, {});
+  });
+  assert.deepEqual(tiers, [0, 0, 0, 1, 1, 1, 0, 0], 'montée progressive, plafonnée puis abaissée');
+  assert.equal(st.phase, 'results');
+  // manche 1 : même envie, deux prédictions justes : 150 / 150 ; 2 : R pari perdu −50, N juste 100 ; 3 : R juste 100, N juste 100 ;
+  // 4 passée ; 5 : R pari gagné 200 + même envie 50, N juste 100 + 50 ; 6 passée (intensité baissée) ;
+  // 7 : R juste 100 + 50, N faux 50 ; finale ×2 : R faux 0 + même envie 100, N pari gagné 400 + 100
+  assert.deepEqual(st.results.map(x => [x.per.r, x.per.n]), [[150, 150], [-50, 100], [100, 100], [0, 0], [250, 150], [0, 0], [150, 50], [100, 500]]);
+  assert.ok(st.results[3].skipped && st.results[5].skipped);
+  assert.deepEqual(st.score.per, { r: 700, n: 1050 });
+  assert.equal(RULES.wyrhot.validate({ ...st, results: [{ bets: { r: true } }, { bets: { r: true } }] }, 'r', 0, { choice: 0, predict: 0, bet: true }).error[1], 'NO_BET_LEFT');
+  const ex = RULES.wyrhot.extra(st);
+  assert.equal(ex.winner, 'n'); assert.equal(ex.same, 4); assert.equal(ex.skipped, 2);
+});
