@@ -315,8 +315,7 @@ export default async function handler(req, res) {
       const t0 = Date.now();
       try { await db(); await one('select 1 as ok'); database = true; } catch (e) { error = e.message; code = e.code; }
       // toujours 200 : la page reste lisible pour diagnostiquer (aucun secret n'est affiché)
-      const u = (() => { try { const x = new URL(process.env.DATABASE_URL || ''); return { host: x.hostname, port: x.port, user: x.username, db: x.pathname.slice(1) }; } catch { return null; } })();
-      return json(res, 200, { ok: database, database, ms: Date.now() - t0, mail: mailReady(), ai: aiReady(), admin: !!adminEmail(), jwt: (process.env.JWT_SECRET || '').length >= 32, app_url: process.env.APP_URL || null, db_target: u, ...(error ? { error, code } : {}) });
+      return json(res, 200, { ok: database, database, ms: Date.now() - t0, mail: mailReady(), ai: aiReady(), admin: !!adminEmail(), jwt: (process.env.JWT_SECRET || '').length >= 32, app_url: !!process.env.APP_URL, ...(error ? { error, code } : {}) });
     }
     if (method === 'POST' && path === '/auth/register') return await register(req, res, b);
     if (method === 'POST' && path === '/auth/login') return await login(req, res, b);
