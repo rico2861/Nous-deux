@@ -195,10 +195,11 @@ function knowOpen(seen = new Set(), rel = 'couple') {
 /* Tu préfères coquin : chaque manche existe en 3 paliers ; le moteur choisit selon la limite la plus douce */
 export function wyrhotTiered(n, seen = new Set()) {
   const out = [], used = new Set();
-  for (let i = 0; i < n; i++) {
+  // de la finale vers le début : les dernières manches, les seules à utiliser le palier audacieux, piochent en premier
+  for (let i = n - 1; i >= 0; i--) {
     // jamais deux fois la même option dans une partie, et pas de question déjà vue si possible
     const tiers = [0, 1, 2].map(t => { let it; for (let k = 0; k < 60; k++) { it = hotPairTier(t); if (!it.o.some(o => used.has(o)) && (k > 40 || !seen.has(qkey(it.q)))) break; } it.o.forEach(o => used.add(o)); return it; });
-    out.push({ ...tiers[0], tiers, final: i === n - 1 });
+    out.unshift({ ...tiers[0], tiers, final: i === n - 1 });
   }
   return out;
 }
