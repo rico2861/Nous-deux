@@ -352,6 +352,10 @@ export default async function handler(req, res) {
   } catch (e) {
     if (e instanceof HttpError) return json(res, e.status, { error: e.message });
     console.error(e);
+    // base injoignable ou mal configurée : message clair au lieu d'une erreur générique
+    const dbDown = ['ENOTFOUND', 'ECONNREFUSED', 'ETIMEDOUT', 'ECONNRESET', '28P01', '28000', '3D000', 'XX000'].includes(e.code) || /DATABASE_URL|connect|timeout|tenant|password authentication/i.test(e.message || '');
+    if (dbDown) return json(res, 503, { error: 'Service momentanément indisponible (base de données). Réessaie dans un instant.' });
+    if (/JWT_SECRET/.test(e.message || '')) return json(res, 503, { error: 'Service mal configuré (JWT_SECRET). Contacte l\'administrateur.' });
     json(res, 500, { error: 'Erreur du serveur. Réessaie dans un instant.' });
   }
 }

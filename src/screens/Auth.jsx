@@ -118,7 +118,7 @@ export default function Auth({ invite, resetToken, online, onDone }) {
           {tab === 'login' && <p style={{ textAlign: 'center' }}><button type="button" className="link" onClick={() => go('forgot')}>Mot de passe oublié ?</button></p>}
           {tab === 'forgot' && <p style={{ textAlign: 'center' }}><button type="button" className="link" onClick={() => go('login')}>Retour à la connexion</button></p>}
         </form>
-        <p className="small" style={{ textAlign: 'center', marginTop: 18 }}>Ton mot de passe est chiffré : personne ne peut le lire, pas même l'administrateur.</p>
+        <p className="secure"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10V7a5 5 0 0 1 10 0v3" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" /><rect x="4.5" y="10" width="15" height="11" rx="3" fill="currentColor" /></svg>Connexion sécurisée · Mot de passe chiffré, jamais stocké en clair</p>
       </div>
     </div>
   );
