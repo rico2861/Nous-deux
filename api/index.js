@@ -15,7 +15,8 @@ const sha = s => crypto.createHash('sha256').update(s).digest('hex');
 const newToken = () => crypto.randomBytes(32).toString('base64url');
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
 const GID_RE = /^ND-[A-Z0-9]{5}$/;
-const DUMMY_HASH = bcrypt.hashSync('compte-inexistant', 11); // même temps de réponse si l'email n'existe pas
+let dummy = null; // calculé au premier besoin : démarrage du serveur plus rapide
+const dummyHash = async () => (dummy ??= await bcrypt.hash('compte-inexistant', 11)); // même temps de réponse si l'email n'existe pas
 
 function json(res, status, data) {
   res.statusCode = status;
@@ -90,7 +91,7 @@ async function login(req, res, b) {
   await limit('login:' + ip(req), 30, 600);
   await limit('login:' + email, 6, 300, 'Trop d\'essais pour ce compte. Patiente 5 minutes.');
   const u = toUser(await one('select * from nous_deux.users where email = $1', [email]));
-  const ok = await bcrypt.compare(String(b.password || ''), u ? u.hash : DUMMY_HASH);
+  const ok = await bcrypt.compare(String(b.password || ''), u ? u.hash : await dummyHash());
   if (!u || !ok) fail(401, 'Email ou mot de passe incorrect.');
   await setSession(req, res, u.id);
   json(res, 200, { user: publicUser(u) });
