@@ -19,7 +19,7 @@ const HOOK = {
   askme: 'Toutes les questions que tu n\'as jamais osé poser.',
   wyl: 'La question qui fait débat sur TikTok. Et toi, tu m\'aimerais encore ?',
   flag: 'Red flag ou green flag ? Vos limites vont se révéler.',
-  tot: 'Six secondes pour choisir. Pas le temps de mentir.',
+  tot: 'Cinq secondes pour choisir pareil. La série multiplie tout.',
   mash: 'Vos réponses décident de votre prochaine soirée.',
   guessnum: 'Note-toi sur 10, puis devine la note de l\'autre.',
   f54321: 'Un compte à rebours de mots doux.',

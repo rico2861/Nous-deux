@@ -145,10 +145,22 @@ const G = {
 const MASH = [['On mange où ?', ['Restaurant chic', 'Street food', 'Cuisine maison', 'Pique-nique', 'Food truck', 'Restaurant haïtien', 'Sushi bar', 'Barbecue']], ['L\'activité ?', L.activites], ['Le dessert ?', L.desserts], ['La musique de la soirée ?', L.musiques], ['La tenue ?', ['Très chic', 'Décontractée', 'Assortie', 'Pyjama', 'Tout en blanc', 'Style années 90']], ['On y va comment ?', ['En voiture', 'À pied', 'À moto', 'En taxi', 'En tap-tap', 'À vélo']], ['La fin de soirée ?', L.soirees], ['Le budget ?', ['Gratuit', 'Petit', 'Moyen', 'On se fait plaisir']]];
 
 /* le nombre de questions par partie */
-export const COUNT = { tot: 12, riddle: 8, flirt: 8, compli: 6, emoji: 6, blind: 6, fid: 8, mash: 8 };
+export const COUNT = { tot: 10, riddle: 8, flirt: 8, compli: 6, emoji: 6, blind: 6, fid: 8, mash: 8 };
 
 /* génère n questions uniques pour un jeu, en évitant les clés déjà vues ; mélange avec la liste fixe du jeu */
 export const itemKey = it => qkey(it.q);
+/* Ceci ou cela : la finale propose un « choix impossible » à 3 options, dans un thème qui s'y prête */
+const TOT_FINAL = [['cadeaux', 'Le cadeau'], ['superpouvoirs', 'Le super-pouvoir'], ['moments', 'Le moment parfait'], ['villes', 'Destination']];
+export function totFinal(seen = new Set()) {
+  let it;
+  for (let t = 0; t < 50; t++) {
+    const [c, label] = R(TOT_FINAL), [a, b, d] = sample(L[c], 3);
+    it = { q: fr(`${label} : ${a}, ${b} ou ${d} ?`), o: [a, b, d], final: true };
+    if (!seen.has(qkey(it.q))) break;
+  }
+  return it;
+}
+
 export function generate(mode, base, n, seen = new Set(), rel = 'couple') {
   if (mode === 'mash') return MASH.map(([q, pool]) => ({ q, o: sample(pool, 4) }));
   const fn = G[mode];

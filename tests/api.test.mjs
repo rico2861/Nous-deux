@@ -3,6 +3,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import crypto from 'node:crypto';
 
 delete process.env.DATABASE_URL;
 for (const k of ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS', 'ANTHROPIC_API_KEY', 'VERCEL']) delete process.env[k];
@@ -45,8 +46,8 @@ test('jeu inconnu refusé ; questions générées par le serveur, uniques, jamai
   const seen = new Set();
   for (let k = 0; k < 6; k++) {
     const g = (await call('A', '/games', { mode: 'tot' })).d.game;
-    assert.equal(g.qs.length, 12);
-    for (const it of g.qs) { assert.ok(typeof it === 'object' && it.q && it.o.length === 2, 'question complète'); assert.ok(!seen.has(it.q), 'jamais la même question deux fois : ' + it.q); seen.add(it.q); }
+    assert.equal(g.qs.length, 11, 'Ceci ou cela : 10 manches + la finale');
+    g.qs.forEach((it, k) => { assert.ok(typeof it === 'object' && it.q && it.o.length === (k === 10 ? 3 : 2), 'question complète'); assert.ok(!seen.has(it.q), 'jamais la même question deux fois : ' + it.q); seen.add(it.q); });
   }
   const q36 = (await call('A', '/games', { mode: 'q36' })).d.game;
   assert.equal(q36.qs[0], 0, 'les 36 questions gardent leur ordre');
@@ -393,4 +394,36 @@ test('mes parties : à qui le tour ; annuler une partie en attente', async () =>
   assert.equal((await call('B', `/games/${w}/cancel`, {})).s, 403, 'seul l\'hôte annule');
   assert.equal((await call('A', `/games/${w}/cancel`, {})).s, 200);
   assert.equal((await call('A', `/games/${w}`)).s, 404, 'partie supprimée');
+});
+
+test('Ceci ou cela en direct : manche ouverte par le serveur, choix secret, idempotence, révélation', async () => {
+  const id = (await call('A', '/games', { mode: 'tot', maxPlayers: 2 })).d.game.id;
+  const j = await call('B', `/games/${id}/join`, {});
+  assert.equal(j.d.game.status, 'play', 'démarrage automatique quand les places sont prises');
+  assert.equal(j.d.live.rhythm, 'live', 'les deux sont en ligne : en direct');
+  assert.equal(j.d.live.phase, 'intro');
+  assert.ok(j.d.serverNow > 0, 'l\'heure du serveur est fournie');
+  const A = (type, payload, aid) => call('A', `/games/${id}/action`, { action_id: aid || crypto.randomUUID(), type, payload });
+  const Bx = (type, payload) => call('B', `/games/${id}/action`, { action_id: crypto.randomUUID(), type, payload });
+  assert.equal((await call('C', `/games/${id}/action`, { action_id: crypto.randomUUID(), type: 'ready' })).s, 403, 'un intrus ne peut pas jouer');
+  assert.equal((await call('A', `/games/${id}/action`, { type: 'ready' })).s, 400, 'identifiant d\'action obligatoire');
+  await A('ready'); const r = await Bx('ready');
+  assert.equal(r.d.live.phase, 'open'); assert.equal(r.d.live.round, 0);
+  assert.equal((await A('answer', { round: 0, choice: 0 })).s, 409, 'pas de réponse avant le signal de départ');
+  await new Promise(ok => setTimeout(ok, r.d.live.opened_at - r.d.serverNow + 50));
+  const aid = crypto.randomUUID();
+  assert.equal((await A('answer', { round: 0, choice: 1 }, aid)).s, 200);
+  assert.equal((await A('answer', { round: 0, choice: 1 }, aid)).s, 200, 'même action renvoyée : acceptée sans double effet');
+  assert.equal((await A('answer', { round: 0, choice: 0 })).s, 409, 'impossible de changer sa réponse');
+  assert.equal((await call('A', `/games/${id}/answer`, { i: 0, value: 0 })).s, 409, 'l\'ancienne route ne contourne pas le moteur');
+  const vb = (await call('B', `/games/${id}`)).d;
+  assert.deepEqual(vb.live.answered, [vb.players[0].id]);
+  assert.equal(JSON.stringify(vb).includes('"state"'), false, 'l\'état complet n\'est jamais envoyé');
+  assert.deepEqual(vb.players.map(p => p.ans), [{}, {}], 'le choix de Richo reste caché');
+  assert.equal((await call('B', '/games/mine')).d.games.find(x => x.id === id).turn, 'me', 'Mes parties : à toi de jouer');
+  const rv = (await Bx('answer', { round: 0, choice: 1 })).d.live;
+  assert.equal(rv.phase, 'reveal');
+  assert.equal(rv.results[0].match, true); assert.ok(rv.results[0].points >= 100);
+  assert.deepEqual(Object.values(rv.results[0].a), [1, 1]);
+  assert.equal((await Bx('react', { round: 0, emoji: '🔥' })).d.live.reactions['0:' + vb.players[1].id], '🔥');
 });

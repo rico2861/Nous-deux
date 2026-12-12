@@ -6,6 +6,7 @@ import Rules from '../components/Rules.jsx';
 import Q25 from './Q25.jsx';
 import Duel from './Duel.jsx';
 import Board from './Board.jsx';
+import Live from './Live.jsx';
 import AgeGate from '../components/AgeGate.jsx';
 import { Seats } from './Find.jsx';
 import { PhotoPicker, Photo } from '../components/Photo.jsx';
@@ -37,7 +38,7 @@ export default function GameRoom({ id, me, setMe, onExit, onOpen, bell }) {
   const apply = useCallback(d => {
     if (!d.member || d.same) return;
     ver.current = d.game.updatedAt || 0;
-    fast.current = MODE[d.game.mode]?.k === 'q25' || MODE[d.game.mode]?.k === 'board' || isDuel(d.game);
+    fast.current = MODE[d.game.mode]?.k === 'q25' || MODE[d.game.mode]?.k === 'board' || isDuel(d.game) || (!!d.live && d.live.phase !== 'results');
     finished.current = d.game.status === 'done' && !d.game.nextId;
     setView(d);
     setPending(p => { const mine = d.players.find(x => x.id === me.id); const q = { ...p }; for (const k of Object.keys(q)) if (mine?.answered.includes(+k)) delete q[k]; return q; });
@@ -131,6 +132,7 @@ export default function GameRoom({ id, me, setMe, onExit, onOpen, bell }) {
   if (m.k === 'q25') return <Q25 id={id} view={view} me={me} apply={apply} top={top} onOpen={onOpen} onExit={onExit} />;
 
   /* ----- à tour de rôle : action ou vérité, défi photo, questions libres ou écrites par vous ----- */
+  if (view.live) return <Live id={id} view={view} me={me} apply={apply} top={top} onOpen={onOpen} onExit={onExit} />;
   if (m.k === 'board') return <Board id={id} view={view} me={me} apply={apply} top={top} onOpen={onOpen} onExit={onExit} />;
   if (isDuel(G) && view.duel) return <Duel id={id} view={view} me={me} apply={apply} top={top} onOpen={onOpen} onExit={onExit} />;
 

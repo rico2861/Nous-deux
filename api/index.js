@@ -8,7 +8,8 @@ import { sendMail, templates, mailReady } from '../lib/mail.js';
 import { analyze, aiReady } from '../lib/ai.js';
 import { MODE, compute, titleFor, validAnswer, pickQs, isAdult, isDuel, duelVariant, canCustom, twoOnly, seatsOf } from '../shared/content.js';
 import { initBoard, applyMove, publicBoard } from '../shared/boards.js';
-import { generate, itemKey, COUNT } from '../shared/gen.js';
+import { generate, itemKey, COUNT, totFinal } from '../shared/gen.js';
+import { init as liveInit, advance as liveAdvance, act as liveAct, view as liveView, turnOf as liveTurn, stats as liveStats, RULES as LIVE_RULES } from '../shared/live.js';
 import { putObject, deleteObject, signedUrl, localObject, sniff, PREFIX, storageReady } from '../lib/storage.js';
 import { pushReady, publicKey, saveSub, removeSub, sendPush } from '../lib/push.js';
 
@@ -253,16 +254,18 @@ async function gameView(g, u) {
   const isAdmin = roleOf(u) === 'admin';
   if (!mine && !isAdmin) return { game: { id: g.id, mode: g.mode, status: g.status, hostName: g.hostName }, players: pl.map(p => ({ id: p.id, name: p.name })), member: false };
   const done = g.status === 'done';
+  const live = g.state && g.state.engine === 'live';
   const players = pl.map(p => {
     const answered = Object.keys(p.ans).map(Number);
     const ans = {};
-    for (const i of answered) if (p.id === u.id || isAdmin || done || (mine && mine.ans[i] != null)) ans[i] = p.ans[i];
+    for (const i of answered) if (p.id === u.id || isAdmin || done || (!live && mine && mine.ans[i] != null)) ans[i] = p.ans[i];
     return { id: p.id, name: p.name, joinedAt: p.joinedAt, answered, ans, online: now() - (p.lastSeen || 0) < 25000 };
   });
   const an = await one('select by_user, data, created_at from nous_deux.analyses where game_id = $1', [g.id]);
   const { secret, state, ...pub } = g; // le mot secret n'est jamais envoyé à celui qui doit deviner
   return {
     game: pub, players, analysis: an && { by: an.by_user, at: an.created_at, data: an.data }, member: true, ai: aiReady(), mail: mailReady(),
+    ...(live ? { live: { ...liveView(state, u.id), ...(state.phase === 'results' ? { stats: liveStats(state), record: await liveRecord(g, state), title: LIVE_RULES[g.mode].title?.(state.score.total) } : {}) }, serverNow: now() } : {}),
     ...(MODE[g.mode].k === 'q25' ? { q25: await q25View(g, u, isAdmin) } : {}),
     ...(isDuel(g) ? { duel: await duelView(g, u, isAdmin, pl) } : {}),
     ...(MODE[g.mode].k === 'board' ? { board: publicBoard(state, pl.findIndex(p => p.id === u.id), secret, isAdmin) } : {}),
@@ -433,6 +436,12 @@ async function buildQs(mode, ids, wanted, rel = 'couple') {
   const m = MODE[mode];
   if (!m || m.k === 'q25' || m.k === 'open' || m.k === 'duel') return [];
   if (m.order) return m.items.map((_, i) => i); // 36 questions, 5-4-3-2-1 : un ordre qui a du sens
+  if (LIVE_RULES[mode]) { // jeux du moteur « en direct » : nombre de manches fixé par leurs règles
+    const seen = await seenKeys(ids);
+    const items = generate(mode, m.items, LIVE_RULES[mode].rounds - 1, seen, rel).concat([totFinal(seen)]);
+    await markSeen(ids, items);
+    return items;
+  }
   const n = Math.min(12, Math.max(3, wanted || COUNT[mode] || (m.k === 'text' ? 8 : 10)));
   const items = generate(mode, m.items, n, await seenKeys(ids), rel);
   await markSeen(ids, items);
@@ -446,8 +455,85 @@ async function startNow(id, by) {
   const g = await loadGame(id);
   if (isDuel(g)) await newRound(g, 0);
   if (MODE[g.mode].k === 'board') await q('update nous_deux.games set state = $2::jsonb where id = $1', [id, JSON.stringify(initBoard(MODE[g.mode].v, 0))]);
+  if (isLive(g)) await startLive(g);
   for (const p of await loadPlayers(id)) if (!by || p.id !== by.id) await notify(p.id, 'start', `La partie commence : ${MODE[g.mode].t}`, by ? `${by.prenom} a lancé la partie.` : 'Tout le monde est là : à vous de jouer !', id, by ? by.id : null);
   return true;
+}
+
+/* ---------- moteur « en direct » (Ceci ou cela pour commencer) ----------
+   L'état de la partie vit dans games.state ; le serveur seul fait avancer le temps, compte les points
+   et décide des révélations. Pas de tâche de fond : le temps avance à chaque lecture ou action (lazy). */
+const isLive = g => !!LIVE_RULES[g.mode] && !g.custom;
+const ONLINE_MS = 25000;
+async function startLive(g) {
+  const pl = await loadPlayers(g.id);
+  const t = now();
+  // « En direct » si tout le monde est là au départ, sinon « À ton rythme »
+  const live = pl.length > 1 && pl.every(p => p.lastSeen && t - p.lastSeen < ONLINE_MS);
+  const st = liveInit(g.mode, pl, { live, now: t, n: g.qs.length });
+  await q('update nous_deux.games set state = $2::jsonb, updated_at = greatest(updated_at + 1, $3) where id = $1', [g.id, JSON.stringify(st), t]);
+}
+const seenOf = pl => Object.fromEntries(pl.map(p => [p.id, p.lastSeen || null]));
+// écriture sûre : on relit, on applique, on n'écrit que si personne n'a écrit entre-temps (version)
+async function mutateLive(id, fn) {
+  for (let t = 0; t < 8; t++) {
+    const row = await one('select state, status from nous_deux.games where id = $1', [id]);
+    const st = row && row.state;
+    if (!st || st.engine !== 'live') return { state: st };
+    const out = fn(st);
+    if (out.error) return out;
+    if (out.state === st) return { state: st };
+    const ok = await one(`update nous_deux.games set state = $2::jsonb, updated_at = greatest(updated_at + 1, $3)
+      where id = $1 and (state->>'ver')::int = $4 returning id`, [id, JSON.stringify(out.state), now(), st.ver]);
+    if (ok) { await afterLive(id, st, out.state); return { state: out.state }; }
+  }
+  fail(409, 'Trop d\'actions en même temps : réessaie.', 'BUSY');
+}
+// conséquences d'un changement d'état : réponses recopiées pour l'historique, fin de partie
+async function afterLive(id, before, st) {
+  for (const res of st.results.slice(before.results.length))
+    for (const [uid, c] of Object.entries(res.a)) if (c != null)
+      await q(`update nous_deux.players set ans = ans || jsonb_build_object($3::text, $4::jsonb) where game_id = $1 and user_id = $2 and not (ans ? $3::text)`, [id, uid, String(res.r), JSON.stringify(c)]);
+  if (st.phase === 'results' && before.phase !== 'results') {
+    if (await one(`update nous_deux.games set status = 'done', done_at = $2 where id = $1 and status <> 'done' returning id`, [id, now()])) await notifyDone(id);
+  }
+}
+async function tickLive(id) {
+  const pl = await loadPlayers(id);
+  return mutateLive(id, st => ({ state: liveAdvance(st, now(), seenOf(pl)) }));
+}
+async function liveAction(req, res, u, id, b) {
+  await limit('act:' + u.id, 300, 60);
+  const g = await loadGame(id);
+  const pl = await loadPlayers(id);
+  if (!pl.some(p => p.id === u.id)) fail(403, 'Tu ne fais pas partie de cette partie.', 'NOT_PLAYER');
+  if (!g.state || g.state.engine !== 'live') fail(409, 'Cette partie n\'utilise pas ce mode.', 'NOT_LIVE');
+  const aid = String(b.action_id || '');
+  if (!/^[A-Za-z0-9_-]{8,64}$/.test(aid)) fail(400, 'Identifiant d\'action manquant.', 'BAD_ACTION_ID');
+  // idempotence : une action renvoyée (réseau coupé) n'a jamais d'effet deux fois
+  if (Math.random() < 0.02) await q('delete from nous_deux.actions_done where created_at < $1', [now() - 86400000]);
+  const fresh = await one('insert into nous_deux.actions_done (id, game_id, user_id, created_at) values ($1, $2, $3, $4) on conflict do nothing returning id', [g.id + ':' + aid, id, u.id, now()]);
+  if (!fresh) return json(res, 200, await gameView(await loadGame(id), u));
+  const seen = seenOf(pl);
+  const out = await mutateLive(id, st => {
+    const t = now();
+    const a = liveAct(liveAdvance(st, t, seen), u.id, String(b.type || ''), b.payload || {}, t, g.qs);
+    return a.error ? a : { state: liveAdvance(a.state, t, seen) };
+  });
+  if (out.error) {
+    await q('delete from nous_deux.actions_done where id = $1', [g.id + ':' + aid]);
+    fail(out.error.status, out.error.message, out.error.code);
+  }
+  json(res, 200, await gameView(await loadGame(id), u));
+}
+// meilleur score passé de ce duo, au même rythme (record)
+async function liveRecord(g, st) {
+  if (st.players.length !== 2) return null;
+  const r = await one(`select max((x.state->'score'->>'total')::int) as best from nous_deux.games x
+     where x.mode = $1 and x.status = 'done' and x.id <> $2 and x.state->>'engine' = 'live' and x.state->>'phase' = 'results' and x.state->>'rhythm' = $3
+       and exists (select 1 from nous_deux.players a where a.game_id = x.id and a.user_id = $4)
+       and exists (select 1 from nous_deux.players b where b.game_id = x.id and b.user_id = $5)`, [g.mode, g.id, st.rhythm, st.players[0], st.players[1]]);
+  return r && r.best != null ? Number(r.best) : null;
 }
 
 /* ---------- jeux à tour de rôle ----------
@@ -668,9 +754,10 @@ async function rematch(req, res, u, id) {
   await q(`insert into nous_deux.games (id, mode, qs, status, host, host_name, created_at, started_at, updated_at, max_players, custom) values ($1, $2, $3::jsonb, 'play', $4, $5, $6, $6, $6, $7, $8)`,
     [nid, g.mode, JSON.stringify(await buildQs(g.mode, pl.map(p => p.id), 0, g.rel)), chooser.id, chooser.name, now(), Math.max(2, pl.length), !!g.custom]);
   await q('update nous_deux.games set rel = $2 where id = $1', [nid, g.rel]);
-  for (const p of pl) await q('insert into nous_deux.players (game_id, user_id, name, joined_at) values ($1, $2, $3, $4) on conflict do nothing', [nid, p.id, p.name, p.id === chooser.id ? now() - 1 : now()]);
+  for (const p of pl) await q('insert into nous_deux.players (game_id, user_id, name, joined_at, last_seen) values ($1, $2, $3, $4, $5) on conflict do nothing', [nid, p.id, p.name, p.id === chooser.id ? now() - 1 : now(), p.id === u.id ? now() : p.lastSeen || null]);
   if (duel) await newRound(await loadGame(nid), 0);
   if (board) await q('update nous_deux.games set state = $2::jsonb where id = $1', [nid, JSON.stringify(initBoard(MODE[g.mode].v, 0))]);
+  if (isLive(g)) await startLive(await loadGame(nid));
   for (const p of pl) if (p.id !== u.id) await notify(p.id, 'invite', `${u.prenom} propose une revanche`, MODE[g.mode].t, nid, u.id);
   json(res, 201, { id: nid });
 }
@@ -934,8 +1021,8 @@ async function joinGame(req, res, u, id) {
     if (g.status !== 'lobby') fail(409, 'Cette partie a déjà commencé sans toi.', 'started');
     // insertion conditionnelle : deux arrivées simultanées ne peuvent pas dépasser la limite
     const r = await one(
-      `insert into nous_deux.players (game_id, user_id, name, joined_at)
-       select $1, $2, $3, $4 where (select count(*) from nous_deux.players where game_id = $1) < $5
+      `insert into nous_deux.players (game_id, user_id, name, joined_at, last_seen)
+       select $1, $2, $3, $4, $4 where (select count(*) from nous_deux.players where game_id = $1) < $5
        on conflict do nothing returning user_id`, [id, u.id, u.prenom, now(), max]);
     if (!r) fail(409, `Cette partie est déjà complète (${max} joueurs).`, 'full');
     await q(`update nous_deux.invites set status = 'accepted', answered_at = $3 where game_id = $1 and to_user = $2 and status = 'pending'`, [id, u.id, now()]);
@@ -953,6 +1040,7 @@ async function answerQ(req, res, u, id, b) {
   await limit('ans:' + u.id, 240, 60);
   const g = await loadGame(id);
   if (g.status === 'lobby') fail(409, 'La partie n\'a pas encore commencé.');
+  if (g.state && g.state.engine === 'live') fail(409, 'Cette partie se joue manche par manche.', 'LIVE');
   const pl = await loadPlayers(id);
   if (!pl.some(p => p.id === u.id)) fail(403, 'Tu ne fais pas partie de cette partie.');
   const i = Number(b.i);
@@ -1056,6 +1144,7 @@ async function myGames(req, res, u) {
       if (r.pending) return r.setter === u.id ? ['me', 'Réponds à sa question'] : ['them', `${nm(r.setter)} réfléchit`];
       return r.setter === u.id ? ['them', `${nm(others[0]?.id)} pose une question`] : ['me', 'Pose ta question'];
     }
+    if (r.state && r.state.engine === 'live') { const t = liveTurn(r.state, u.id); if (t) return t; }
     if (m.k === 'board' && r.state) {
       const s = r.state;
       if (s.over || s.done) return ['me', 'Manche finie : lance la suivante'];
@@ -1198,8 +1287,10 @@ export default async function handler(req, res) {
         const seen = await one('update nous_deux.players set last_seen = $3 where game_id = $1 and user_id = $2 and last_seen < $4 returning 1', [id, u.id, t, t - 10000]);
         if (seen) await touch(id); // présence : les autres voient qui est en ligne
         const v = Number(url.searchParams.get('v') || 0);
+        const head = await one(`select status, (state->>'engine') as engine from nous_deux.games where id = $1`, [id]);
+        if (!head) fail(404, 'Partie introuvable.');
+        if (head.engine === 'live' && head.status === 'play') await tickLive(id); // échéances, pauses, révélations
         const row = await one('select updated_at from nous_deux.games where id = $1', [id]);
-        if (!row) fail(404, 'Partie introuvable.');
         if (v && row.updated_at === v) return json(res, 200, { same: true, v });
         return json(res, 200, await gameView(await loadGame(id), u));
       }
@@ -1209,6 +1300,7 @@ export default async function handler(req, res) {
       if (method === 'POST' && action === '/join') return await joinGame(req, res, u, id);
       if (method === 'POST' && action === '/start') return await startGame(req, res, u, id);
       if (method === 'POST' && action === '/answer') return await answerQ(req, res, u, id, b);
+      if (method === 'POST' && action === '/action') return await liveAction(req, res, u, id, b);
       if (method === 'POST' && action === '/invite') return await invite(req, res, u, id, b);
       if (method === 'POST' && action === '/analyze') return await runAnalysis(req, res, u, id);
       if (method === 'POST' && action === '/email-results') return await emailResults(req, res, u, id);
