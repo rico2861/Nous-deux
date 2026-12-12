@@ -2,7 +2,7 @@
    de combinaisons (modèles × listes), sans répéter celles qu'un joueur a déjà vues.
    Partagé entre le serveur (création des parties) et le navigateur (suggestions « Au hasard »). */
 
-import { wylQ, neverQ, whoQ, numQ, flagQ, hotPair, veriteQ, actionQ, photoQ, askQ, flirtQ, hotActionQ, hotVeriteQ, syncItem, knowItem, syncNew, knowNew, askNew, veriteNew } from './bank.js';
+import { wylQ, neverQ, whoQ, numQ, flagQ, hotPair, veriteQ, actionQ, photoQ, askQ, flirtQ, hotActionQ, hotVeriteQ, syncItem, knowItem, syncNew, knowNew, askNew, veriteNew, fr } from './bank.js';
 const R = a => a[Math.floor(Math.random() * a.length)];
 const shuffle = a => { const b = a.slice(); for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; } return b; };
 const sample = (a, k) => shuffle(a).slice(0, k);
@@ -162,6 +162,7 @@ export function generate(mode, base, n, seen = new Set(), rel = 'couple') {
       // pour deux personnes qui se découvrent, pas de questions fixes pensées pour un couple
       const it = fn && (rel === 'new' || Math.random() < 0.75 || !fixed.length) ? fn(rel) : R(fixed);
       if (!it) break;
+      it.q = fr(it.q);
       if (!allowSeen && seen.has(key(it))) continue;
       push(it);
     }
@@ -192,7 +193,11 @@ const SPICY = {
 };
 
 /* idée au hasard pour un tour de jeu (action, vérité, défi photo, question libre, question à choix) */
-export function suggestion(kind, { hot = false, mode, level, rel } = {}) {
+export function suggestion(kind, opts = {}) {
+  const x = suggestionRaw(kind, opts);
+  return typeof x === 'string' ? fr(x) : x && { ...x, q: fr(x.q) };
+}
+function suggestionRaw(kind, { hot = false, mode, level, rel } = {}) {
   const lv = level || 'intime';
   if (rel === 'new' && !hot && kind === 'ask') return askNew(() => G.tot().q.replace(/^[^:]+ : /, 'Plutôt '));
   if (rel === 'new' && !hot && kind === 'verite') return veriteNew();
