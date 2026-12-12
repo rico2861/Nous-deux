@@ -113,3 +113,53 @@ test('réactions : seulement sur une manche révélée, une par joueur', () => {
   assert.equal(act(st, 'n', 'react', { round: 0, emoji: '😂' }, 1, items).error.code, 'ALREADY_REACTED');
   assert.equal(act(st, 'r', 'react', { round: 0, emoji: '💩' }, 1, items).error.code, 'INVALID_REACTION');
 });
+
+/* ---------------- Qui de nous deux ? ---------------- */
+const W = Array.from({ length: 9 }, (_, k) => ({ q: k === 5 ? 'Qui de nous deux est le plus têtu ?' : 'Qui s\'endort devant les films ?' })).concat([{ q: 'Qui de nous deux a fait le premier pas ?', final: true }]);
+
+test('Qui de nous deux : cartes surprises sur deux manches distinctes, « À l\'envers » seulement sur « le plus »', () => {
+  for (let k = 0; k < 200; k++) {
+    const st = init('who', P, { live: true, now: 0, n: 10, items: W });
+    const rs = Object.keys(st.cards).map(Number);
+    assert.equal(rs.length, 2); assert.notEqual(rs[0], rs[1]);
+    for (const r of rs) { assert.ok(r >= 2 && r <= 7); if (st.cards[r] === 'flip') assert.equal(r, 5); }
+  }
+});
+
+test('Qui de nous deux : partie complète, 900 points, désignations et aveux', () => {
+  let t = 0;
+  let st = init('who', P, { live: true, now: 0, n: 10, items: W });
+  st = { ...st, cards: { 2: 'double', 5: 'flip' } };
+  const plan = [[0, 0], [1, 0], [1, 1], [0, 0], [0, 1], [1, 1], [1, 1], [0, null], [0, 0], [1, 1]];
+  st = advance(st, T.INTRO_MS, {}); t = T.INTRO_MS;
+  plan.forEach(([a, b], r) => {
+    assert.equal(st.round, r); t = st.opened_at + 1000;
+    st = act(st, 'r', 'answer', { round: r, choice: a }, t, W).state;
+    if (b != null) st = act(st, 'n', 'answer', { round: r, choice: b }, t, W).state;
+    t = Math.max(t, st.deadline_at + T.GRACE_MS + 1); st = advance(st, t, {});
+    assert.equal(st.phase, 'reveal');
+    if (r === 1) { // désaccord : chacun peut se justifier, puis « Continuer » pour tous
+      assert.equal(st.phase_until - st.reveal_at, 9000, 'temps de discussion après un désaccord');
+      st = act(st, 'n', 'say', { round: 1, text: '  Tu sais très bien que c\'est toi ! ' }, t, W).state;
+      assert.equal(st.says['1:n'], 'Tu sais très bien que c\'est toi !');
+      assert.equal(act(st, 'n', 'say', { round: 1, text: 'encore' }, t, W).error.code, 'ALREADY_SAID');
+      st = act(st, 'r', 'next', {}, t, W).state; st = act(st, 'n', 'next', {}, t, W).state;
+      st = advance(st, t, {}); assert.equal(st.phase, 'open', 'tout le monde a continué : manche suivante sans attendre');
+      return;
+    }
+    if (r === 0) assert.equal(act(st, 'r', 'say', { round: 0, text: 'pas juste' }, t, W).error.code, 'NO_DEBATE');
+    t = st.phase_until; st = advance(st, t, {});
+  });
+  assert.equal(st.phase, 'results');
+  assert.deepEqual(st.results.map(x => x.points), [100, 0, 200, 100, 0, 100, 100, 0, 100, 200]);
+  assert.equal(st.score.total, 900); assert.equal(RULES.who.title(900), 'Même version des faits');
+  const ex = RULES.who.extra(st);
+  assert.deepEqual(ex, { r: { named: 9, self: 5 }, n: { named: 10, self: 5 } });
+  assert.equal(RULES.who.legacy(st, 1), 'n', 'historique : identifiant du joueur désigné');
+});
+
+test('Qui de nous deux : on ne peut désigner qu\'un joueur de la partie', () => {
+  let st = advance(init('who', P, { live: true, now: 0, n: 10, items: W }), T.INTRO_MS, {});
+  assert.equal(act(st, 'r', 'answer', { round: 0, choice: 2 }, st.opened_at, W).error.code, 'INVALID_ANSWER');
+  assert.ok(act(st, 'r', 'answer', { round: 0, choice: 1 }, st.opened_at, W).state);
+});

@@ -30,7 +30,7 @@ const HOOK = {
   q36: 'Les 36 questions qui rapprochent deux personnes.',
   never: 'Je n\'ai jamais… Les aveux vont tomber.',
   sync: 'Pensez-vous vraiment pareil ? Le score ne ment pas.',
-  who: 'Le plus jaloux ? Le plus têtu ? Chacun désigne l\'autre.',
+  who: 'Accusation secrète : le plus jaloux ? Le plus têtu ? Verdicts simultanés.',
   blind: 'Les chansons de votre histoire, titre par titre.',
   compli: 'Un compliment précis et sincère. Interdit d\'être banal.',
   emoji: 'Raconte vos souvenirs… uniquement en emojis.',

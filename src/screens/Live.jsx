@@ -1,20 +1,77 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { itemOf } from '../../shared/content.js';
+import { itemOf as rawItem } from '../../shared/content.js';
 import { api, burst, useToast, Avatar, Icon, store } from '../lib.jsx';
 
 /* Jeux « en direct » : le serveur ouvre les manches, tient le chrono et révèle les réponses.
-   L'écran ne décide rien : il affiche l'état reçu, à l'heure du serveur. (Ceci ou cela pour commencer.) */
+   L'écran ne décide rien : il affiche l'état reçu, à l'heure du serveur.
+   Chaque jeu fournit sa configuration (textes, options, bandeaux, verdicts) dans CFG. */
 const EMOJIS = ['😂', '❤️', '😳', '🔥'];
 const GRACE = 500;
 const buzz = ms => { try { navigator.vibrate?.(ms); } catch { /* ignore */ } };
 const uid = () => (globalThis.crypto?.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 12));
 const sec = ms => Math.max(0, Math.ceil(ms / 1000));
 const fmt = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+const comma = x => String(x).replace('.', ',');
 const split = q => { const k = q.indexOf(' : '); return k > 0 ? [q.slice(0, k), q.slice(k + 3)] : ['', q]; };
+const itemOf = (G, r) => { const it = rawItem(G, r); return typeof it === 'string' ? { q: it } : it || { q: '' }; };
+
+// « Tu n'as pas choisi à temps », « Nadia n'a pas… », « Personne n'a… »
+function lateText(late, n, meId, nameOf) {
+  if (late.length === n) return 'Personne n\'a choisi à temps.';
+  if (late.length === 1) return late[0].id === meId ? 'Tu n\'as pas choisi à temps.' : `${nameOf(late[0].id)} n'a pas choisi à temps.`;
+  return late.map(p => (p.id === meId ? 'toi' : nameOf(p.id))).join(', ').replace(/^./, c => c.toUpperCase()) + ' n\'ont pas choisi à temps.';
+}
+
+/* ---------------- configuration par jeu ---------------- */
+const CFG = {
+  tot: {
+    kicker: 'Ceci ou cela · le choix sous pression',
+    h2: 'Pensez pareil, et vite.',
+    rules: L => [<><b>{L.rhythm === 'live' ? '5 secondes' : 'Sans chrono'}</b> pour choisir entre deux options, en secret.</>,
+      <><b>Même choix = points</b> pour le duo. Vous jouez ensemble, pas l'un contre l'autre.</>,
+      <><b>La série multiplie</b> : ×1,5, ×2… jusqu'à ×3. La finale vaut double.</>],
+    question: it => split(it.q),
+    options: it => (it.o || []).map(t => ({ label: t })),
+    tag: (r, L) => (r === L.n - 1 ? 'Finale · points doublés' : r === L.flash ? 'Manche éclair' : `Manche ${r + 1} / ${L.n}`),
+    banner: (r, L) => (r === L.n - 1 ? { cls: 'final', title: 'Finale', sub: '3 options · 7 secondes · points doublés' }
+      : r === L.flash ? { cls: 'flash', title: <><Icon.spark /> Manche éclair</>, sub: '3 secondes · +50 si vous êtes d\'accord' } : null),
+    good: res => <><b>Pareil !</b> +{res.points} {res.mult > 1 && <span className="small">(×{comma(res.mult)}{res.speed ? ', +20 vitesse' : ''}{res.bonus ? ', +50 éclair' : ''}{res.final ? ', doublé' : ''})</span>}</>,
+    bad: () => <><b>Pas cette fois.</b> La série repart de zéro.</>,
+    pick: (it, c) => it.o?.[c],
+  },
+  who: {
+    kicker: 'Qui de nous deux ? · accusation secrète',
+    h2: 'Désignez le coupable. En secret.',
+    rules: L => [<><b>{L.rhythm === 'live' ? '8 secondes' : 'Sans chrono'}</b> pour désigner qui correspond le mieux : toi ou l'autre.</>,
+      <><b>Même verdict = +100</b> pour le duo. En cas de désaccord, chacun peut se justifier.</>,
+      <><b>Deux cartes surprises</b> (Double, À l'envers) et une finale qui vaut double.</>],
+    question: (it, r, L) => ['', L.cards[r] === 'flip' ? it.q.replace(' le plus ', ' le moins ') : it.q],
+    options: (it, players, me) => players.map(p => ({ label: p.id === me.id ? 'Moi' : p.name, player: p })),
+    tag: (r, L) => (r === L.n - 1 ? 'Finale · question du duo · ×2' : L.cards[r] === 'double' ? 'Carte Double · ×2' : L.cards[r] === 'flip' ? 'Carte À l\'envers' : `Manche ${r + 1} / ${L.n}`),
+    banner: (r, L) => (r === L.n - 1 ? { cls: 'final', title: 'Finale', sub: 'La question du duo · points doublés' }
+      : L.cards[r] === 'double' ? { cls: 'flash', title: <><Icon.spark /> Carte Double</>, sub: 'Cette manche vaut 200 points' }
+      : L.cards[r] === 'flip' ? { cls: 'flash', title: <><Icon.spark /> Carte À l'envers</>, sub: 'Désignez celui qui l\'est… le moins' } : null),
+    good: (res, players, me) => { const p = players[res.target]; return <><b>Unanimes : c'est {p?.id === me.id ? 'toi' : p?.name} !</b> +{res.points}{res.mult > 1 && <span className="small"> (×{res.mult})</span>}</>; },
+    bad: (res, players, me) => {
+      if (players.length === 2) {
+        const mi = players.findIndex(p => p.id === me.id), other = players[1 - mi];
+        const a = res.a[me.id], b = res.a[other.id];
+        if (a === mi && b === 1 - mi) return <><b>Chacun s'accuse !</b> Vous plaidez tous les deux coupables.</>;
+        if (a === 1 - mi && b === mi) return <><b>Vous vous accusez mutuellement !</b> Qui dit vrai ?</>;
+      }
+      return <><b>Pas le même verdict.</b>{res.points ? ` +${res.points}` : ''}</>;
+    },
+    pick: (it, c, players, me) => (players[c] ? (players[c].id === me.id ? 'toi' : players[c].name) : '—'),
+    talk: true,
+  },
+};
 
 export default function Live({ id, view, me, apply, top, onOpen, onExit }) {
   const toast = useToast();
-  const { game: G, players, live: L } = view;
+  const { game: G, players: plist, live: L } = view;
+  const C = CFG[L.game] || CFG.tot;
+  // joueurs dans l'ordre du moteur (pour « Qui de nous deux », le choix est le rang du joueur)
+  const players = L.players.map(pid => plist.find(p => p.id === pid) || { id: pid, name: '?' });
   const nameOf = pid => (pid === me.id ? 'Toi' : players.find(p => p.id === pid)?.name || 'L\'autre');
   const others = players.filter(p => p.id !== me.id);
   const other = others[0];
@@ -68,14 +125,14 @@ export default function Live({ id, view, me, apply, top, onOpen, onExit }) {
     if (last.match) { burst(last.final ? 90 : 36); buzz([30, 40, 30]); } else buzz(60);
   }, [revealOn, last?.r]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const items = G.qs;
   const scoreBar = (
     <div className="lv-bar">
       <span className="lv-total" aria-label={`Score du duo : ${L.score.total} points`}><Icon.star />{fmt(L.score.total)}</span>
-      {L.score.streak >= 2 && <span className="lv-streak"><Icon.flame />Série {L.score.streak} · prochain accord ×{String(Math.min(3, 1 + 0.5 * L.score.streak)).replace('.', ',')}</span>}
+      {L.score.streak >= 2 && <span className="lv-streak"><Icon.flame />Série {L.score.streak} · prochain accord ×{comma(Math.min(3, 1 + 0.5 * L.score.streak))}</span>}
       <span className="lv-rhythm">{L.rhythm === 'live' ? 'En direct' : 'À ton rythme'}</span>
     </div>
   );
+  const revealProps = { C, G, L, players, me, nameOf, act, busy };
 
   /* ---------- introduction ---------- */
   if (L.phase === 'intro') {
@@ -83,13 +140,9 @@ export default function Live({ id, view, me, apply, top, onOpen, onExit }) {
     return (
       <div className="room lv">{top}
         <div className="card lv-intro fade">
-          <span className="lv-kicker">Ceci ou cela · le choix sous pression</span>
-          <h2>Pensez pareil, et vite.</h2>
-          <ol className="lv-rules">
-            <li><b>{L.rhythm === 'live' ? '5 secondes' : 'Sans chrono'}</b> pour choisir entre deux options, en secret.</li>
-            <li><b>Même choix = points</b> pour le duo. Vous jouez ensemble, pas l'un contre l'autre.</li>
-            <li><b>La série multiplie</b> : ×1,5, ×2… jusqu'à ×3. La finale vaut double.</li>
-          </ol>
+          <span className="lv-kicker">{C.kicker}</span>
+          <h2>{C.h2}</h2>
+          <ol className="lv-rules">{C.rules(L).map((x, k) => <li key={k}>{x}</li>)}</ol>
           <div className="lv-ready">
             {players.map(p => <span key={p.id} className={'lv-chip' + (L.ready[p.id] ? ' on' : '')}><Avatar id={p.id} name={p.name} />{p.id === me.id ? 'Toi' : p.name}{L.ready[p.id] && <Icon.check />}</span>)}
           </div>
@@ -101,14 +154,14 @@ export default function Live({ id, view, me, apply, top, onOpen, onExit }) {
   }
 
   /* ---------- fin de partie ---------- */
-  if (L.phase === 'results') return <Results {...{ G, L, players, me, nameOf, top, onOpen, onExit, toast, id }} />;
+  if (L.phase === 'results') return <Results {...{ C, G, L, players, me, nameOf, top, onOpen, onExit, toast, id }} />;
 
   /* ---------- à ton rythme : révélation manquée ---------- */
   if (L.rhythm === 'async' && seen < L.results.length) {
     const res = L.results[seen];
     return (
       <div className="room lv">{top}{scoreBar}
-        <RevealCard res={res} it={itemOf(G, res.r)} players={players} me={me} nameOf={nameOf} reactions={L.reactions} onReact={e => act('react', { round: res.r, emoji: e })} n={L.n} />
+        <RevealCard {...revealProps} res={res} talkOpen />
         <button className="btn full lv-next" onClick={() => markSeen(seen + 1)}>Continuer</button>
       </div>
     );
@@ -133,47 +186,55 @@ export default function Live({ id, view, me, apply, top, onOpen, onExit }) {
   /* ---------- révélation (en direct) ---------- */
   if (L.phase === 'reveal') {
     if (now < L.reveal_at || !last) return <div className="room lv">{top}{scoreBar}<p className="pulse lv-center" style={{ marginTop: 60 }}>Révélation…</p></div>;
+    const iNext = L.next.includes(me.id);
     return (
       <div className="room lv">{top}{scoreBar}
-        <RevealCard res={last} it={itemOf(G, last.r)} players={players} me={me} nameOf={nameOf} reactions={L.reactions} onReact={e => act('react', { round: last.r, emoji: e })} n={L.n} />
+        <RevealCard {...revealProps} res={last} talkOpen={!last.match} />
         <div className="lv-progress" aria-hidden="true"><i style={{ width: Math.min(100, 100 * (now - L.reveal_at) / (L.phase_until - L.reveal_at)) + '%' }} /></div>
+        {C.talk && !last.match && (
+          <button className="btn ghost full lv-next" disabled={iNext || busy} onClick={() => act('next')}>
+            {iNext ? `On attend ${others.filter(p => !L.next.includes(p.id)).map(p => p.name).join(', ') || '…'}` : 'Continuer'}
+          </button>
+        )}
       </div>
     );
   }
 
   /* ---------- manche ouverte ---------- */
-  const r = L.round, it = itemOf(G, r) || { q: '', o: [] };
-  const final = r === L.n - 1, flash = r === L.flash;
+  const r = L.round, it = itemOf(G, r);
+  const final = r === L.n - 1;
   if (now < L.opened_at - 150) {
-    const left = L.opened_at - now;
+    const left = L.opened_at - now, b = C.banner(r, L);
     return (
       <div className="room lv">{top}{scoreBar}
-        <div className={'lv-banner fade' + (final ? ' final' : flash ? ' flash' : '')} role="status">
+        <div className={'lv-banner fade' + (b ? ' ' + b.cls : '')} role="status">
           {r === 0 ? <><span className="lv-count" key={sec(left)}>{sec(left)}</span><p>Préparez-vous…</p></>
-            : final ? <><strong>Finale</strong><p>3 options · 7 secondes · points doublés</p></>
-            : flash ? <><strong><Icon.spark /> Manche éclair</strong><p>3 secondes · +50 si vous êtes d'accord</p></>
+            : b ? <><strong>{b.title}</strong><p>{b.sub}</p></>
             : <><strong>Manche {r + 1}</strong><p>sur {L.n}</p></>}
         </div>
       </div>
     );
   }
   const mine = L.mine ? L.mine.c : picked;
-  const [theme, q] = split(it.q);
+  const [theme, q] = C.question(it, r, L);
+  const opts = C.options(it, players, me);
   const total = L.deadline_at ? L.deadline_at - L.opened_at : 0;
   const left = L.deadline_at ? Math.max(0, L.deadline_at - now) : 0;
   const late = L.deadline_at && now > L.deadline_at + GRACE;
+  const card = !final && C.banner(r, L);
   return (
     <div className={'room lv' + (final ? ' lv-final' : '')}>{top}{scoreBar}
-      <div className="lv-q fade" key={'q' + r}>
-        <span className="tag">{final ? 'Finale · points doublés' : flash ? 'Manche éclair' : `Manche ${r + 1} / ${L.n}`}{theme ? ' · ' + theme : ''}</span>
+      <div className={'lv-q fade' + (card ? ' lv-card' : '')} key={'q' + r}>
+        <span className="tag">{C.tag(r, L)}{theme ? ' · ' + theme : ''}</span>
         <h2>{q}</h2>
         {L.deadline_at && <div className={'lv-timer' + (left < 1500 ? ' hot' : '')} role="timer" aria-label={`${sec(left)} secondes`}><i style={{ width: (100 * left / total) + '%' }} /></div>}
       </div>
-      <div className={'lv-opts n' + it.o.length}>
-        {it.o.map((o, k) => (
-          <button key={k} className={'lv-opt' + (mine === k ? ' sel' : mine != null ? ' off' : '')} disabled={mine != null || busy || late}
+      <div className={'lv-opts n' + opts.length + (opts[0]?.player ? ' who' : '')}>
+        {opts.map((o, k) => (
+          <button key={k} className={'lv-opt' + (o.player ? ' lv-person' : '') + (mine === k ? ' sel' : mine != null ? ' off' : '')} disabled={mine != null || busy || late}
             onClick={async () => { setPicked(k); buzz(15); if (!(await act('answer', { round: r, choice: k }))) setPicked(null); }}>
-            <span>{o}</span>
+            {o.player && <Avatar id={o.player.id} name={o.player.name} />}
+            <span>{o.label}</span>
           </button>
         ))}
       </div>
@@ -189,46 +250,54 @@ export default function Live({ id, view, me, apply, top, onOpen, onExit }) {
   );
 }
 
-// « Tu n'as pas choisi à temps », « Nadia n'a pas… », « Personne n'a… »
-function lateText(late, n, meId, nameOf) {
-  if (late.length === n) return 'Personne n\'a choisi à temps.';
-  if (late.length === 1) return late[0].id === meId ? 'Tu n\'as pas choisi à temps.' : `${nameOf(late[0].id)} n'a pas choisi à temps.`;
-  return late.map(p => (p.id === meId ? 'toi' : nameOf(p.id))).join(', ').replace(/^./, c => c.toUpperCase()) + ' n\'ont pas choisi à temps.';
-}
-
-/* La révélation d'une manche : les choix de chacun, les points, les réactions */
-function RevealCard({ res, it, players, me, nameOf, reactions, onReact, n }) {
-  const [theme, q] = split(it?.q || '');
-  const myReact = reactions[res.r + ':' + me.id];
+/* La révélation d'une manche : les choix de chacun, les points, les réactions, la justification */
+function RevealCard({ C, G, L, players, me, nameOf, act, busy, res, talkOpen }) {
+  const it = itemOf(G, res.r);
+  const [theme, q] = C.question(it, res.r, L);
+  const opts = C.options(it, players, me);
+  const myReact = L.reactions[res.r + ':' + me.id];
+  const late = players.filter(p => res.a[p.id] == null);
+  const mySay = L.says[res.r + ':' + me.id];
+  const [text, setText] = useState('');
   return (
     <div className={'lv-reveal fade' + (res.match ? ' ok' : ' ko')}>
-      <span className="tag">{res.final ? 'Finale' : res.flash ? 'Manche éclair' : `Manche ${res.r + 1} / ${n}`}{theme ? ' · ' + theme : ''}</span>
+      <span className="tag">{C.tag(res.r, L)}{theme ? ' · ' + theme : ''}</span>
       <h2>{q}</h2>
-      <div className="lv-opts">
-        {(it?.o || []).map((o, k) => {
+      <div className={'lv-opts' + (opts[0]?.player ? ' who n' + opts.length : '')}>
+        {opts.map((o, k) => {
           const who = players.filter(p => res.a[p.id] === k);
           return (
-            <div key={k} className={'lv-opt shown' + (who.length ? ' sel' : ' off')}>
-              <span>{o}</span>
+            <div key={k} className={'lv-opt shown' + (o.player ? ' lv-person' : '') + (who.length ? ' sel' : ' off')}>
+              {o.player && <Avatar id={o.player.id} name={o.player.name} />}
+              <span>{o.label}</span>
               <span className="lv-avs">{who.map(p => <Avatar key={p.id} id={p.id} name={p.name} />)}</span>
             </div>
           );
         })}
       </div>
       <p className="lv-verdict" role="status">
-        {res.match ? <><b>Pareil !</b> +{res.points} {res.mult > 1 && <span className="small">(×{String(res.mult).replace('.', ',')}{res.speed ? ', +20 vitesse' : ''}{res.bonus ? ', +50 éclair' : ''}{res.final ? ', doublé' : ''})</span>}</>
-          : players.some(p => res.a[p.id] == null) ? <><b>Trop tard…</b> {lateText(players.filter(p => res.a[p.id] == null), players.length, me.id, nameOf)}</>
-          : <><b>Pas cette fois.</b> La série repart de zéro.</>}
+        {res.match ? C.good(res, players, me) : late.length ? <><b>Trop tard…</b> {lateText(late, players.length, me.id, nameOf)}</> : C.bad(res, players, me)}
       </p>
+      {C.talk && !res.match && !late.length && (
+        <div className="lv-talk">
+          {players.filter(p => L.says[res.r + ':' + p.id]).map(p => <p key={p.id} className="lv-say"><b>{nameOf(p.id)}</b> « {L.says[res.r + ':' + p.id]} »</p>)}
+          {talkOpen && !mySay && (
+            <form className="lv-say-form" onSubmit={async e => { e.preventDefault(); if (text.trim().length >= 2 && (await act('say', { round: res.r, text }))) setText(''); }}>
+              <input className="field" maxLength={100} value={text} onChange={e => setText(e.target.value)} placeholder="Justifie-toi en une phrase…" aria-label="Ta justification" />
+              <button className="btn" disabled={busy || text.trim().length < 2}>Envoyer</button>
+            </form>
+          )}
+        </div>
+      )}
       <div className="lv-react">
-        {EMOJIS.map(e => <button key={e} className={'lv-emo' + (myReact === e ? ' on' : '')} disabled={!!myReact} onClick={() => onReact(e)} aria-label={'Réagir ' + e}>{e}</button>)}
-        {players.filter(p => p.id !== me.id && reactions[res.r + ':' + p.id]).map(p => <span key={p.id} className="lv-got">{p.name} : {reactions[res.r + ':' + p.id]}</span>)}
+        {EMOJIS.map(e => <button key={e} className={'lv-emo' + (myReact === e ? ' on' : '')} disabled={!!myReact} onClick={() => act('react', { round: res.r, emoji: e })} aria-label={'Réagir ' + e}>{e}</button>)}
+        {players.filter(p => p.id !== me.id && L.reactions[res.r + ':' + p.id]).map(p => <span key={p.id} className="lv-got">{p.name} : {L.reactions[res.r + ':' + p.id]}</span>)}
       </div>
     </div>
   );
 }
 
-function Results({ G, L, players, me, nameOf, top, onOpen, onExit, toast, id }) {
+function Results({ C, G, L, players, me, nameOf, top, onOpen, onExit, toast, id }) {
   const total = L.score.total;
   const beaten = L.record == null ? null : total > L.record;
   useEffect(() => { if (beaten || L.record == null) burst(beaten ? 90 : 50); }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -243,6 +312,11 @@ function Results({ G, L, players, me, nameOf, top, onOpen, onExit, toast, id }) 
   const best = useMemo(() => L.results.filter(x => x.match).sort((a, b) => b.points - a.points)[0], [L.results]);
   async function rematch() { try { const d = await api(`/games/${id}/rematch`, {}); onOpen(d.id); } catch (x) { toast(x.message, false); } }
   const other = players.find(p => p.id !== me.id);
+  const pickText = (x, p) => { const c = x.a[p.id]; return c == null ? '—' : C.pick(itemOf(G, x.r), c, players, me); };
+  const who = L.game === 'who';
+  const named = p => L.stats?.[p.id]?.named || 0;
+  const top2 = who ? players.slice().sort((a, b) => named(b) - named(a)) : [];
+  const most = who && top2.length && (top2.length < 2 || named(top2[0]) > named(top2[1])) ? top2[0] : null;
   return (
     <div className="room lv">{top}
       <div className="card lv-end fade">
@@ -251,11 +325,14 @@ function Results({ G, L, players, me, nameOf, top, onOpen, onExit, toast, id }) 
         <strong className="lv-big">{fmt(shown)}<small> points</small></strong>
         <p className="lv-rec">{L.record == null ? 'Premier score enregistré pour votre duo.' : beaten ? `Nouveau record ! L'ancien : ${fmt(L.record)}.` : `Votre record : ${fmt(L.record)}.`}</p>
         <div className="lv-stats">
-          <span><b>{L.score.matches}<small> / {L.n}</small></b><small>accords</small></span>
-          <span><b>{L.score.best}</b><small>meilleure série</small></span>
-          {L.rhythm === 'live' && players.map(p => <span key={p.id}><b>{L.stats?.[p.id]?.avg_ms != null ? String((L.stats[p.id].avg_ms / 1000).toFixed(1)).replace('.', ',') + ' s' : '—'}</b><small>vitesse de {p.id === me.id ? 'toi' : p.name}</small></span>)}
+          <span><b>{L.score.matches}<small> / {L.n}</small></b><small>{who ? 'verdicts communs' : 'accords'}</small></span>
+          {!who && <span><b>{L.score.best}</b><small>meilleure série</small></span>}
+          {!who && L.rhythm === 'live' && players.map(p => <span key={p.id}><b>{L.stats?.[p.id]?.avg_ms != null ? comma((L.stats[p.id].avg_ms / 1000).toFixed(1)) + ' s' : '—'}</b><small>vitesse de {p.id === me.id ? 'toi' : p.name}</small></span>)}
+          {who && players.map(p => <span key={p.id}><b>{L.stats?.[p.id]?.named ?? 0}</b><small>désignations · {p.id === me.id ? 'toi' : p.name}</small></span>)}
+          {who && players.map(p => <span key={p.id + 's'}><b>{L.stats?.[p.id]?.self ?? 0}</b><small>aveux · {p.id === me.id ? 'toi' : p.name}</small></span>)}
         </div>
-        {best && <p className="small">Moment fort : manche {best.r + 1}, {itemOf(G, best.r)?.o[Object.values(best.a)[0]]} pour tous les deux, +{best.points}.</p>}
+        {who && <p className="small">{most ? <>Le plus souvent désigné : <b>{most.id === me.id ? 'toi' : most.name}</b>.</> : 'Autant désignés l\'un que l\'autre.'}</p>}
+        {!who && best && <p className="small">Moment fort : manche {best.r + 1}, {C.pick(itemOf(G, best.r), Object.values(best.a)[0], players, me)} pour tous les deux, +{best.points}.</p>}
         <div className="row">
           {G.nextId ? <button className="btn" onClick={() => onOpen(G.nextId)}>{other?.name || 'L\'autre'} veut une revanche</button> : <button className="btn" onClick={rematch}>Revanche</button>}
           <button className="btn ghost" onClick={onExit}>Autre jeu</button>
@@ -263,8 +340,8 @@ function Results({ G, L, players, me, nameOf, top, onOpen, onExit, toast, id }) 
       </div>
       <div className="card lv-log">
         <h3 className="h3">Les {L.n} manches</h3>
-        <ol>{L.results.map(x => { const it = itemOf(G, x.r); return (
-          <li key={x.r} className={x.match ? 'ok' : ''}><span>{it?.q}</span><span className="small">{players.map(p => `${nameOf(p.id)} : ${x.a[p.id] != null ? it.o[x.a[p.id]] : '—'}`).join(' · ')}</span><b>{x.points ? '+' + x.points : '0'}</b></li>
+        <ol>{L.results.map(x => { const it = itemOf(G, x.r); const [th, q] = C.question(it, x.r, L); return (
+          <li key={x.r} className={x.match ? 'ok' : ''}><span>{th ? th + ' : ' : ''}{q}</span><span className="small">{players.map(p => `${nameOf(p.id)}${who ? ' → ' : ' : '}${pickText(x, p)}`).join(' · ')}</span><b>{x.points ? '+' + x.points : '0'}</b></li>
         ); })}</ol>
       </div>
     </div>

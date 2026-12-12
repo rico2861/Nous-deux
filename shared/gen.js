@@ -161,6 +161,18 @@ export function totFinal(seen = new Set()) {
   return it;
 }
 
+/* Qui de nous deux ? : la finale pose une « question du duo », plus personnelle */
+const WHO_FINAL = {
+  couple: ['Qui de nous deux a fait le premier pas ?', 'Qui de nous deux pense le plus à l\'autre dans la journée ?', 'Qui de nous deux a eu le coup de foudre en premier ?', 'Qui de nous deux serait le plus perdu sans l\'autre ?', 'Qui de nous deux fait le plus d\'efforts pour les surprises ?', 'Qui de nous deux dit « je t\'aime » le plus souvent ?', 'Qui de nous deux se souvient le mieux de notre premier rendez-vous ?', 'Qui de nous deux céderait en premier après une dispute ?'],
+  new: ['Qui de nous deux a envoyé le premier message ?', 'Qui de nous deux est le plus curieux de l\'autre ?', 'Qui de nous deux a le plus envie de se revoir ?', 'Qui de nous deux cache le mieux ce qu\'il ressent ?', 'Qui de nous deux proposera le prochain rendez-vous ?', 'Qui de nous deux a le plus souri pendant cette partie ?'],
+};
+export function whoFinal(seen = new Set(), rel = 'couple') {
+  const pool = WHO_FINAL[rel] || WHO_FINAL.couple;
+  const fresh = pool.filter(q => !seen.has(qkey(q)));
+  return { q: R(fresh.length ? fresh : pool), o: null, final: true };
+}
+export const LIVE_FINAL = { tot: seen => totFinal(seen), who: (seen, rel) => whoFinal(seen, rel) };
+
 export function generate(mode, base, n, seen = new Set(), rel = 'couple') {
   if (mode === 'mash') return MASH.map(([q, pool]) => ({ q, o: sample(pool, 4) }));
   const fn = G[mode];

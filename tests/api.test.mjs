@@ -427,3 +427,25 @@ test('Ceci ou cela en direct : manche ouverte par le serveur, choix secret, idem
   assert.deepEqual(Object.values(rv.results[0].a), [1, 1]);
   assert.equal((await Bx('react', { round: 0, emoji: '🔥' })).d.live.reactions['0:' + vb.players[1].id], '🔥');
 });
+
+test('Qui de nous deux en direct : désignation par rang, justification, historique au format existant', async () => {
+  const id = (await call('A', '/games', { mode: 'who', maxPlayers: 2 })).d.game.id;
+  const j = await call('B', `/games/${id}/join`, {});
+  assert.equal(j.d.live.game, 'who'); assert.equal(j.d.live.n, 10);
+  assert.equal(Object.keys(j.d.live.cards).length, 2, 'deux cartes surprises');
+  const [pa, pb] = j.d.live.players;
+  const A = (type, payload) => call('A', `/games/${id}/action`, { action_id: crypto.randomUUID(), type, payload });
+  const Bx = (type, payload) => call('B', `/games/${id}/action`, { action_id: crypto.randomUUID(), type, payload });
+  await A('ready'); const r = await Bx('ready');
+  await new Promise(ok => setTimeout(ok, r.d.live.opened_at - r.d.serverNow + 50));
+  assert.equal((await A('answer', { round: 0, choice: 2 })).s, 400, 'seulement les joueurs de la partie');
+  await A('answer', { round: 0, choice: 1 }); // Richo désigne Nadia
+  const v = (await Bx('answer', { round: 0, choice: 0 })).d; // Nadia désigne Richo : ils s'accusent mutuellement
+  assert.equal(v.live.phase, 'reveal'); assert.equal(v.live.results[0].match, false);
+  assert.equal((await Bx('say', { round: 0, text: 'Tu boudes toujours, avoue !' })).s, 200);
+  const va = (await call('A', `/games/${id}`)).d;
+  assert.equal(va.live.says['0:' + pb], 'Tu boudes toujours, avoue !');
+  assert.equal(va.players.find(p => p.id === pa).ans[0], pb, 'historique : identifiant du joueur désigné, comme avant');
+  await A('next'); const n2 = await Bx('next');
+  assert.equal(n2.d.live.phase, 'open'); assert.equal(n2.d.live.round, 1, 'tout le monde a continué');
+});

@@ -6,9 +6,9 @@ import { q, one, all, hit, db } from '../lib/db.js';
 import { currentUser, setSession, clearSession, publicUser, roleOf, adminEmail, adminConfigured, toUser } from '../lib/auth.js';
 import { sendMail, templates, mailReady } from '../lib/mail.js';
 import { analyze, aiReady } from '../lib/ai.js';
-import { MODE, compute, titleFor, validAnswer, pickQs, isAdult, isDuel, duelVariant, canCustom, twoOnly, seatsOf } from '../shared/content.js';
+import { MODE, compute, titleFor, validAnswer, pickQs, isAdult, isDuel, duelVariant, canCustom, twoOnly, seatsOf, itemOf } from '../shared/content.js';
 import { initBoard, applyMove, publicBoard } from '../shared/boards.js';
-import { generate, itemKey, COUNT, totFinal } from '../shared/gen.js';
+import { generate, itemKey, COUNT, LIVE_FINAL } from '../shared/gen.js';
 import { init as liveInit, advance as liveAdvance, act as liveAct, view as liveView, turnOf as liveTurn, stats as liveStats, RULES as LIVE_RULES } from '../shared/live.js';
 import { putObject, deleteObject, signedUrl, localObject, sniff, PREFIX, storageReady } from '../lib/storage.js';
 import { pushReady, publicKey, saveSub, removeSub, sendPush } from '../lib/push.js';
@@ -265,7 +265,7 @@ async function gameView(g, u) {
   const { secret, state, ...pub } = g; // le mot secret n'est jamais envoyé à celui qui doit deviner
   return {
     game: pub, players, analysis: an && { by: an.by_user, at: an.created_at, data: an.data }, member: true, ai: aiReady(), mail: mailReady(),
-    ...(live ? { live: { ...liveView(state, u.id), ...(state.phase === 'results' ? { stats: liveStats(state), record: await liveRecord(g, state), title: LIVE_RULES[g.mode].title?.(state.score.total) } : {}) }, serverNow: now() } : {}),
+    ...(live ? { live: { ...liveView(state, u.id), ...(state.phase === 'results' ? { stats: liveStats(state), record: await liveRecord(g, state), title: LIVE_RULES[state.game].title?.(state.score.total) } : {}) }, serverNow: now() } : {}),
     ...(MODE[g.mode].k === 'q25' ? { q25: await q25View(g, u, isAdmin) } : {}),
     ...(isDuel(g) ? { duel: await duelView(g, u, isAdmin, pl) } : {}),
     ...(MODE[g.mode].k === 'board' ? { board: publicBoard(state, pl.findIndex(p => p.id === u.id), secret, isAdmin) } : {}),
@@ -438,7 +438,7 @@ async function buildQs(mode, ids, wanted, rel = 'couple') {
   if (m.order) return m.items.map((_, i) => i); // 36 questions, 5-4-3-2-1 : un ordre qui a du sens
   if (LIVE_RULES[mode]) { // jeux du moteur « en direct » : nombre de manches fixé par leurs règles
     const seen = await seenKeys(ids);
-    const items = generate(mode, m.items, LIVE_RULES[mode].rounds - 1, seen, rel).concat([totFinal(seen)]);
+    const items = generate(mode, m.items, LIVE_RULES[mode].rounds - 1, seen, rel).concat([LIVE_FINAL[mode](seen, rel)]);
     await markSeen(ids, items);
     return items;
   }
@@ -470,7 +470,7 @@ async function startLive(g) {
   const t = now();
   // « En direct » si tout le monde est là au départ, sinon « À ton rythme »
   const live = pl.length > 1 && pl.every(p => p.lastSeen && t - p.lastSeen < ONLINE_MS);
-  const st = liveInit(g.mode, pl, { live, now: t, n: g.qs.length });
+  const st = liveInit(g.mode, pl, { live, now: t, n: g.qs.length, items: g.qs.map((_, i) => { const it = itemOf(g, i); return typeof it === 'string' ? { q: it } : it; }) });
   await q('update nous_deux.games set state = $2::jsonb, updated_at = greatest(updated_at + 1, $3) where id = $1', [g.id, JSON.stringify(st), t]);
 }
 const seenOf = pl => Object.fromEntries(pl.map(p => [p.id, p.lastSeen || null]));
@@ -492,8 +492,10 @@ async function mutateLive(id, fn) {
 // conséquences d'un changement d'état : réponses recopiées pour l'historique, fin de partie
 async function afterLive(id, before, st) {
   for (const res of st.results.slice(before.results.length))
-    for (const [uid, c] of Object.entries(res.a)) if (c != null)
-      await q(`update nous_deux.players set ans = ans || jsonb_build_object($3::text, $4::jsonb) where game_id = $1 and user_id = $2 and not (ans ? $3::text)`, [id, uid, String(res.r), JSON.stringify(c)]);
+    for (const [uid, c] of Object.entries(res.a)) if (c != null) {
+      const v = LIVE_RULES[st.game].legacy ? LIVE_RULES[st.game].legacy(st, c) : c;
+      await q(`update nous_deux.players set ans = ans || jsonb_build_object($3::text, $4::jsonb) where game_id = $1 and user_id = $2 and not (ans ? $3::text)`, [id, uid, String(res.r), JSON.stringify(v)]);
+    }
   if (st.phase === 'results' && before.phase !== 'results') {
     if (await one(`update nous_deux.games set status = 'done', done_at = $2 where id = $1 and status <> 'done' returning id`, [id, now()])) await notifyDone(id);
   }
@@ -517,7 +519,7 @@ async function liveAction(req, res, u, id, b) {
   const seen = seenOf(pl);
   const out = await mutateLive(id, st => {
     const t = now();
-    const a = liveAct(liveAdvance(st, t, seen), u.id, String(b.type || ''), b.payload || {}, t, g.qs);
+    const a = liveAct(liveAdvance(st, t, seen), u.id, String(b.type || ''), b.payload || {}, t, g.qs.map((_, i) => itemOf(g, i) || null));
     return a.error ? a : { state: liveAdvance(a.state, t, seen) };
   });
   if (out.error) {

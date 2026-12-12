@@ -1290,3 +1290,14 @@ button.lv-opt:active { transform: scale(.97); }
 .lv-log li b { grid-row: 1 / span 2; grid-column: 2; align-self: center; color: var(--mute); }
 .lv-log li.ok b { color: var(--leaf); }
 @media (prefers-reduced-motion: reduce) { .lv-reveal.ko, .lv-count, .lv-streak, .lv-avs .av { animation: none !important; } .lv-timer i { transition: none; } }
+/* Qui de nous deux ? : options = joueurs */
+.lv-opts.who { grid-template-columns: 1fr 1fr; }
+.lv-opt.lv-person { flex-direction: column; justify-content: center; text-align: center; min-height: 150px; gap: 10px; }
+.lv-opt.lv-person > .av { width: 64px; height: 64px; font-size: 26px; }
+.lv-opt.lv-person .lv-avs { min-height: 30px; }
+.lv-q.lv-card { background: linear-gradient(135deg, #ff9f43, #ee5a8f); }
+.lv-talk { display: grid; gap: 8px; margin-top: 10px; }
+.lv-say { margin: 0; padding: 10px 12px; border-radius: 14px; background: var(--soft); border: 1px solid var(--line); font-size: 15px; animation: fade .3s ease-out; }
+.lv-say-form { display: flex; gap: 8px; }
+.lv-say-form .field { flex: 1; min-width: 0; margin: 0; }
+.lv-say-form .btn { flex: 0 0 auto; }
