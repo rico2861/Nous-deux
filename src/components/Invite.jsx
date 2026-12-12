@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { MODES, pickQs, isAdult } from '../../shared/content.js';
 import { api, artOf, META, useToast, Icon, GameIcon } from '../lib.jsx';
+import Modal from './Modal.jsx';
 import AgeGate from './AgeGate.jsx';
 
 // Champ « pseudo » avec suggestions : on tape @sar… et on choisit dans la liste.
@@ -42,7 +43,6 @@ export default function InviteFlow({ me, setMe, onClose, onOpen, preset }) {
   const [mode, setMode] = useState(preset || null);
   const [busy, setBusy] = useState(false);
   const [gate, setGate] = useState(false);
-  useEffect(() => { const k = e => { if (e.key === 'Escape') onClose(); }; document.addEventListener('keydown', k); return () => document.removeEventListener('keydown', k); }, [onClose]);
 
   async function create(adultOk) {
     const m = chooser === 'them' ? 'open' : mode;
@@ -60,10 +60,12 @@ export default function InviteFlow({ me, setMe, onClose, onOpen, preset }) {
   }
 
   return (
-    <div className="modal-back" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="modal wide" role="dialog" aria-modal="true" aria-labelledby="inv-title">
-        <div className="modal-body">
-          <div className="modal-top"><h2 id="inv-title" className="h2">Inviter à jouer</h2><button className="icon-btn" onClick={onClose} aria-label="Fermer"><Icon.x /></button></div>
+    <>
+    <Modal onClose={onClose} wide labelledBy="inv-title" title="Inviter à jouer" className="invite-modal"
+      footer={<>
+        <button className="btn ghost" onClick={onClose}>Annuler</button>
+        <button className="btn" disabled={busy || !chooser || (chooser === 'me' && !mode)} onClick={() => create()}>{busy ? 'Création…' : who ? `Inviter ${who.prenom}` : 'Créer l\'invitation'}</button>
+      </>}>
 
           <section className="step-box">
             <h3 className="step-title"><span>1</span>Qui veux-tu inviter ?</h3>
@@ -87,14 +89,9 @@ export default function InviteFlow({ me, setMe, onClose, onOpen, preset }) {
             )}
           </section>
 
-          <div className="row" style={{ justifyContent: 'flex-end', marginTop: 8 }}>
-            <button className="btn ghost" onClick={onClose}>Annuler</button>
-            <button className="btn" disabled={busy || !chooser || (chooser === 'me' && !mode)} onClick={() => create()}>{busy ? 'Création…' : who ? `Inviter ${who.prenom}` : 'Créer l\'invitation'}</button>
-          </div>
-        </div>
-      </div>
-      {gate && <AgeGate onCancel={() => setGate(false)} onDone={u => { setMe(u); setGate(false); setTimeout(() => create(true), 0); }} />}
-    </div>
+    </Modal>
+    {gate && <AgeGate onCancel={() => setGate(false)} onDone={u => { setMe(u); setGate(false); setTimeout(() => create(true), 0); }} />}
+    </>
   );
 }
 
