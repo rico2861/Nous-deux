@@ -172,8 +172,30 @@ export function generate(mode, base, n, seen = new Set()) {
   return out.slice(0, n);
 }
 
+
+/* Flirt et coquin : trois intensités. Suggestif, jamais explicite. */
+export const LEVELS = [['doux', 'Doux'], ['intime', 'Intime'], ['audacieux', 'Audacieux']];
+const SPICY = {
+  ask: {
+    doux: FLIRT,
+    intime: ['Qu\'est-ce que tu ressens exactement quand je te regarde dans les yeux ?', 'Quel est le moment où tu t\'es senti(e) le plus proche de moi ?', 'Qu\'est-ce que tu n\'as encore jamais osé me dire ?', 'Quelle partie de toi aimerais-tu que je découvre davantage ?', 'Qu\'est-ce qui te fait te sentir désiré(e) ?', 'Quelle est la chose la plus intime que tu aimerais partager avec moi ?', 'Raconte-moi un rêve que tu as fait de nous deux.', 'Qu\'est-ce qui te donne des frissons chez moi ?', 'À quoi penses-tu juste avant de t\'endormir, quand tu penses à moi ?', 'Quel geste tendre aimerais-tu recevoir plus souvent ?', 'Qu\'est-ce qui te rend vulnérable avec moi ?', 'Quelle odeur, quelle voix, quel détail de moi te reste en tête ?', 'Comment imagines-tu notre première nuit à parler jusqu\'au matin ?', 'Qu\'est-ce qui te ferait te sentir parfaitement en confiance avec moi ?', 'Quelle chanson voudrais-tu qu\'on écoute, blottis l\'un contre l\'autre ?', 'Qu\'est-ce que tu aimes le plus quand on est seuls tous les deux ?', 'Quel moment de nous voudrais-tu revivre, seconde par seconde ?', 'Qu\'est-ce qui te fait battre le cœur plus vite quand je t\'écris ?'],
+    audacieux: ['Quelle tenue aimerais-tu me voir porter juste pour toi ?', 'Où aimerais-tu que je t\'embrasse, là, maintenant ?', 'Décris-moi le baiser parfait, du premier au dernier instant.', 'Qu\'est-ce qui te fait le plus craquer quand je m\'approche de toi ?', 'Quel est ton point faible quand quelqu\'un te chuchote à l\'oreille ?', 'Si on était seuls ce soir, comment commencerait la soirée ?', 'Quel message de ma part te ferait rougir au travail ?', 'Tu préfères que je prenne les devants, ou te laisser faire ?', 'Quel endroit inattendu rêverais-tu pour un baiser volé ?', 'Qu\'est-ce que tu aimerais que je te murmure ?', 'Quelle est ta façon préférée d\'être séduit(e) ?', 'Décris notre rendez-vous parfait… jusqu\'à la dernière minute.', 'Qu\'est-ce que je fais, sans le savoir, qui te rend fou ou folle ?', 'Quel est le compliment le plus audacieux que tu oserais me faire ?', 'Quel parfum voudrais-tu sentir sur ma peau ?'],
+  },
+  verite: {
+    doux: PROMPTS.verite_hot.slice(0, 8),
+    intime: ['Quel est le moment où tu as eu le plus envie de moi sans le dire ?', 'Qu\'est-ce qui te met immédiatement en confiance ?', 'Quelle est la chose la plus romantique que tu aies imaginée avec moi ?', 'Qu\'est-ce qui te trouble le plus chez moi ?', 'As-tu déjà relu nos messages en souriant ? Lesquels ?', 'Quelle est ta plus grande envie avec moi en ce moment ?', 'Qu\'est-ce qui te fait te sentir beau ou belle ?', 'Quel est ton souvenir le plus tendre avec quelqu\'un ?'],
+    audacieux: PROMPTS.verite_hot.slice(8).concat(['Quel est ton fantasme de rendez-vous, sans filtre (mais sans détails crus) ?', 'Qu\'est-ce qui t\'allume en premier : un regard, une voix, un geste ?', 'Quel est l\'endroit le plus fou où tu aimerais un rendez-vous à deux ?', 'Qu\'est-ce que tu aimerais que j\'ose avec toi ?']),
+  },
+  action: {
+    doux: ['Envoie un selfie avec ton plus beau sourire, juste pour moi', 'Écris « je pense à toi » sur ta main et envoie la photo', 'Prends une photo de ta main posée sur ton cœur', 'Envoie une photo de l\'endroit où tu aimerais qu\'on se retrouve ce soir'],
+    intime: ['Envoie une photo de ton regard, en gros plan', 'Prends une photo de toi dans ta lumière préférée', 'Envoie la photo de toi que tu trouves la plus séduisante (habillé(e))', 'Prends en photo tes lèvres qui envoient un bisou', 'Envoie une photo de ton parfum, et dis-moi quand tu le portes'],
+    audacieux: ['Envoie une photo de ta tenue préférée pour un date', 'Prends un selfie avec ton regard le plus charmeur', 'Envoie une photo en noir et blanc de ton plus beau profil', 'Mets ton plus bel habit et envoie la photo', 'Envoie une photo qui me donnerait envie de te rejoindre (habillé(e), toujours)'],
+  },
+};
+
 /* idée au hasard pour un tour de jeu (action, vérité, défi photo, question libre, question à choix) */
-export function suggestion(kind, { hot = false, mode } = {}) {
+export function suggestion(kind, { hot = false, mode, level } = {}) {
+  if (hot && level && SPICY[kind]?.[level]) return R(SPICY[kind][level]);
   if (kind === 'verite') return Math.random() < .3 ? (([p, xs]) => p + R(xs) + (p.startsWith('Raconte') ? '.' : ' ?'))(R(VERITE_T)) : R(hot && Math.random() < .6 ? PROMPTS.verite_hot : PROMPTS.verite);
   if (kind === 'action') return R(hot && Math.random() < .6 ? PROMPTS.action_hot : PROMPTS.action);
   if (kind === 'photo') return Math.random() < .3 ? (([p, xs]) => p + R(xs))(R(PHOTO_T)) : R(PROMPTS.photo);

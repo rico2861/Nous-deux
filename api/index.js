@@ -70,6 +70,36 @@ async function sendVerify(req, u) {
   return mailSafe(u.email, templates.verify(u, `${baseUrl(req)}/api/auth/verify?token=${t}`));
 }
 
+
+/* ---------- pseudos : initiales + 5 chiffres, uniques pour toujours ---------- */
+const plain = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z\s'-]/g, ' ');
+function initials(prenom, nom) {
+  const words = (plain(prenom) + ' ' + plain(nom)).split(/[\s'-]+/).filter(Boolean);
+  if (words.length >= 2) return words[0][0] + words[1][0];
+  if (words.length === 1) return (words[0] + 'x').slice(0, 2);
+  return 'nd';
+}
+async function claimPseudo(prenom, nom, userId) {
+  const ini = initials(prenom, nom);
+  for (let t = 0; t < 30; t++) {
+    const p = ini + crypto.randomInt(10000, 100000); // ex. rb74829
+    const ok = await one('insert into nous_deux.pseudo_used (pseudo, user_id, at) values ($1, $2, $3) on conflict do nothing returning pseudo', [p, userId, now()]);
+    if (ok && !(await one('select 1 from nous_deux.users where lower(pseudo) = $1', [p]))) return p;
+  }
+  const p = ini + crypto.randomInt(100000, 10000000); // presque impossible d'arriver ici
+  await q('insert into nous_deux.pseudo_used (pseudo, user_id, at) values ($1, $2, $3) on conflict do nothing', [p, userId, now()]);
+  return p;
+}
+// anciens pseudos automatiques (prenom_12345) : passés au nouveau format, une seule fois
+let pseudoMigrated = false;
+async function migratePseudos() {
+  if (pseudoMigrated) return; pseudoMigrated = true;
+  try {
+    const rows = await all(`select id, prenom, nom from nous_deux.users where role <> 'admin' and pseudo ~ '^[a-z0-9]+_[0-9a-f]{4,5}$' limit 500`);
+    for (const r of rows) { const p = await claimPseudo(r.prenom, r.nom, r.id); await q('update nous_deux.users set pseudo = $2 where id = $1', [r.id, p]); }
+  } catch (e) { pseudoMigrated = false; console.error('[pseudos]', e.message); }
+}
+
 async function register(req, res, b) {
   await limit('reg:' + ip(req), 10, 3600);
   const prenom = str(b.prenom, 30, 'Le prénom'), nom = str(b.nom, 40, 'Le nom', false), city = str(b.city, 40, 'La ville', false);
@@ -81,10 +111,9 @@ async function register(req, res, b) {
   if (adminEmail() && email === adminEmail()) fail(409, 'Cet email est réservé. Choisis-en un autre.');
   const id = 'u_' + crypto.randomBytes(9).toString('base64url');
   const hash = await bcrypt.hash(pw, 11);
-  const base = prenom.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 14) || 'joueur';
   let row = null;
   for (let t = 0; t < 6 && !row; t++) {
-    const pseudo = base + '_' + crypto.randomInt(1000, 99999); // pseudo unique, modifiable dans le profil
+    const pseudo = await claimPseudo(prenom, nom, id); // ex. Richo Brezault → rb74829, jamais attribué deux fois
     try {
       row = await one(
         `insert into nous_deux.users (id, prenom, nom, email, city, hash, verified, role, pseudo, created_at, pw_at)
@@ -1048,6 +1077,7 @@ export default async function handler(req, res) {
     }
     const b = method === 'POST' || method === 'PATCH' ? await readBody(req, /\/photo$/.test(path) ? 3_600_000 : 50000) : {};
     let mm;
+    if (!pseudoMigrated && path !== '/health') { await db(); await migratePseudos(); }
     if (method === 'GET' && path === '/health') {
       let database = false, error, code;
       const t0 = Date.now();
@@ -1082,6 +1112,11 @@ export default async function handler(req, res) {
     if (method === 'PATCH' && path === '/profile') {
       const pseudo = b.pseudo == null ? u.pseudo : str(b.pseudo, 20, 'Le pseudo').toLowerCase();
       if (!/^[a-z0-9_.]{3,20}$/.test(pseudo)) fail(400, 'Pseudo : 3 à 20 caractères, lettres, chiffres, point ou tiret bas.');
+      if (pseudo !== String(u.pseudo).toLowerCase()) {
+        // un pseudo déjà utilisé un jour (par n'importe qui) ne peut plus être repris
+        const taken = await one('insert into nous_deux.pseudo_used (pseudo, user_id, at) values ($1, $2, $3) on conflict do nothing returning pseudo', [pseudo, u.id, now()]);
+        if (!taken) fail(409, 'Ce pseudo est déjà pris ou a déjà été utilisé. Choisis-en un autre.');
+      }
       let row;
       try {
         row = await one('update nous_deux.users set prenom = $2, nom = $3, city = $4, pseudo = $5 where id = $1 returning *',

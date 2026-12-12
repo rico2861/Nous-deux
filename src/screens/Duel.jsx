@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { MODE } from '../../shared/content.js';
-import { suggestion } from '../../shared/gen.js';
+import { suggestion, LEVELS } from '../../shared/gen.js';
 import { api, burst, useToast, Avatar, Icon } from '../lib.jsx';
 import { PhotoPicker, Photo } from '../components/Photo.jsx';
 
@@ -147,9 +147,10 @@ function Step({ r, v, me, hot, mode, players, name, Name, busy, act, sendPhoto, 
   const [pass, setPass] = useState(false);
   const kind = v === 'av' ? r.choice : v;
   const isWho = MODE[mode].k === 'who';
-  const sug = () => (v === 'match' ? suggestion('match', { mode }) : suggestion(kind === 'action' ? 'action' : kind === 'verite' ? 'verite' : kind, { hot }));
+  const [level, setLevel] = useState('intime');
+  const sug = (lv = level) => (v === 'match' ? suggestion('match', { mode }) : suggestion(kind === 'action' ? 'action' : kind === 'verite' ? 'verite' : kind, { hot, level: hot ? lv : undefined }));
   const fill = x => { if (v === 'match') { setText(x.q); if (!isWho) setOpts(x.o.slice(0, 4).concat(x.o.length < 2 ? [''] : [])); } else setText(x); };
-  const three = () => { const out = [], seen = new Set(); for (let t = 0; t < 12 && out.length < 3; t++) { const x = sug(), k = typeof x === 'string' ? x : x.q; if (!seen.has(k)) { seen.add(k); out.push(x); } } return out; };
+  const three = (lv = level) => { const out = [], seen = new Set(); for (let t = 0; t < 12 && out.length < 3; t++) { const x = sug(lv), k = typeof x === 'string' ? x : x.q; if (!seen.has(k)) { seen.add(k); out.push(x); } } return out; };
   const [ideas, setIdeas] = useState(() => (r.status === 'prompt' ? three() : []));
   const roll = () => { const n = three(); setIdeas(n); fill(n[0]); };
   const wait = msg => <div className="turn-wait"><span className="typing"><i /><i /><i /></span><p>{msg}</p></div>;
@@ -164,6 +165,7 @@ function Step({ r, v, me, hot, mode, players, name, Name, busy, act, sendPhoto, 
           <button className="av-card action" disabled={busy} onClick={() => act({ action: 'choose', choice: 'action' })}><Icon.flame /><b>Action</b><span>Un défi à relever, preuve en photo</span></button>
           <button className="av-card verite" disabled={busy} onClick={() => act({ action: 'choose', choice: 'verite' })}><Icon.chat /><b>Vérité</b><span>Une question, une réponse sincère</span></button>
         </div>
+        <Wheel busy={busy} onPick={c => act({ action: 'choose', choice: c })} />
       </div>
     );
   }
@@ -176,7 +178,7 @@ function Step({ r, v, me, hot, mode, players, name, Name, busy, act, sendPhoto, 
       : v === 'photo' ? <>Quelle photo veux-tu de {Name(r.target)}&nbsp;?</>
       : v === 'match' ? <>Pose ta question, {players.length > 2 ? 'tout le monde' : Name(r.target)} répondra en secret</>
       : <>Pose ta question à {Name(r.target)}</>;
-    const ph = v === 'av' ? (r.choice === 'action' ? 'Ex : envoie une photo de ta plus belle grimace' : 'Ex : quel est ton plus grand rêve ?') : v === 'photo' ? 'Ex : ton plus beau sourire, là maintenant' : v === 'match' ? 'Ex : plutôt plage ou montagne ?' : 'Ex : quel est ton souvenir préféré de nous deux ?';
+    const ph = v === 'av' ? (r.choice === 'action' ? 'Ex : envoie une photo de ta plus belle grimace' : 'Ex : quel est ton plus grand rêve ?') : v === 'photo' ? 'Ex : ton plus beau sourire, là maintenant' : v === 'match' ? 'Ex : plutôt plage ou montagne ?' : hot ? 'Ex : qu\'est-ce qui te fait craquer chez moi ?' : 'Ex : quel est ton souvenir préféré de nous deux ?';
     const ok = text.trim().length >= 2 && (v !== 'match' || isWho || opts.filter(o => o.trim()).length >= 2);
     return (
       <form className="turn-box fade" onSubmit={e => { e.preventDefault(); if (ok) act({ action: 'prompt', text: text.trim(), options: v === 'match' && !isWho ? opts.map(o => o.trim()).filter(Boolean) : undefined }); }}>
@@ -187,7 +189,8 @@ function Step({ r, v, me, hot, mode, players, name, Name, busy, act, sendPhoto, 
           <button type="button" className="dice" onClick={roll} aria-label="Une idée au hasard" title="Une idée au hasard"><Icon.dice /><span>Au hasard</span></button>
         </div>
         <div className="ideas" aria-label="Idées">
-          <span className="ideas-t">Des idées ? Touche pour choisir</span>
+          {hot && <div className="levels" role="group" aria-label="Intensité">{LEVELS.map(([k, l]) => <button type="button" key={k} aria-pressed={level === k} className={'lvl ' + k} onClick={() => { setLevel(k); setIdeas(three(k)); }}>{l}</button>)}</div>}
+          <span className="ideas-t">Écris ta propre question, ou touche une idée</span>
           {ideas.map((x, k) => { const t = typeof x === 'string' ? x : x.q; return <button type="button" key={k} className={'idea' + (text === t ? ' on' : '')} onClick={() => fill(x)}>{t}</button>; })}
         </div>
         <p className="next-hint"><Icon.chev />{v === 'av' ? (r.choice === 'action' ? `${Name(r.target)} devra relever ce défi et t'envoyer la photo comme preuve.` : `${Name(r.target)} devra te répondre par écrit, sincèrement.`) : v === 'photo' ? `${Name(r.target)} devra prendre cette photo et te l'envoyer.` : v === 'match' ? 'Vous répondrez chacun en secret, puis vous verrez si c\'est un match.' : `${Name(r.target)} te répondra par écrit.`}</p>
@@ -248,6 +251,33 @@ function Step({ r, v, me, hot, mode, players, name, Name, busy, act, sendPhoto, 
     );
   }
   return null;
+}
+
+/* « La roue décide » : elle tourne, ralentit et tombe sur Action ou Vérité */
+function Wheel({ busy, onPick }) {
+  const [spin, setSpin] = useState(null); // { deg, pick }
+  function go() {
+    if (spin || busy) return;
+    const pick = Math.random() < .5 ? 'action' : 'verite';
+    // la roue : Vérité à droite (0° à 180°), Action à gauche (180° à 360°) ; on vise le milieu d'une moitié, jamais la frontière
+    const land = (pick === 'action' ? 270 : 90) + (Math.random() * 120 - 60);
+    setSpin({ deg: 360 * 5 + land, pick });
+    buzz(15);
+    setTimeout(() => { buzz([20, 30, 20]); onPick(pick); }, 2300);
+  }
+  return (
+    <div className="wheel-zone">
+      <div className="wheel-wrap" aria-hidden="true">
+        <span className="wheel-needle" />
+        <div className="wheel" style={spin ? { transform: `rotate(${-spin.deg}deg)` } : undefined}>
+          <span className="w-a">Action</span><span className="w-v">Vérité</span>
+        </div>
+      </div>
+      <button type="button" className="btn ghost full" disabled={busy || !!spin} onClick={go}>
+        <Icon.dice />{spin ? `La roue a choisi : ${spin.pick === 'action' ? 'Action' : 'Vérité'} !` : 'Je n\'arrive pas à choisir : la roue décide'}
+      </button>
+    </div>
+  );
 }
 
 function EndLink({ onEnd }) {

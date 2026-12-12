@@ -1088,3 +1088,19 @@ details.gi.qa summary b { display: flex; gap: 10px; align-items: baseline; overf
 .rps-last small { font-size: 12px; color: var(--mute); font-weight: 800; }
 .rps-last b { font-size: 18px; color: var(--rose); }
 @media (max-width: 360px) { .mask span { width: 26px; height: 38px; font-size: 20px; } .keys { gap: 4px; } .key { min-height: 40px; font-size: 14px; } .bs-p strong { font-size: 22px; } }
+.levels { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 4px; }
+.lvl { min-height: 38px; border-radius: 12px; font-weight: 900; font-size: 13px; background: var(--soft); color: var(--mute); border: 1.5px solid transparent; }
+.lvl[aria-pressed=true].doux { background: #fde2ec; color: #be185d; border-color: #f9a8d4; }
+.lvl[aria-pressed=true].intime { background: linear-gradient(135deg, #e11d48, #9333ea); color: #fff; }
+.lvl[aria-pressed=true].audacieux { background: linear-gradient(135deg, #7f1d1d, #e11d48); color: #fff; }
+
+/* ===================== La roue ===================== */
+.wheel-zone { display: grid; justify-items: center; gap: 10px; margin-top: 4px; }
+.wheel-wrap { position: relative; width: 150px; height: 150px; }
+.wheel { width: 100%; height: 100%; border-radius: 50%; position: relative; overflow: hidden; background: conic-gradient(#0ea5e9 0 180deg, #e11d48 180deg 360deg); box-shadow: 0 0 0 6px var(--card), 0 0 0 8px var(--line), 0 14px 30px -12px #0006; transition: transform 2.2s cubic-bezier(.12, .7, .14, 1); }
+.wheel span { position: absolute; top: 50%; transform: translateY(-50%); color: #fff; font-weight: 900; font-size: 14px; text-shadow: 0 1px 3px #0005; }
+.wheel .w-a { left: 14px; } .wheel .w-v { right: 14px; }
+.wheel::after { content: ''; position: absolute; inset: 42%; border-radius: 50%; background: var(--card); box-shadow: 0 0 0 3px #fff8; }
+.wheel-needle { position: absolute; top: -8px; left: 50%; transform: translateX(-50%); z-index: 2; width: 0; height: 0; border-left: 11px solid transparent; border-right: 11px solid transparent; border-top: 20px solid var(--ink); filter: drop-shadow(0 2px 2px #0004); }
+.wheel-zone .btn svg { width: 18px; height: 18px; }
+@media (prefers-reduced-motion: reduce) { .wheel { transition-duration: .3s; } }

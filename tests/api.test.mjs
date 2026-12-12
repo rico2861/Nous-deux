@@ -368,3 +368,14 @@ test('pendu : mot caché pour celui qui devine ; pierre-feuille-ciseaux : choix 
   assert.equal(d.board.history.length, 1);
   assert.equal((await call('A', '/games', { mode: 'emoji' })).s, 400, 'jeu retiré');
 });
+
+test('pseudos : initiales + 5 chiffres, jamais attribués deux fois', async () => {
+  await call('PS1', '/auth/register', { prenom: 'Richo Brézault', email: 'ps1@test.local', password: 'motdepasse1', consent: true });
+  const u = (await call('PS1', '/auth/me')).d.user;
+  assert.match(u.pseudo, /^rb\d{5}$/, 'rb + 5 chiffres : ' + u.pseudo);
+  // PS1 change de pseudo : l'ancien ne peut être repris par personne
+  const old = u.pseudo;
+  assert.equal((await call('PS1', '/profile', { prenom: 'Richo', pseudo: 'richo.b' }, { m: 'PATCH' })).s, 200);
+  assert.equal((await call('B', '/profile', { prenom: 'Sarah', pseudo: old }, { m: 'PATCH' })).s, 409, 'ancien pseudo jamais réattribué');
+  assert.equal((await call('B', '/profile', { prenom: 'Sarah', pseudo: 'richo.b' }, { m: 'PATCH' })).s, 409, 'pseudo pris');
+});
