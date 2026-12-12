@@ -208,3 +208,47 @@ test('Je n\'ai jamais : annonce, jugement, bluffs, partie complète de l\'exempl
   assert.equal(RULES.never.validate(st, 'r', 0, { truth: 'done', bluff: true }).error[1], 'NO_BLUFF_LEFT', '3 bluffs maximum');
   assert.deepEqual(st.results[1].a, { r: 1, n: 0 }, 'historique : vraie réponse au format existant (0 = déjà fait, 1 = jamais)');
 });
+
+/* ---------------- Tu me connais ? — Mission : devine-moi ---------------- */
+const KN = Array.from({ length: 6 }, () => ({ q: 'Mon choix pour ce soir ?', o: ['Pizza', 'Griot', 'Sushi', 'Salade'] })).concat([{ q: 'Mon plat préféré ?', o: null, open: true, final: true }]);
+
+test('Tu me connais ? : rôles alternés, valeur croissante, indice, série, finale ouverte validée par l\'autre', () => {
+  // [réponse de la cible, devinette, indice ?] ; cible : r aux manches 1, 3, 5 ; n aux manches 2, 4, 6
+  const plan = [[1, 1, false], [0, 2, false], [3, 3, false], [2, 2, true], [0, 0, false], [1, 1, false]];
+  let st = advance(init('know', P, { live: true, now: 0, n: 7, items: KN }), T.INTRO_MS, {});
+  let t;
+  plan.forEach(([ans, guess, hint], r) => {
+    const c = r % 2 ? 'n' : 'r', g = r % 2 ? 'r' : 'n';
+    t = st.opened_at + 300;
+    assert.equal(act(st, g, 'answer', { round: r, step: 0, choice: 0 }, t, KN).error.code, 'NOTHING_TO_DO', 'le devineur attend la réponse de la cible');
+    st = advance(act(st, c, 'answer', { round: r, step: 0, choice: ans }, t, KN).state, t, {});
+    assert.equal(st.step, 1); t = st.opened_at + 300;
+    assert.equal(view(st, g).pub.cible, c);
+    assert.equal(JSON.stringify(view(st, g)).includes('"c":' + ans + ',"hint"'), false, 'la réponse de la cible reste cachée');
+    if (hint) {
+      st = act(st, g, 'hint', {}, t, KN).state;
+      const removed = view(st, g).pub.hint;
+      assert.equal(removed.length, 2); assert.ok(!removed.includes(ans), 'l\'indice ne retire jamais la bonne réponse');
+      assert.equal(act(st, g, 'answer', { round: r, step: 1, choice: removed[0] }, t, KN).error.code, 'INVALID_ANSWER');
+    }
+    assert.equal(act(st, c, 'hint', {}, t, KN).error.code, 'NO_HINT');
+    st = advance(act(st, g, 'answer', { round: r, step: 1, choice: guess }, t, KN).state, t, {});
+    assert.equal(st.phase, 'reveal'); st = advance(st, st.phase_until, {});
+  });
+  // finale : Richo « Griot » (pense que Nadia dira « lambi ») ; Nadia « Lambi en sauce » (pense que Richo dira « le griot »)
+  assert.equal(st.round, 6); t = st.opened_at + 300;
+  st = act(st, 'r', 'answer', { round: 6, step: 0, own: 'Griot', guess: 'lambi' }, t, KN).state;
+  st = advance(act(st, 'n', 'answer', { round: 6, step: 0, own: 'Lambi en sauce', guess: 'le griot' }, t, KN).state, t, {});
+  assert.equal(st.step, 1);
+  assert.equal(view(st, 'r').needs, false, '« le griot » = « Griot » : validé d\'office');
+  assert.equal(view(st, 'n').pub.judge.guess, 'lambi', 'Nadia juge la supposition de Richo à son sujet');
+  st = advance(act(st, 'n', 'answer', { round: 6, step: 1, verdict: 'close' }, st.opened_at + 10, KN).state, st.opened_at + 10, {});
+  assert.equal(st.phase, 'reveal');
+  st = advance(st, st.phase_until, {});
+  assert.equal(st.phase, 'results');
+  // n devine aux manches 1, 3, 5 : 100, 150 (+50 série), 200 (+50) ; r aux manches 2, 4, 6 : 0, 75 (indice), 200 (+50)
+  assert.deepEqual(st.results.map(x => [x.per.r, x.per.n]), [[0, 100], [0, 0], [0, 200], [75, 0], [0, 250], [250, 0], [150, 300]]);
+  assert.deepEqual(st.score.per, { r: 475, n: 850 });
+  const ex = RULES.know.extra(st);
+  assert.equal(ex.winner, 'n'); assert.deepEqual(ex.r, { right: 2, tries: 3, hints: 1, final: 'close' }); assert.deepEqual(ex.n, { right: 3, tries: 3, hints: 0, final: 'yes' });
+});

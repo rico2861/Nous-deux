@@ -472,3 +472,25 @@ test('Je n\'ai jamais en direct : annonce secrète, jugement, vérité cachée j
   assert.deepEqual(rv.results[0].per, { [pa]: 250, [pb]: 0 }, 'Richo : bon verdict 100 + bluff cru 150');
   assert.equal((await Bx('say', { round: 0, text: 'Bien joué… mais je te surveille.' })).s, 200);
 });
+
+test('Tu me connais ? en direct : la cible répond, l\'autre devine avec indice, réponse cachée jusqu\'à la révélation', async () => {
+  const id = (await call('A', '/games', { mode: 'know', maxPlayers: 2 })).d.game.id;
+  const j = await call('B', `/games/${id}/join`, {});
+  assert.equal(j.d.live.game, 'know'); assert.equal(j.d.live.n, 7);
+  assert.equal(j.d.game.qs[6].open, true, 'finale à question ouverte');
+  const [pa, pb] = j.d.live.players;
+  const A = (type, payload) => call('A', `/games/${id}/action`, { action_id: crypto.randomUUID(), type, payload });
+  const Bx = (type, payload) => call('B', `/games/${id}/action`, { action_id: crypto.randomUUID(), type, payload });
+  await A('ready'); const r = await Bx('ready');
+  assert.equal(r.d.live.pub.cible, pa, 'manche 1 : Richo est la cible');
+  await new Promise(ok => setTimeout(ok, r.d.live.opened_at - r.d.serverNow + 50));
+  assert.equal((await Bx('answer', { round: 0, step: 0, choice: 1 })).s, 409, 'Nadia attend la réponse de Richo');
+  const s1 = (await A('answer', { round: 0, step: 0, choice: 2 })).d.live;
+  assert.equal(s1.step, 1);
+  await new Promise(ok => setTimeout(ok, s1.opened_at - Date.now() + 900));
+  const h = (await Bx('hint')).d;
+  assert.equal(h.live.pub.hint.length, 2); assert.ok(!h.live.pub.hint.includes(2));
+  assert.equal(JSON.stringify(h).includes('"c":2'), false, 'la réponse de Richo reste cachée');
+  const rv = (await Bx('answer', { round: 0, step: 1, choice: 2 })).d.live;
+  assert.equal(rv.phase, 'reveal'); assert.equal(rv.results[0].per[pb], 50, '100 divisé par deux avec l\'indice');
+});

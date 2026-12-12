@@ -177,6 +177,119 @@ export const RULES = {
   },
 };
 
+/* Tu me connais ? — Mission : devine-moi. Rôles alternés : la cible répond en secret pour elle-même,
+   puis l'autre devine sa réponse. Les manches valent de plus en plus (100, 100, 150, 150, 200, 200).
+   Indice : retire 2 mauvaises réponses, divise les points par deux. Deux bonnes réponses d'affilée : +50.
+   Finale à question ouverte : chacun écrit sa réponse et celle qu'il prête à l'autre ; c'est la personne
+   concernée qui valide (Exact 300, Presque 150, Non 0), sauf si les textes sont identiques. */
+const KNOW_VALUE = [100, 100, 150, 150, 200, 200, 200, 200];
+const norm = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/^(le|la|les|l'|un|une|des|du|de)\s*/, '').replace(/[^a-z0-9]+/g, ' ').trim();
+const knowCible = (st, r) => st.players[r % st.players.length];
+const isOpen = (st, r) => r === st.n - 1;
+RULES.know = {
+  rounds: 7, // 6 manches à choix + la finale ouverte
+  steps: 2,
+  duration: (r, st, s) => (isOpen(st, r) ? (s === 0 ? 30000 : 15000) : 10000),
+  options: (st, it) => (it && it.o ? it.o.length : 0),
+  special: (r, st) => isOpen(st, r),
+  needs(st, s, p) {
+    const r = st.round;
+    if (isOpen(st, r)) {
+      if (s === 0) return true;
+      // valider la supposition de l'autre sur moi, sauf texte identique (validé d'office)
+      const g = st.players.find(q => target(st, q) === p), mine = st.ans[akey(r, 0, p)], theirs = g && st.ans[akey(r, 0, g)];
+      return !!(mine && theirs && norm(mine.own) !== norm(theirs.guess));
+    }
+    const c = knowCible(st, r);
+    return s === 0 ? p === c : p !== c && !!st.ans[akey(r, 0, c)]; // pas de réponse de la cible : rien à deviner
+  },
+  validate(st, uid, s, pl, it) {
+    const r = st.round;
+    if (isOpen(st, r)) {
+      if (s === 0) {
+        const own = String(pl.own || '').replace(/\s+/g, ' ').trim(), guess = String(pl.guess || '').replace(/\s+/g, ' ').trim();
+        if (!own || !guess || own.length > 40 || guess.length > 40) return { error: [400, 'INVALID_ANSWER', 'Écris ta réponse et ta supposition (40 caractères au plus).'] };
+        return { value: { own, guess } };
+      }
+      if (!['yes', 'close', 'no'].includes(pl.verdict)) return { error: [400, 'INVALID_ANSWER', 'Exact, presque ou non ?'] };
+      return { value: { verdict: pl.verdict } };
+    }
+    const c = Number(pl.choice);
+    if (!Number.isInteger(c) || c < 0 || c >= (it.o || []).length) return { error: [400, 'INVALID_ANSWER', 'Choisis une réponse.'] };
+    if (s === 1 && (st.hints?.[key(r, uid)] || []).includes(c)) return { error: [400, 'INVALID_ANSWER', 'Cette réponse a été retirée par l\'indice.'] };
+    return { value: { c, hint: s === 1 && !!st.hints?.[key(r, uid)] } };
+  },
+  actions: {
+    // indice : retire 2 mauvaises réponses (seulement pour le devineur, à l'étape de devinette)
+    hint(st, uid, pl, now, items) {
+      const r = st.round, c = knowCible(st, r);
+      if (st.phase !== 'open' || (st.step || 0) !== 1 || isOpen(st, r) || uid === c) return err(409, 'NO_HINT', 'Pas d\'indice possible maintenant.');
+      if (st.hints?.[key(r, uid)]) return err(409, 'ALREADY_HINTED', 'Indice déjà utilisé.');
+      if (st.ans[akey(r, 1, uid)]) return err(409, 'ALREADY_ANSWERED', 'Tu as déjà répondu.');
+      const ans = st.ans[akey(r, 0, c)];
+      if (!ans) return err(409, 'NO_HINT', 'Pas d\'indice possible maintenant.');
+      const wrong = (items[r]?.o || []).map((_, k) => k).filter(k => k !== ans.c);
+      const removed = wrong.sort((a, b) => ((a * 31 + r * 17) % 97) - ((b * 31 + r * 17) % 97)).slice(0, Math.max(0, wrong.length - 1)).slice(0, 2);
+      return { state: { ...st, hints: { ...(st.hints || {}), [key(r, uid)]: removed }, ver: st.ver + 1 } };
+    },
+  },
+  pub(st, uid, get) {
+    const r = st.round;
+    if (isOpen(st, r)) {
+      const out = { open: true, mine: get(0, uid) };
+      if ((st.step || 0) >= 1) {
+        const g = st.players.find(q => target(st, q) === uid);
+        out.judge = g && get(0, g) ? { from: g, guess: get(0, g).guess, own: get(0, uid)?.own || null } : null;
+      }
+      return out;
+    }
+    return { cible: knowCible(st, r), hint: st.hints?.[key(r, uid)] || null, value: KNOW_VALUE[r] || 100 };
+  },
+  score({ st, r, get, final }) {
+    const per = {}, a = {};
+    for (const p of st.players) { per[p] = 0; a[p] = null; }
+    if (isOpen(st, r)) {
+      const open = {};
+      for (const g of st.players) {
+        const q = target(st, g), mine = get(0, g), theirs = get(0, q);
+        if (!mine || !theirs) { open[g] = { guess: mine?.guess || null, own: theirs?.own || null, verdict: null }; continue; }
+        const v = norm(mine.guess) === norm(theirs.own) ? 'yes' : get(1, q)?.verdict || null;
+        per[g] += v === 'yes' ? 300 : v === 'close' ? 150 : 0;
+        open[g] = { about: q, guess: mine.guess, own: theirs.own, verdict: v, auto: norm(mine.guess) === norm(theirs.own) };
+      }
+      return { points: Object.values(per).reduce((x, y) => x + y, 0), match: false, per, a, open, final: true };
+    }
+    const c = knowCible(st, r), ans = get(0, c), value = KNOW_VALUE[r] || 100;
+    const guesses = {};
+    for (const g of st.players) {
+      if (g === c) continue;
+      const x = get(1, g);
+      const right = !!(ans && x && x.c === ans.c);
+      // série : la devinette précédente de ce joueur était juste aussi
+      const prev = [...st.results].reverse().find(y => y.guesses && y.guesses[g]);
+      const streak = right && prev && prev.guesses[g].right ? 50 : 0;
+      per[g] += right ? (x.hint ? value / 2 : value) + streak : 0;
+      guesses[g] = { c: x ? x.c : null, right, hint: !!(x && x.hint), streak };
+    }
+    if (ans) a[c] = { s: ans.c };
+    return { points: Object.values(per).reduce((x, y) => x + y, 0), match: Object.values(guesses).some(x => x.right), per, a, cible: c, answer: ans ? ans.c : null, guesses, value };
+  },
+  revealMs: (res, st) => (st.rhythm === 'live' ? (res.open ? 9000 : 4000) : 3500),
+  talk: true, canTalk: res => !!res.open, talkMax: 140, // commenter la finale
+  duel: true,
+  title: (total, st) => (duelWinner(st) ? 'Celui qui connaît le mieux l\'autre' : 'Égalité parfaite'),
+  extra(st) {
+    const out = {};
+    for (const p of st.players) {
+      const gs = st.results.map(x => x.guesses?.[p]).filter(Boolean);
+      const fin = st.results.find(x => x.open)?.open?.[p];
+      out[p] = { right: gs.filter(g => g.right).length, tries: gs.length, hints: gs.filter(g => g.hint).length, final: fin ? fin.verdict : null };
+    }
+    out.winner = duelWinner(st);
+    return out;
+  },
+};
+
 const NEVER_BLUFFS = 3;
 const flipTruth = t => (t === 'done' ? 'never' : 'done');
 // le joueur que l'on juge : le suivant dans l'ordre (à deux : l'autre)
@@ -185,7 +298,7 @@ function bluffsUsed(st, uid) { return st.results.filter(x => x.claims?.[uid]?.bl
 // vainqueur d'un duel : plus de points, puis plus de bons jugements ; null = égalité
 export function duelWinner(st) {
   const per = st.score.per || {};
-  const right = p => st.results.filter(x => x.verdict?.[p] === 'right').length;
+  const right = p => st.results.filter(x => x.verdict?.[p] === 'right' || x.guesses?.[p]?.right || x.open?.[p]?.verdict === 'yes').length;
   const order = st.players.slice().sort((a, b) => (per[b] || 0) - (per[a] || 0) || right(b) - right(a));
   const [x, y] = order;
   if (!y) return x || null;
@@ -360,6 +473,8 @@ export function act(st, uid, type, payload = {}, now, items = []) {
     if (st.reactions[key(r, uid)]) return err(409, 'ALREADY_REACTED', 'Tu as déjà réagi.');
     return { state: { ...st, reactions: { ...st.reactions, [key(r, uid)]: payload.emoji }, ver: st.ver + 1 } };
   }
+
+  if (RULES[st.game].actions && RULES[st.game].actions[type]) return RULES[st.game].actions[type](st, uid, payload, now, items);
 
   if (type === 'say') {
     // se justifier après un désaccord (jeux avec talk), une phrase par manche

@@ -26,7 +26,7 @@ const HOOK = {
   flirt: 'Des questions qui font rougir. Rien de plus… pour l\'instant.',
   wyrhot: 'Des choix qui font monter la température.',
   fid: 'Ex à minuit, collègue trop charmant(e) : jusqu\'où va votre confiance ?',
-  know: 'Tu crois le/la connaître par cœur ? Prouve-le.',
+  know: 'L\'un répond en secret, l\'autre devine. Qui connaît le mieux l\'autre ?',
   q36: 'Les 36 questions qui rapprochent deux personnes.',
   never: 'Confession ou bluff : l\'autre doit deviner si tu mens.',
   sync: 'Pensez-vous vraiment pareil ? Le score ne ment pas.',

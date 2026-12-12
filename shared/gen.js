@@ -181,7 +181,18 @@ function neverFinal(seen = new Set(), rel = 'couple') {
   const fresh = pool.filter(q => !seen.has(qkey('Je n\'ai jamais… ' + q)));
   return { q: 'Je n\'ai jamais… ' + R(fresh.length ? fresh : pool), o: ['Je l\'ai déjà fait', 'Jamais'], final: true };
 }
-export const LIVE_FINAL = { tot: seen => totFinal(seen), who: (seen, rel) => whoFinal(seen, rel), never: (seen, rel) => neverFinal(seen, rel) };
+/* Tu me connais ? : la finale est une question ouverte, sans propositions */
+const KNOW_OPEN = {
+  couple: ['Mon plat préféré ?', 'La chanson que j\'écoute le plus en ce moment ?', 'Le pays où je rêve de partir avec toi ?', 'Ce que je préfère chez toi ?', 'Mon plus grand défaut ?', 'Le souvenir de nous que je préfère ?', 'Ce qui me stresse le plus en ce moment ?', 'Mon film préféré ?', 'Le cadeau qui me ferait le plus plaisir ?', 'Mon dessert préféré ?', 'Ce que je ferais si je gagnais au loto ?', 'Mon surnom préféré pour toi ?'],
+  new: ['Mon plat préféré ?', 'La chanson que j\'écoute le plus en ce moment ?', 'Le pays où je rêve d\'aller ?', 'Mon passe-temps préféré ?', 'Mon film préféré ?', 'Ce que je fais le dimanche matin ?', 'Mon dessert préféré ?', 'Ce que je ferais si je gagnais au loto ?', 'Le métier que je rêvais de faire enfant ?', 'Ma qualité principale ?'],
+};
+function knowOpen(seen = new Set(), rel = 'couple') {
+  const pool = KNOW_OPEN[rel] || KNOW_OPEN.couple;
+  const fresh = pool.filter(q => !seen.has(qkey(q)));
+  return { q: R(fresh.length ? fresh : pool), o: null, open: true, final: true };
+}
+
+export const LIVE_FINAL = { know: (seen, rel) => knowOpen(seen, rel), tot: seen => totFinal(seen), who: (seen, rel) => whoFinal(seen, rel), never: (seen, rel) => neverFinal(seen, rel) };
 
 export function generate(mode, base, n, seen = new Set(), rel = 'couple') {
   if (mode === 'mash') return MASH.map(([q, pool]) => ({ q, o: sample(pool, 4) }));
