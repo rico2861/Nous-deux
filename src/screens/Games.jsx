@@ -13,7 +13,7 @@ const CATS = ['Tous', 'Tendance', ...new Set(MODES.map(m => META[m.id]?.cat).fil
 /* L'accroche de chaque jeu : une phrase qui donne envie */
 const HOOK = {
   q25: 'Un mot secret, 25 questions. Qui craquera en premier ?',
-  truth: 'Tu choisis, l\'autre décide. Ose la vérité… ou relève le défi.',
+  truth: 'Action, vérité… ou la roue qui double tout. Ose !',
   avhot: 'Confidences brûlantes et défis séduisants. À vos risques.',
   photo: 'Je te demande une photo, tu as 2 minutes. Prêt(e) ?',
   askme: 'Toutes les questions que tu n\'as jamais osé poser.',

@@ -325,3 +325,80 @@ test('Tu préfères coquin : limite secrète la plus douce, montée progressive,
   const ex = RULES.wyrhot.extra(st);
   assert.equal(ex.winner, 'n'); assert.equal(ex.same, 4); assert.equal(ex.skipped, 2);
 });
+
+/* ---------------- Action ou vérité — La roulette infernale ---------------- */
+test('Action ou vérité : choix ou roue, défi écrit par l\'autre, photo obligatoire pour une action, joker, duel, surprise, validation', () => {
+  const items = RULES.truth.items(6);
+  let st = init('truth', P, { live: true, now: 0, items });
+  // graine choisie pour que la roue donne un duel au tour 4 et une surprise au tour 5
+  let seed = 1;
+  const sd = (k) => { let t = (seed + k * 0x6d2b79f5) >>> 0; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  while (!(sd(31) >= 0.7 && sd(31) < 0.85 && sd(41) >= 0.85)) seed++;
+  st = advance({ ...st, seed }, T.INTRO_MS, {});
+  let t = 0;
+  const go = (who, payload) => { t = st.opened_at + 200; const a = act(st, who, 'answer', { round: st.round, step: st.step, ...payload }, t, items); assert.ok(a.state, JSON.stringify(a.error)); st = advance(a.state, t, {}); };
+  const timeout = () => { t = st.deadline_at + T.GRACE_MS + 1; st = advance(st, t, {}); };
+  const endTour = () => { assert.equal(st.phase, 'reveal'); st = advance(st, st.phase_until, {}); };
+
+  // tour 1 : Richo choisit vérité, Nadia écrit, Richo répond, Nadia valide
+  assert.equal(view(st, 'r').pub.player, 'r');
+  assert.equal(act(st, 'n', 'answer', { round: 0, step: 0, pick: 'verite' }, st.opened_at, items).error.code, 'NOTHING_TO_DO');
+  go('r', { pick: 'verite' }); assert.equal(st.tv[0].writer, 'n');
+  assert.equal(view(st, 'r').pub.tv.prompt, null, 'le défi reste secret pendant qu\'il est écrit');
+  go('n', { text: 'Quel est ton plus grand rêve ?' });
+  assert.equal(view(st, 'r').pub.tv.prompt, 'Quel est ton plus grand rêve ?');
+  go('r', { text: 'Ouvrir un restaurant à Jacmel' });
+  go('n', { ok: true, emoji: '❤️' }); endTour();
+
+  // tour 2 : Nadia choisit action ; une réponse écrite est refusée : il faut une photo
+  go('n', { pick: 'action' }); go('r', { text: 'Envoie une photo de ton café' });
+  assert.equal(act(st, 'n', 'answer', { round: 1, step: 2, text: 'voilà' }, st.opened_at, items).error.code, 'PHOTO_REQUIRED');
+  assert.equal(act(st, 'n', 'answer', { round: 1, step: 2, media: 'm_x' }, st.opened_at, items).error.code, 'PHOTO_REQUIRED', 'une photo déclarée par le client ne compte pas');
+  go('n', { media: 'm_abc', caption: 'Mon café', trusted: true });
+  go('r', { ok: false }); endTour();
+
+  // tour 3 : Richo choisit vérité, Nadia n'écrit rien à temps (défi de secours), Richo joue son joker, puis passe
+  go('r', { pick: 'verite' }); timeout();
+  assert.ok(view(st, 'r').pub.tv.prompt, 'défi de secours');
+  st = act(st, 'r', 'joker', {}, t, items).state; st = advance(st, t, {});
+  assert.equal(st.step, 1, 'le joker renvoie à l\'écriture du défi'); assert.equal(st.jokers.r, 0);
+  assert.equal(act({ ...st, step: 2 }, 'r', 'joker', {}, t, items).error.code, 'NO_JOKER', 'un seul joker');
+  go('n', { text: 'Qu\'est-ce qui te fait rougir ?' });
+  go('r', { pass: true }); endTour();
+
+  // tour 4 : Nadia lance la roue : duel, les deux répondent et se valident, points doublés
+  go('n', { pick: 'wheel' });
+  assert.equal(st.tv[3].duel, true); assert.equal(st.tv[3].spun, true);
+  go('r', { text: 'Ton meilleur souvenir de nous ?' });
+  go('n', { text: 'Notre premier slow' }); go('r', { text: 'La plage de Labadee' });
+  go('n', { ok: true }); go('r', { ok: true }); endTour();
+
+  // tour 5 : Richo lance la roue : surprise, les rôles s'inversent (Nadia relève, Richo écrit)
+  go('r', { pick: 'wheel' });
+  assert.equal(st.tv[4].swap, true); assert.equal(st.tv[4].writer, 'r'); assert.deepEqual(st.tv[4].doers, ['n']);
+  const kind = st.tv[4].kind;
+  go('r', { text: kind === 'action' ? 'Prends en photo ton sourire' : 'Ton plus gros fou rire ?' });
+  go('n', kind === 'action' ? { media: 'm_def', trusted: true } : { text: 'Hier soir' });
+  go('r', { ok: true }); endTour();
+
+  // tour 6 (finale) : Nadia choisit vérité, Richo écrit, Nadia répond, Richo ne valide pas à temps : validé d'office
+  go('n', { pick: 'verite' }); go('r', { text: 'Que changerais-tu chez moi ?' }); go('n', { text: 'Rien du tout' }); timeout(); endTour();
+
+  assert.equal(st.phase, 'results');
+  assert.deepEqual(st.results.map(x => [x.per.r, x.per.n]), [[100, 20], [20, 0], [0, 20], [220, 200], [20, 200], [20, 100]]);
+  assert.deepEqual(st.score.per, { r: 380, n: 540 });
+  const ex = RULES.truth.extra(st);
+  assert.equal(ex.winner, 'n'); assert.equal(ex.r.passes, 1); assert.equal(ex.n.spins, 1); assert.equal(ex.r.spins, 1);
+});
+
+test('Action ou vérité : la roue tombe sur action et vérité 35 % du temps chacune, duel et surprise 15 %', () => {
+  const c = { action: 0, verite: 0, duel: 0, swap: 0 };
+  for (let s = 1; s <= 4000; s++) {
+    let st = init('truth', P, { live: false, now: 0, rand: () => s / 4001, items: RULES.truth.items(6) });
+    st = advance(st, T.INTRO_MS, {});
+    st = act(st, 'r', 'answer', { round: 0, step: 0, pick: 'wheel' }, st.opened_at, RULES.truth.items(6)).state;
+    st = advance(st, st.opened_at, {});
+    const tv = st.tv[0]; c[tv.duel ? 'duel' : tv.swap ? 'swap' : tv.kind]++;
+  }
+  for (const [k, want] of Object.entries({ action: .35, verite: .35, duel: .15, swap: .15 })) assert.ok(Math.abs(c[k] / 4000 - want) < 0.03, k + ' ' + c[k]);
+});

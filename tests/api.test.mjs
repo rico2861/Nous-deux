@@ -279,8 +279,9 @@ test('trouver un partenaire : partie publique, places limitées, recommandations
   assert.ok(!(await call('P2', '/lobby')).d.open.some(x => x.id === priv.id));
 });
 
-test('Action ou vérité : choix, question écrite, réponse, réaction, tour suivant, et fin', async () => {
-  const id = (await call('A', '/games', { mode: 'truth' })).d.game.id;
+test('Action ou vérité coquin (moteur à tour de rôle) : choix, question écrite, réponse, réaction, tour suivant, et fin', async () => {
+  await call('A', '/profile/adult', { confirm: true }); await call('B', '/profile/adult', { confirm: true });
+  const id = (await call('A', '/games', { mode: 'avhot' })).d.game.id;
   await call('B', `/games/${id}/join`, {});
   let d = (await call('A', `/games/${id}`)).d;
   const r0 = d.duel.rounds[0], names = { [d.players[0].id]: 'A', [d.players[1].id]: 'B' };
@@ -506,7 +507,7 @@ test('Tu préfères coquin en direct : réservé aux adultes, limite secrète, p
   const g = await call('A', '/games', { mode: 'wyrhot', maxPlayers: 2 });
   if (g.s >= 300) { assert.equal(g.s, 403, 'réservé aux adultes'); return; }
   const id = g.d.game.id;
-  assert.equal((await call('B', `/games/${id}/join`, {})).d.code, 'adult_required', 'sans confirmation d\'âge, Nadia ne peut pas rejoindre');
+  assert.equal((await call('C', `/games/${id}/join`, {})).d.code, 'adult_required', 'sans confirmation d\'âge, impossible de rejoindre');
   await call('B', '/profile/adult', { confirm: true });
   const j = await call('B', `/games/${id}/join`, {});
   assert.equal(j.s, 200, 'après confirmation, elle peut rejoindre');
@@ -518,4 +519,29 @@ test('Tu préfères coquin en direct : réservé aux adultes, limite secrète, p
   assert.equal(JSON.stringify(r).includes('"levels"'), false, 'les limites restent secrètes');
   assert.equal(r.live.myLevel, 0); assert.equal(r.live.canLower, false, 'la partie suit la limite la plus douce');
   assert.equal(r.live.roundTier[0], 0);
+});
+
+test('Action ou vérité en direct : roue et défis par le serveur, photo de preuve vérifiée, réponses cachées', async () => {
+  const id = (await call('A', '/games', { mode: 'truth', maxPlayers: 2 })).d.game.id;
+  const j = (await call('B', `/games/${id}/join`, {})).d;
+  assert.equal(j.live.game, 'truth'); assert.equal(j.game.qs.length, 6); assert.equal(j.duel, undefined, 'plus de manche « à tour de rôle » pour cette partie');
+  const [pa, pb] = j.live.players;
+  const act = (w, type, payload) => call(w, `/games/${id}/action`, { action_id: crypto.randomUUID(), type, payload });
+  await act('A', 'ready'); const r = (await act('B', 'ready')).d;
+  assert.equal(r.live.pub.player, pa);
+  const wait = async d => new Promise(ok => setTimeout(ok, Math.max(0, d.live.opened_at - d.serverNow) + 60));
+  await wait(r);
+  let d = (await act('A', 'answer', { round: 0, step: 0, pick: 'action' })).d; await wait(d);
+  d = (await act('B', 'answer', { round: 0, step: 1, text: 'Envoie une photo de ton café' })).d; await wait(d);
+  assert.equal(d.live.pub.tv.prompt, 'Envoie une photo de ton café');
+  assert.equal((await act('A', 'answer', { round: 0, step: 2, media: 'm_faux', trusted: true })).s, 400, 'impossible de déclarer une photo sans l\'envoyer');
+  const png = 'data:image/png;base64,' + Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(400, 1)]).toString('base64');
+  assert.equal((await call('B', `/games/${id}/photo`, { data: png })).s, 409, 'seul celui qui relève le défi envoie la photo');
+  d = (await call('A', `/games/${id}/photo`, { data: png, caption: 'Mon café' })).d; await wait(d);
+  assert.equal(d.live.step, 3);
+  const vb = (await call('B', `/games/${id}`)).d;
+  assert.ok(vb.live.pub.answers[pa].media.startsWith('m_'), 'Nadia voit la preuve pour valider');
+  assert.equal((await call('C', `/media/${vb.live.pub.answers[pa].media}`)).s, 403, 'un inconnu ne voit pas la photo');
+  const rv = (await act('B', 'answer', { round: 0, step: 3, ok: true })).d.live;
+  assert.equal(rv.phase, 'reveal'); assert.deepEqual(rv.results[0].per, { [pa]: 100, [pb]: 20 });
 });

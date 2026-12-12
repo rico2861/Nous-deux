@@ -1375,3 +1375,19 @@ button.lv-opt:active { transform: scale(.97); }
 .lv-opts.lv-small .lv-opt { min-height: 60px; font-size: 16px; }
 .lv-consent { display: flex; justify-content: center; gap: 18px; flex-wrap: wrap; margin-top: 16px; }
 .lv-consent .link { background: none; border: 0; padding: 6px 2px; color: var(--mute); font-weight: 800; text-decoration: underline; }
+/* Action ou vérité */
+.lv-q.lv-tv { background: linear-gradient(135deg, #11998e, #38ef7d); }
+.lv-q.lv-tv.act { background: linear-gradient(135deg, #f7971e, #ff5a6e); }
+.lv-tv-pick { display: grid; gap: 12px; margin-top: 16px; }
+.lv-tv-pick .lv-opt { justify-content: center; font-size: 22px; }
+.lv-tv-pick .lv-wheel { flex-direction: column; background: linear-gradient(135deg, #2a1636, #7b1f4a); color: #fff; border-color: transparent; }
+.lv-tv-pick .lv-wheel small { font-size: 13px; font-weight: 700; opacity: .85; }
+.lv-ideas { display: flex; flex-wrap: wrap; gap: 8px; }
+.lv-ideas .chip { text-align: left; white-space: normal; }
+.lv-tv-judge { margin-top: 14px; display: grid; gap: 10px; }
+.lv-tv-prompt { margin: 0 0 4px; font-size: 16px; }
+.lv-tv-row .photo-box { margin: 0; max-width: 100%; }
+.lv-tv-row > span { min-width: 0; }
+.lv-ideas .chip { padding: 8px 14px; text-align: left; white-space: normal; height: auto; }
+.lv-tv-judge .photo-box img, .lv-tv-row .photo-box img { max-height: 42vh; width: 100%; object-fit: contain; background: var(--soft); }
+.lv-ideas .chip { flex: 1 1 100%; max-width: 100%; }

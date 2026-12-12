@@ -99,9 +99,9 @@ export const META = {
 };
 // Jeux à tour de rôle : règles réécrites, et le nouveau « Pose-moi une question ».
 Object.assign(META, {
-  truth: { cat: 'À tour de rôle', min: 15, q: '∞', how: 'Chacun son tour, tu choisis : action ou vérité. L\'autre t\'écrit un défi à relever en photo, ou une question à laquelle répondre.',
-    rules: ['À ton tour, choisis Action ou Vérité.', 'Vérité : l\'autre t\'écrit une question (ou en tire une au hasard). Tu réponds par écrit, honnêtement.', 'Action : l\'autre te donne un défi. Tu le relèves et tu envoies la photo comme preuve.', 'L\'autre réagit à ta réponse, puis c\'est son tour de choisir.', 'Tu peux passer ton tour, mais ça se voit dans le score.', 'Jouez autant de tours que vous voulez, puis touchez « Terminer ».'],
-    score: 'Pas de gagnant : chaque tour compte. À la fin, le bilan montre les défis relevés, les vérités dites et les tours passés.' },
+  truth: { cat: 'À tour de rôle', min: 7, q: 6, how: 'La roulette infernale : action, vérité… ou la roue, qui double les points et réserve des surprises.',
+    rules: ['6 tours. À ton tour, choisis Action ou Vérité, ou lance la roue : points doublés, mais elle peut tomber sur un Duel (vous répondez tous les deux) ou une Surprise (les rôles s\'inversent).', 'L\'autre écrit ton défi, avec des idées proposées. Vérité : tu réponds par écrit. Action : tu envoies une photo comme preuve.', 'L\'autre valide le défi relevé. Tu peux toujours passer, ou jouer ton joker (un par partie) pour un autre défi.', 'Photos habillées uniquement : chaque photo peut être supprimée par son auteur ou signalée.'],
+    score: 'Duel : défi validé +100 (+200 avec la roue), défi écrit +20. Le plus audacieux gagne.' },
   avhot: { cat: 'Coquin 18+', min: 15, q: '∞', how: 'Action ou vérité, version épicée et à tour de rôle : confidences qui chauffent ou défis séduisants en photo.',
     rules: ['Réservé aux adultes (18 ans et plus), entre personnes consentantes.', 'À ton tour, choisis Action ou Vérité. L\'autre t\'écrit le défi ou la question.', 'Les photos restent habillées : jamais de nudité. Une photo déplacée peut être signalée et le compte banni.', 'Tu peux toujours passer ton tour, sans te justifier.'],
     score: 'Pas de score : seulement de la complicité.' },

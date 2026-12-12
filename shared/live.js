@@ -418,6 +418,134 @@ function dropRound(st, r) {
   return { ...st, ans };
 }
 
+/* Action ou vérité — La roulette infernale. 6 tours, le « joueur » alterne. Chaque tour en 4 temps :
+   0) le joueur choisit Action, Vérité, ou lance la roue (points doublés ; la roue peut tomber sur Duel ou Surprise) ;
+   1) l'autre écrit le défi (des idées sont proposées) ;
+   2) le joueur relève le défi : réponse écrite (vérité) ou photo (action). Il peut passer (0 point) ou jouer
+      son joker (1 par partie) pour demander un autre défi ;
+   3) l'autre valide le défi relevé.
+   Défi validé : 100 (200 si la roue a été lancée). Écrire le défi : +20. Duel : les deux répondent à la même vérité
+   et se valident l'un l'autre. Surprise : les rôles s'inversent pour ce tour. */
+const TV_FALLBACK = { verite: ['Quel est le moment où tu as été le plus heureux(se) cette année ?', 'Qu\'est-ce que tu n\'as jamais osé me dire ?', 'Quelle est ta plus grande peur en ce moment ?', 'Quel est ton plus beau souvenir avec moi ?'],
+  action: ['Envoie une photo de ce que tu vois en ce moment', 'Fais ta meilleure grimace et envoie-la', 'Prends en photo un objet qui te fait penser à moi', 'Envoie un selfie avec ton plus beau sourire'] };
+// hasard reproductible (le moteur n'a pas d'horloge ni de hasard propre) : graine de la partie + numéro du tirage
+function seeded(seed, k) { let t = (seed + k * 0x6d2b79f5) >>> 0; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
+const tvPlayer = (st, r) => st.players[r % st.players.length];
+const tvOf = (st, r) => (st.tv && st.tv[r]) || null;
+RULES.truth = {
+  rounds: 6,
+  steps: 4,
+  items: n => Array.from({ length: n }, () => ({ q: 'Action ou vérité' })),
+  setup: (st, { rand }) => ({ seed: Math.floor(rand() * 2 ** 31), tv: {}, jokers: Object.fromEntries(st.players.map(p => [p, 1])) }),
+  duration: (r, st, s) => [20000, 45000, 90000, 30000][s] || 30000,
+  options: () => 0,
+  special: (r, st) => r === st.n - 1,
+  onStep(st, s) {
+    const r = st.round, ans = (k, p) => st.ans[akey(r, k, p)];
+    if (s === 1) {
+      if (tvOf(st, r)) return st; // joker : le défi est réécrit, le choix reste le même
+      // résoudre le choix (ou la roue) ; sans choix à temps : vérité
+      const P = tvPlayer(st, r), other = target(st, P), pick = ans(0, P)?.pick || 'verite';
+      let kind = pick, spun = pick === 'wheel', swap = false, duel = false;
+      if (spun) {
+        const x = seeded(st.seed, r * 10 + 1);
+        if (x < 0.35) kind = 'action'; else if (x < 0.7) kind = 'verite';
+        else if (x < 0.85) { duel = true; kind = 'verite'; } else { swap = true; kind = seeded(st.seed, r * 10 + 2) < 0.5 ? 'action' : 'verite'; }
+      }
+      const doer = swap ? other : P, writer = swap ? P : other;
+      return { ...st, tv: { ...st.tv, [r]: { kind, spun, duel, swap, writer, doers: duel ? [doer, writer] : [doer], prompt: null } } };
+    }
+    if (s === 2) {
+      const tv = tvOf(st, r), w = ans(1, tv.writer);
+      const list = TV_FALLBACK[tv.kind];
+      const prompt = w ? w.text : list[Math.floor(seeded(st.seed, r * 10 + 3 + (tv.retries || 0)) * list.length)];
+      return { ...st, tv: { ...st.tv, [r]: { ...tv, prompt, wrote: !!w } } };
+    }
+    return st;
+  },
+  needs(st, s, p) {
+    const r = st.round, tv = tvOf(st, r);
+    if (s === 0) return p === tvPlayer(st, r);
+    if (!tv) return false;
+    if (s === 1) return p === tv.writer;
+    if (s === 2) return tv.doers.includes(p);
+    // validation : le joueur valide le défi de celui qu'il juge (l'auteur du défi, ou l'autre en duel)
+    return tv.doers.some(d => validatorOf(st, tv, d) === p && st.ans[akey(r, 2, d)] && !st.ans[akey(r, 2, d)].pass);
+  },
+  validate(st, uid, s, pl) {
+    const tv = tvOf(st, st.round);
+    if (s === 0) {
+      if (!['action', 'verite', 'wheel'].includes(pl.pick)) return { error: [400, 'INVALID_ANSWER', 'Action, vérité ou la roue ?'] };
+      return { value: { pick: pl.pick } };
+    }
+    if (s === 1) {
+      const text = String(pl.text || '').replace(/\s+/g, ' ').trim();
+      if (text.length < 5 || text.length > 200) return { error: [400, 'INVALID_ANSWER', 'Écris un défi de 5 à 200 caractères.'] };
+      return { value: { text } };
+    }
+    if (s === 2) {
+      if (pl.pass === true) return { value: { pass: true } };
+      if (tv.kind === 'action') {
+        if (typeof pl.media !== 'string' || !pl.trusted) return { error: [400, 'PHOTO_REQUIRED', 'Envoie une photo comme preuve.'] };
+        return { value: { media: pl.media, caption: String(pl.caption || '').trim().slice(0, 140) } };
+      }
+      const text = String(pl.text || '').replace(/\s+/g, ' ').trim();
+      if (text.length < 1 || text.length > 300) return { error: [400, 'INVALID_ANSWER', 'Ta réponse : 1 à 300 caractères.'] };
+      return { value: { text } };
+    }
+    if (typeof pl.ok !== 'boolean') return { error: [400, 'INVALID_ANSWER', 'Validé ou pas ?'] };
+    return { value: { ok: pl.ok, emoji: REACTIONS.includes(pl.emoji) ? pl.emoji : null } };
+  },
+  actions: {
+    // joker : demander un autre défi (une fois par partie)
+    joker(st, uid) {
+      const r = st.round, tv = tvOf(st, r);
+      if (st.phase !== 'open' || (st.step || 0) !== 2 || !tv || !tv.doers.includes(uid)) return err(409, 'NO_JOKER', 'Pas de joker possible maintenant.');
+      if (!st.jokers?.[uid]) return err(409, 'NO_JOKER', 'Tu as déjà utilisé ton joker.');
+      if (st.ans[akey(r, 2, uid)]) return err(409, 'ALREADY_ANSWERED', 'Tu as déjà répondu.');
+      const ans = { ...st.ans };
+      for (const p of st.players) { delete ans[akey(r, 1, p)]; delete ans[akey(r, 2, p)]; }
+      const next = { ...st, ans, jokers: { ...st.jokers, [uid]: 0 }, tv: { ...st.tv, [r]: { ...tv, prompt: null, retries: (tv.retries || 0) + 1, joker: uid } }, ver: st.ver + 1 };
+      return { state: { ...next, step: 1, opened_at: null, deadline_at: null, rewind: true } };
+    },
+  },
+  pub(st, uid, get) {
+    const r = st.round, tv = tvOf(st, r), step = st.step || 0;
+    const out = { player: tvPlayer(st, r), jokers: st.jokers?.[uid] ?? 0, pick: step === 0 ? get(0, uid) : null };
+    if (tv) out.tv = { kind: tv.kind, spun: tv.spun, duel: tv.duel, swap: tv.swap, writer: tv.writer, doers: tv.doers, prompt: step >= 2 ? tv.prompt : null, joker: tv.joker || null };
+    if (step >= 3 && tv) out.answers = Object.fromEntries(tv.doers.map(d => [d, get(2, d)]));
+    return out;
+  },
+  score({ st, r, get, final }) {
+    const per = Object.fromEntries(st.players.map(p => [p, 0])), a = Object.fromEntries(st.players.map(p => [p, null]));
+    const tv = tvOf(st, r);
+    if (!tv) return { points: 0, match: false, per, a };
+    const done = {};
+    if (tv.wrote) per[tv.writer] += 20;
+    for (const d of tv.doers) {
+      const x = get(2, d), v = validatorOf(st, tv, d), ok = x && !x.pass ? get(3, v)?.ok ?? true : false; // sans verdict à temps : validé
+      done[d] = { answer: x || null, ok, emoji: x && !x.pass ? get(3, v)?.emoji || null : null };
+      if (ok) per[d] += 100 * (tv.spun ? 2 : 1);
+    }
+    return { points: Object.values(per).reduce((x, y) => x + y, 0), match: false, per, a, tv: { ...tv }, done };
+  },
+  revealMs: (res, st) => (st.rhythm === 'live' ? 7000 : 3500),
+  talk: true, canTalk: () => true, talkMax: 140,
+  duel: true,
+  title: (total, st) => (duelWinner(st) ? 'Le plus audacieux' : 'Égalité parfaite'),
+  extra(st) {
+    const out = {};
+    for (const p of st.players) {
+      const mine = st.results.map(x => x.done?.[p]).filter(Boolean);
+      out[p] = { done: mine.filter(d => d.ok).length, tries: mine.length, passes: mine.filter(d => d.answer?.pass).length, spins: st.results.filter(x => x.tv?.spun && tvPlayer(st, x.r) === p).length, actions: st.results.filter(x => x.tv?.kind === 'action' && x.done?.[p]?.ok).length };
+    }
+    out.winner = duelWinner(st);
+    return out;
+  },
+};
+// celui qui valide le défi relevé par d : l'auteur du défi, ou l'autre joueur en duel
+function validatorOf(st, tv, d) { return tv.duel ? tv.doers.find(x => x !== d) : tv.writer; }
+
 const NEVER_BLUFFS = 3;
 const flipTruth = t => (t === 'done' ? 'never' : 'done');
 // le joueur que l'on juge : le suivant dans l'ordre (à deux : l'autre)
@@ -488,6 +616,7 @@ function openRound(st, r, now) {
 
 // étape suivante d'une manche à plusieurs temps (ex. annoncer, puis juger)
 function openStep(st, s, now) {
+  if (RULES[st.game].onStep) st = RULES[st.game].onStep(st, s);
   const opened = now + T.STEP_MS;
   return { ...st, phase: 'open', step: s, opened_at: opened, deadline_at: st.rhythm === 'live' ? opened + durationOf(st, st.round, s) : null, paused_at: null };
 }
@@ -549,6 +678,7 @@ function step(st, now, seen) {
       if (st.players.every(p => st.ready[p]) || now >= st.intro_until) return openRound(RULES[st.game].start ? RULES[st.game].start(st) : st, 0, now);
       return st;
     case 'open':
+      if (st.rewind) { const { rewind, ...rest } = st; return openStep(rest, cur(st), now); } // joker : l'étape rouvre avec un délai plein
       if (answeredAll(st) || st.skipped?.[st.round]) return st.skipped?.[st.round] ? closeRound(st, now) : endStep(st, now);
       if (live && now > st.deadline_at + T.GRACE_MS) return endStep(st, now);
       // en direct, quelqu'un qui n'a pas encore répondu a disparu : on met en pause

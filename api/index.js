@@ -267,7 +267,7 @@ async function gameView(g, u) {
     game: pub, players, analysis: an && { by: an.by_user, at: an.created_at, data: an.data }, member: true, ai: aiReady(), mail: mailReady(),
     ...(live ? { live: { ...liveView(state, u.id), ...(state.phase === 'results' ? { stats: liveStats(state), record: await liveRecord(g, state), title: LIVE_RULES[state.game].title?.(state.score.total, state) } : {}) }, serverNow: now() } : {}),
     ...(MODE[g.mode].k === 'q25' ? { q25: await q25View(g, u, isAdmin) } : {}),
-    ...(isDuel(g) ? { duel: await duelView(g, u, isAdmin, pl) } : {}),
+    ...(isDuel(g) && !live ? { duel: await duelView(g, u, isAdmin, pl) } : {}),
     ...(MODE[g.mode].k === 'board' ? { board: publicBoard(state, pl.findIndex(p => p.id === u.id), secret, isAdmin) } : {}),
   };
 }
@@ -434,6 +434,7 @@ async function markSeen(ids, items) {
 }
 async function buildQs(mode, ids, wanted, rel = 'couple') {
   const m = MODE[mode];
+  if (m && LIVE_RULES[mode] && LIVE_RULES[mode].items) return LIVE_RULES[mode].items(LIVE_RULES[mode].rounds); // ex. pierre-feuille-ciseaux, action ou vérité : pas de questions tirées
   if (!m || m.k === 'q25' || m.k === 'open' || m.k === 'duel') return [];
   if (m.order) return m.items.map((_, i) => i); // 36 questions, 5-4-3-2-1 : un ordre qui a du sens
   if (LIVE_RULES[mode] && LIVE_RULES[mode].items) return LIVE_RULES[mode].items(LIVE_RULES[mode].rounds); // ex. pierre-feuille-ciseaux : pas de questions
@@ -455,7 +456,7 @@ async function startNow(id, by) {
   const s = await one(`update nous_deux.games set status = 'play', started_at = $2, updated_at = $2 where id = $1 and status = 'lobby' and mode <> 'open' returning id`, [id, now()]);
   if (!s) return false;
   const g = await loadGame(id);
-  if (isDuel(g)) await newRound(g, 0);
+  if (isDuel(g) && !isLive(g)) await newRound(g, 0);
   if (MODE[g.mode].k === 'board') await q('update nous_deux.games set state = $2::jsonb where id = $1', [id, JSON.stringify(initBoard(MODE[g.mode].v, 0))]);
   if (isLive(g)) await startLive(g);
   for (const p of await loadPlayers(id)) if (!by || p.id !== by.id) await notify(p.id, 'start', `La partie commence : ${MODE[g.mode].t}`, by ? `${by.prenom} a lancé la partie.` : 'Tout le monde est là : à vous de jouer !', id, by ? by.id : null);
@@ -521,7 +522,7 @@ async function liveAction(req, res, u, id, b) {
   const seen = seenOf(pl);
   const out = await mutateLive(id, st => {
     const t = now();
-    const a = liveAct(liveAdvance(st, t, seen), u.id, String(b.type || ''), b.payload || {}, t, g.qs.map((_, i) => itemOf(g, i) || null));
+    const a = liveAct(liveAdvance(st, t, seen), u.id, String(b.type || ''), clientPayload(b.payload), t, g.qs.map((_, i) => itemOf(g, i) || null));
     return a.error ? a : { state: liveAdvance(a.state, t, seen) };
   });
   if (out.error) {
@@ -530,6 +531,30 @@ async function liveAction(req, res, u, id, b) {
   }
   json(res, 200, await gameView(await loadGame(id), u));
 }
+// un client ne peut jamais déclarer lui-même une photo : elle passe par l'envoi de photo, vérifié côté serveur
+function clientPayload(p) { const out = { ...(p && typeof p === 'object' ? p : {}) }; delete out.trusted; delete out.media; return out; }
+// photo comme preuve d'une action (Action ou vérité en direct) : enregistrée, puis jouée comme réponse
+async function livePhoto(req, res, u, g, b) {
+  const st = g.state, r = st.round, pl = await loadPlayers(g.id);
+  if (!pl.some(p => p.id === u.id)) fail(403, 'Tu ne fais pas partie de cette partie.');
+  const tv = st.tv?.[r];
+  if (st.phase !== 'open' || (st.step || 0) !== 2 || !tv || tv.kind !== 'action' || !tv.doers.includes(u.id)) fail(409, 'Ce n\'est pas le moment d\'envoyer une photo.');
+  const { bytes, mime } = await readImage(b);
+  const caption = typeof b.caption === 'string' ? b.caption.trim().slice(0, 140) : '';
+  const mid = 'm_' + crypto.randomBytes(12).toString('base64url');
+  const key = `${PREFIX}media/${g.id}/${u.id}/${mid}.${mime.split('/')[1]}`;
+  await putObject(key, bytes, mime);
+  await q('insert into nous_deux.media (id, game_id, user_id, q, key, mime, size, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8)', [mid, g.id, u.id, r, key, mime, bytes.length, now()]);
+  const seen = seenOf(pl);
+  const out = await mutateLive(g.id, s0 => {
+    const t = now();
+    const a = liveAct(liveAdvance(s0, t, seen), u.id, 'answer', { round: r, step: 2, media: mid, caption, trusted: true }, t, g.qs.map((_, i) => itemOf(g, i) || null));
+    return a.error ? a : { state: liveAdvance(a.state, t, seen) };
+  });
+  if (out.error) { await deleteObject(key); await q('delete from nous_deux.media where id = $1', [mid]); fail(out.error.status, out.error.message, out.error.code); }
+  json(res, 200, await gameView(await loadGame(g.id), u));
+}
+
 // meilleur score passé de ce duo, au même rythme (record)
 async function liveRecord(g, st) {
   if (st.players.length !== 2) return null;
@@ -582,6 +607,7 @@ async function turn(req, res, u, id, b) {
   await limit('turn:' + u.id, 240, 60);
   const g = await loadGame(id);
   if (!isDuel(g)) fail(400, 'Ce jeu ne se joue pas à tour de rôle.');
+  if (g.state && g.state.engine === 'live') fail(409, 'Cette partie se joue avec le moteur en direct.', 'LIVE');
   const pl = await loadPlayers(id);
   if (!pl.some(p => p.id === u.id)) fail(403, 'Tu ne fais pas partie de cette partie.');
   if (g.status !== 'play') fail(409, 'La partie n\'est pas en cours.');
@@ -760,7 +786,7 @@ async function rematch(req, res, u, id) {
     [nid, g.mode, JSON.stringify(await buildQs(g.mode, pl.map(p => p.id), 0, g.rel)), chooser.id, chooser.name, now(), Math.max(2, pl.length), !!g.custom]);
   await q('update nous_deux.games set rel = $2 where id = $1', [nid, g.rel]);
   for (const p of pl) await q('insert into nous_deux.players (game_id, user_id, name, joined_at, last_seen) values ($1, $2, $3, $4, $5) on conflict do nothing', [nid, p.id, p.name, p.id === chooser.id ? now() - 1 : now(), p.id === u.id ? now() : p.lastSeen || null]);
-  if (duel) await newRound(await loadGame(nid), 0);
+  if (duel && !isLive(g)) await newRound(await loadGame(nid), 0);
   if (board) await q('update nous_deux.games set state = $2::jsonb where id = $1', [nid, JSON.stringify(initBoard(MODE[g.mode].v, 0))]);
   if (isLive(g)) await startLive(await loadGame(nid));
   for (const p of pl) if (p.id !== u.id) await notify(p.id, 'invite', `${u.prenom} propose une revanche`, MODE[g.mode].t, nid, u.id);
@@ -802,6 +828,7 @@ async function duelPhoto(req, res, u, g, b) {
 async function uploadPhoto(req, res, u, id, b) {
   await limit('upload:' + u.id, 40, 3600, 'Trop de photos envoyées. Réessaie plus tard.');
   const g = await loadGame(id);
+  if (g.state && g.state.engine === 'live') return await livePhoto(req, res, u, g, b);
   if (isDuel(g)) return await duelPhoto(req, res, u, g, b);
   if (MODE[g.mode].k !== 'photo') fail(400, 'Ce jeu ne demande pas de photo.');
   if (g.status !== 'play') fail(409, 'La partie n\'est pas en cours.');
