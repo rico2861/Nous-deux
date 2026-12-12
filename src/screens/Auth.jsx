@@ -63,7 +63,7 @@ export default function Auth({ invite, resetToken, online, onDone }) {
     <div className="shell auth">
       <div className="cover">
         <h1>Nous deux</h1>
-        <p>Des jeux à deux, en direct. Découvrez-vous, riez, et testez votre complicité.</p>
+        <p>Le jeu des couples complices. Répondez chacun de votre côté, comparez vos réponses et découvrez ce qui vous rapproche.</p>
         <svg viewBox="0 0 120 110" aria-hidden="true"><path d="M60 100C20 72 6 50 12 30 18 10 44 6 60 28 76 6 102 10 108 30c6 20-8 42-48 70z" fill="#fff" /></svg>
       </div>
       <div className="sheet fade">
