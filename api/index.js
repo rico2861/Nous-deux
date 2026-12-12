@@ -8,6 +8,7 @@ import { sendMail, templates, mailReady } from '../lib/mail.js';
 import { analyze, aiReady } from '../lib/ai.js';
 import { MODE, compute, titleFor, validAnswer, pickQs, isAdult } from '../shared/content.js';
 import { putObject, deleteObject, signedUrl, localObject, sniff, PREFIX, storageReady } from '../lib/storage.js';
+import { pushReady, publicKey, saveSub, removeSub, sendPush } from '../lib/push.js';
 
 class HttpError extends Error { constructor(status, msg, code) { super(msg); this.status = status; this.code = code; } }
 const fail = (s, m, code) => { throw new HttpError(s, m, code); };
@@ -262,6 +263,8 @@ async function notify(userId, kind, title, body, gameId, fromUser) {
   try {
     await q(`insert into nous_deux.notifications (id, user_id, kind, title, body, game_id, from_user, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8)`,
       ['n_' + crypto.randomBytes(9).toString('base64url'), userId, kind, String(title).slice(0, 120), body ? String(body).slice(0, 200) : null, gameId || null, fromUser || null, now()]);
+    // push : arrive aussi sur le téléphone quand l'application est fermée
+    await sendPush(userId, { title: String(title).slice(0, 120), body: body ? String(body).slice(0, 200) : '', tag: gameId ? 'game-' + gameId : kind, url: gameId ? '/?game=' + gameId : '/' });
   } catch (e) { console.error('[notify]', e.message); }
 }
 async function notifyDone(gid) {
@@ -754,8 +757,9 @@ export default async function handler(req, res) {
       // toujours 200 : la page reste lisible pour diagnostiquer (aucun secret n'est affiché)
       if (error) console.error('[health]', code, error); // le détail reste dans les journaux Vercel
       const hint = !error ? undefined : /allow_list|EADDRNOTALLOWED/i.test(error) ? 'network_restrictions' : /DATABASE_URL/.test(error) ? 'missing_database_url' : /password|28P01/i.test(error) ? 'bad_credentials' : 'unreachable';
-      return json(res, 200, { ok: database, database, ms: Date.now() - t0, mail: mailReady(), storage: storageReady(), ai: aiReady(), admin: adminConfigured(), jwt: (process.env.JWT_SECRET || '').length >= 32, app_url: !!process.env.APP_URL, ...(hint ? { hint } : {}) });
+      return json(res, 200, { ok: database, database, ms: Date.now() - t0, mail: mailReady(), storage: storageReady(), ai: aiReady(), push: pushReady(), admin: adminConfigured(), jwt: (process.env.JWT_SECRET || '').length >= 32, app_url: !!process.env.APP_URL, ...(hint ? { hint } : {}) });
     }
+    if (method === 'GET' && path === '/push/key') return json(res, 200, { key: pushReady() ? publicKey() : null });
     if (method === 'POST' && path === '/auth/register') return await register(req, res, b);
     if (method === 'POST' && path === '/auth/login') return await login(req, res, b);
     if (method === 'POST' && path === '/auth/logout') { clearSession(req, res); return json(res, 200, { ok: true }); }
@@ -795,6 +799,8 @@ export default async function handler(req, res) {
     if (method === 'GET' && path === '/notifications') return await myNotifications(req, res, u);
     if (method === 'POST' && path === '/notifications/read') return await readNotifications(req, res, u, b);
     if (method === 'GET' && path === '/players') return await myPlayers(req, res, u);
+    if (method === 'POST' && path === '/push/subscribe') { await limit('push:' + u.id, 30, 3600); if (!(await saveSub(u.id, b.subscription, req.headers['user-agent']))) fail(400, 'Abonnement invalide.'); return json(res, 200, { ok: true }); }
+    if (method === 'POST' && path === '/push/unsubscribe') { await removeSub(u.id, b.endpoint); return json(res, 200, { ok: true }); }
     if ((mm = path.match(/^\/invites\/(i_[A-Za-z0-9_-]{8,20})\/(accept|decline)$/)) && method === 'POST') return await answerInvite(req, res, u, mm[1], mm[2] === 'accept');
     if (method === 'POST' && path === '/games') return await createGame(req, res, u, b);
     if ((mm = path.match(/^\/games\/(ND-[A-Z0-9]{5})(\/[a-z-]+)?$/))) {

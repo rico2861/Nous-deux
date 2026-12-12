@@ -212,3 +212,15 @@ test('notifications : invitation reçue, lue = effacée ; liste de mes joueurs',
   assert.ok(pl.some(p => p.pseudo === b.pseudo && p.games >= 1), 'B est dans mes joueurs');
   assert.equal((await call('X', '/players')).s, 401);
 });
+
+test('push : clé publique et validation des abonnements', async () => {
+  const k = (await call('X', '/push/key')).d;
+  assert.ok('key' in k);
+  assert.equal((await call('X', '/push/subscribe', { subscription: {} })).s, 401, 'connexion obligatoire');
+  const bad = { endpoint: 'https://evil.example.com/x', keys: { p256dh: 'BAAA', auth: 'AAAA' } };
+  assert.equal((await call('A', '/push/subscribe', { subscription: bad })).s, 400, 'service push inconnu refusé');
+  assert.equal((await call('A', '/push/subscribe', { subscription: { endpoint: 'http://fcm.googleapis.com/fcm/send/x', keys: { p256dh: 'B', auth: 'A' } } })).s, 400, 'http refusé');
+  const ok = { endpoint: 'https://fcm.googleapis.com/fcm/send/abc123', keys: { p256dh: 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM', auth: 'tBHItJI5svbpez7KI4CCXg' } };
+  assert.equal((await call('A', '/push/subscribe', { subscription: ok })).s, 200);
+  assert.equal((await call('A', '/push/unsubscribe', { endpoint: ok.endpoint })).s, 200);
+});

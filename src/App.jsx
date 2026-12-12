@@ -6,7 +6,7 @@ import Games from './screens/Games.jsx';
 import MyGames from './screens/MyGames.jsx';
 import Profile from './screens/Profile.jsx';
 import Players from './screens/Players.jsx';
-import { useNotifications, NotifBell, NotifPanel } from './components/Notifications.jsx';
+import { useNotifications, NotifBell, NotifPanel, registerSW, syncPush, disablePush } from './components/Notifications.jsx';
 
 // chargés seulement quand on en a besoin : premier affichage plus rapide
 const loadRoom = () => import('./screens/GameRoom.jsx');
@@ -31,6 +31,9 @@ export default function App() {
   gameRef.current = gameId;
   // notifications en temps réel pour les joueurs (pas pour l'admin)
   const notif = useNotifications(!!me && me.role !== 'admin', gameRef);
+  useEffect(() => { registerSW(); }, []);
+  const meId = me && me.role !== 'admin' ? me.id : null;
+  useEffect(() => { if (meId) syncPush(); }, [meId]); // rattache le téléphone au compte connecté
 
   useEffect(() => {
     api('/auth/me').then(d => { setMe(d.user); setOffline(false); }).catch(() => { setOffline(true); setMeState(m => m ?? null); });
@@ -50,6 +53,7 @@ export default function App() {
   const openGame = id => { setGameId(id); setUrl('?game=' + id); window.scrollTo(0, 0); };
   const closeGame = () => { setGameId(null); setUrl(''); };
   const logout = async () => {
+    try { await disablePush(); } catch { /* rien à faire */ } // plus de notifications pour ce compte sur cet appareil
     try { await api('/auth/logout', {}); } catch { /* déjà déconnecté */ }
     sessionStorage.clear(); setMeState(null); setGameId(null); setTab('home'); setUrl(''); toast('Tu es déconnecté(e). À bientôt !');
   };
