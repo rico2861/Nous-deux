@@ -40,12 +40,12 @@ export default function Admin() {
   return (
     <>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-        <h1 className="title">Tableau de bord</h1><button className="btn ghost sm" onClick={load}>Actualiser</button>
+        <div><h1 className="h1">Tableau de bord</h1><p className="lead">Vue d'ensemble des joueurs, des parties et de toutes les réponses.</p></div><button className="btn ghost sm" onClick={load}>Actualiser</button>
       </div>
       <div className="kpis">
         <div className="kpi hl"><b>{data.games.length}</b><span>parties jouées</span></div>
         <div className="kpi"><b>{data.users.length}</b><span>comptes inscrits</span></div>
-        <div className="kpi"><b>{data.users.filter(u => u.verified).length}</b><span>emails confirmés</span></div>
+        <div className="kpi"><b>{data.games.filter(x => x.g.status === 'done').length}</b><span>parties terminées</span></div>
         <div className="kpi"><b>{stats.answers}</b><span>réponses données</span></div>
         <div className="kpi"><b>{stats.compl != null ? stats.compl + '%' : '–'}</b><span>complicité moyenne</span></div>
         <div className="kpi"><b>{stats.fid != null ? stats.fid + '%' : '–'}</b><span>confiance moyenne</span></div>
@@ -65,7 +65,7 @@ export default function Admin() {
         <div><label className="lbl" htmlFor="am">Jeu</label><select id="am" className="field" value={mode} onChange={e => setMode(e.target.value)}><option value="">Tous les jeux</option>{MODES.map(x => <option key={x.id} value={x.id}>{x.t}</option>)}</select></div>
       </div>
       <div className="card"><h3 style={{ marginBottom: 10 }}>Utilisateurs ({users.length})</h3><div className="users">
-        {users.slice(0, 100).map(u => <div key={u.id}><b>{u.prenom} {u.nom}{u.role === 'admin' ? ' · admin' : ''}</b><span className="small">{u.games} partie{u.games > 1 ? 's' : ''}</span><small>{u.email}{u.verified ? '' : ' (non confirmé)'} · {u.city || 'ville non renseignée'} · inscrit le {new Date(u.createdAt).toLocaleDateString('fr-FR')}</small></div>)}
+        {users.slice(0, 100).map(u => <div key={u.id}><b>{u.prenom} {u.nom}{u.role === 'admin' ? ' · admin' : ''}</b><span className="small">{u.games} partie{u.games > 1 ? 's' : ''}</span><small>{u.email} · {u.city || 'ville non renseignée'} · inscrit le {new Date(u.createdAt).toLocaleDateString('fr-FR')}</small></div>)}
         {!users.length && <p className="small">Aucun compte.</p>}
       </div></div>
       <h3 className="sect">Parties ({games.length})</h3>

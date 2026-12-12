@@ -6,11 +6,11 @@ Jeux de couple en direct : chacun joue sur son téléphone, les réponses se ré
 
 **Fonctions :**
 - comptes avec prénom, nom, email et mot de passe (bcrypt), session dans un cookie sécurisé ;
-- confirmation de l'email, mot de passe oublié par email ;
+- pas de confirmation d'email : compte prêt tout de suite, email de bienvenue ; mot de passe oublié par email ;
 - parties avec un code unique (`ND-XXXXX`), lien d'invitation qui fait entrer directement dans la partie, invitation par email ;
 - suivi en direct (rafraîchissement toutes les 1,5 s) ; on ne voit la réponse de l'autre qu'après avoir répondu ;
 - scores (complicité, fidélité, connaissance), analyse intelligente avec l'API Claude (facultatif), résultats envoyés par email ;
-- un seul administrateur, défini par `ADMIN_EMAIL` : tableau de bord, recherche, statistiques, toutes les réponses.
+- un compte administrateur dédié (`ADMIN_EMAIL` + `ADMIN_PASSWORD`) : tableau de bord, recherche, statistiques, toutes les réponses.
 
 ## Technologies
 
@@ -52,7 +52,8 @@ Sans `DATABASE_URL`, une vraie base Postgres tourne en mémoire (PGlite) : prati
 | --- | --- |
 | `DATABASE_URL` | la connexion Supabase (étape 2) |
 | `JWT_SECRET` | 32 caractères aléatoires ou plus (`openssl rand -base64 48`) |
-| `ADMIN_EMAIL` | ton email : ce compte sera le seul administrateur |
+| `ADMIN_EMAIL` | l'email du compte administrateur (ex. `admin@nous-deux.app`) |
+| `ADMIN_PASSWORD` | son mot de passe (10 caractères minimum) |
 | `APP_URL` | l'adresse du site, ex. `https://nous-deux.vercel.app` |
 | `SMTP_HOST` | `smtp.gmail.com` |
 | `SMTP_PORT` | `587` |
@@ -63,7 +64,7 @@ Sans `DATABASE_URL`, une vraie base Postgres tourne en mémoire (PGlite) : prati
 | `ANTHROPIC_API_KEY` | facultatif, pour l'analyse intelligente |
 
 4. **Deployments > Redeploy** pour prendre en compte les variables.
-5. Inscris-toi sur le site avec l'email `ADMIN_EMAIL`, puis clique le lien reçu par email : le bouton **Tableau de bord** apparaît.
+5. Connecte-toi sur le site avec `ADMIN_EMAIL` et `ADMIN_PASSWORD` : tu arrives sur le **Tableau de bord**. Les comptes joueurs n'ont jamais accès à l'admin.
 
 Vérification rapide : `https://ton-site/api/health` indique si la base, l'email, l'IA et l'admin sont prêts.
 
@@ -73,8 +74,9 @@ Vérification rapide : `https://ton-site/api/health` indique si la base, l'email
 
 - Les secrets restent dans les variables d'environnement, jamais dans le code (`.env` est ignoré par Git).
 - Mots de passe hachés avec bcrypt ; sessions en cookie `HttpOnly`, `Secure`, `SameSite=Lax`, invalidées après un changement de mot de passe.
-- Le rôle admin est vérifié côté serveur : il faut l'email `ADMIN_EMAIL` **et** que cet email soit confirmé.
+- Rôles vérifiés côté serveur : `user` pour tous les joueurs, `admin` uniquement pour le compte défini par `ADMIN_EMAIL` + `ADMIN_PASSWORD`.
+- Sans « Se souvenir de moi », la session et les données de l'onglet sont effacées à la fermeture du navigateur.
 - Limites d'essais sur la connexion, l'inscription, les emails et l'analyse (stockées en base, partagées entre les serveurs).
 - Réponses enregistrées de façon atomique : impossible de répondre deux fois ou de voir la réponse de l'autre avant d'avoir répondu.
-- Emails : confirmation, bienvenue, mot de passe oublié, alerte de changement de mot de passe, invitation, résultats.
+- Emails : bienvenue, mot de passe oublié, alerte de changement de mot de passe, invitation, résultats.
 - Les écritures n'acceptent que du JSON venant du site lui-même (protection CSRF).

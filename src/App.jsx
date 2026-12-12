@@ -1,7 +1,8 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { api, normId, setUrl, store, useToast, Icon } from './lib.jsx';
+import { api, normId, setUrl, store, useToast, Icon, Avatar } from './lib.jsx';
 import Auth from './screens/Auth.jsx';
-import Discover from './screens/Discover.jsx';
+import Home from './screens/Home.jsx';
+import Games from './screens/Games.jsx';
 import MyGames from './screens/MyGames.jsx';
 import Profile from './screens/Profile.jsx';
 
@@ -9,63 +10,85 @@ import Profile from './screens/Profile.jsx';
 const loadRoom = () => import('./screens/GameRoom.jsx');
 const GameRoom = lazy(loadRoom);
 const Admin = lazy(() => import('./screens/Admin.jsx'));
-const Wait = () => <div className="shell"><div className="skeleton" /><div className="skeleton short" /></div>;
+const Wait = () => <div className="page"><div className="skeleton" /><div className="skeleton short" /></div>;
 
 const params = new URLSearchParams(location.search);
 
 export default function App() {
   const toast = useToast();
-  // profil gardé en mémoire : l'app s'affiche tout de suite, puis se met à jour en arrière-plan
+  // profil gardé pour l'onglet en cours seulement (effacé à la fermeture de la fenêtre)
   const [me, setMeState] = useState(() => store.get('nd-me', undefined) || undefined); // undefined = chargement
   const setMe = u => { setMeState(u); store.set('nd-me', u || null); };
-  const [online, setOnline] = useState(true);
-  const [tab, setTab] = useState('discover');
+  const [tab, setTab] = useState(() => store.get('nd-tab', 'home'));
   const [gameId, setGameId] = useState(null);
   const [invite, setInvite] = useState(() => normId(params.get('game') || location.hash.slice(1)));
   const [resetToken, setResetToken] = useState(params.get('reset'));
+  const [offline, setOffline] = useState(false);
 
   useEffect(() => {
-    if (params.get('verified') === '1') { toast('Email confirmé, merci !'); setUrl(''); }
-    if (params.get('verified') === '0') { toast('Ce lien de confirmation a expiré.', false); setUrl(''); }
-    api('/auth/me').then(d => setMe(d.user)).catch(() => { setOnline(false); setMeState(m => m ?? null); });
+    api('/auth/me').then(d => { setMe(d.user); setOffline(false); }).catch(() => { setOffline(true); setMeState(m => m ?? null); });
     const idle = window.requestIdleCallback || (f => setTimeout(f, 1200));
     idle(() => loadRoom()); // prépare l'écran de partie en avance
-  }, [toast]); // eslint-disable-line react-hooks/exhaustive-deps
+    const on = () => setOffline(false), off = () => setOffline(true);
+    addEventListener('online', on); addEventListener('offline', off);
+    return () => { removeEventListener('online', on); removeEventListener('offline', off); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // l'écran d'ouverture s'efface dès qu'on sait quoi afficher
   useEffect(() => { if (me !== undefined) window.__hideSplash?.(); }, [me]);
-
   // une invitation ouvre directement la partie une fois connecté
   useEffect(() => { if (me && invite) { setGameId(invite); setInvite(null); } }, [me, invite]);
 
+  const go = t => { setTab(t); store.set('nd-tab', t); window.scrollTo(0, 0); };
   const openGame = id => { setGameId(id); setUrl('?game=' + id); window.scrollTo(0, 0); };
   const closeGame = () => { setGameId(null); setUrl(''); };
-  const logout = async () => { try { await api('/auth/logout', {}); } catch { /* déjà déconnecté */ } setMe(null); setGameId(null); setTab('discover'); setUrl(''); toast('À bientôt'); };
+  const logout = async () => {
+    try { await api('/auth/logout', {}); } catch { /* déjà déconnecté */ }
+    sessionStorage.clear(); setMeState(null); setGameId(null); setTab('home'); setUrl(''); toast('Tu es déconnecté(e). À bientôt !');
+  };
 
   if (me === undefined) return null; // l'écran d'ouverture reste affiché
-  if (!me || resetToken) return <Auth invite={invite} resetToken={resetToken} online={online} onDone={u => { setMe(u); setResetToken(null); setUrl(''); window.scrollTo(0, 0); }} />;
+  if (!me || resetToken) return <Auth invite={invite} resetToken={resetToken} offline={offline} onDone={u => { setMe(u); setResetToken(null); setUrl(''); const t = u.role === 'admin' ? 'admin' : 'home'; store.set('nd-tab', t); setTab(t); window.scrollTo(0, 0); }} />;
   if (gameId) return <Suspense fallback={<Wait />}><GameRoom key={gameId} id={gameId} me={me} onExit={closeGame} onOpen={openGame} /></Suspense>;
 
-  const tabs = [
-    ['discover', 'Jouer', Icon.flame],
-    ['games', 'Parties', Icon.chat],
-    ...(me.role === 'admin' ? [['admin', 'Admin', Icon.chart]] : []),
-    ['profile', 'Profil', Icon.user],
-  ];
+  const admin = me.role === 'admin';
+  const nav = admin
+    ? [['admin', 'Tableau de bord', Icon.chart], ['games', 'Les jeux', Icon.grid], ['profile', 'Compte', Icon.user]]
+    : [['home', 'Accueil', Icon.home], ['games', 'Les jeux', Icon.grid], ['parties', 'Mes parties', Icon.list], ['profile', 'Profil', Icon.user]];
+  const current = nav.some(n => n[0] === tab) ? tab : nav[0][0];
+
   return (
-    <>
-      <div className={'shell' + (tab === 'admin' ? ' wide' : '')}>
-        <header className="topbar"><span className="brand">Nous deux</span><span className={'live ' + (online ? 'ok' : 'bad')}><i />{online ? 'En ligne' : 'Hors ligne'}</span></header>
-        <main className="fade" key={tab}>
-          {tab === 'discover' && <Discover me={me} onOpen={openGame} />}
-          {tab === 'games' && <MyGames onOpen={openGame} goPlay={() => setTab('discover')} />}
-          {tab === 'profile' && <Profile me={me} setMe={setMe} onLogout={logout} />}
-          {tab === 'admin' && me.role === 'admin' && <Suspense fallback={<div className="skeleton" />}><Admin /></Suspense>}
+    <div className="app">
+      <aside className="side" aria-label="Menu">
+        <div className="side-brand"><span className="logo-mark"><Icon.heart /></span><span className="brand">Nous deux</span></div>
+        <nav>{nav.map(([id, label, Ic]) => (
+          <button key={id} className="side-link" aria-current={current === id ? 'page' : undefined} onClick={() => go(id)}><Ic />{label}</button>
+        ))}</nav>
+        <div className="side-user">
+          <Avatar id={me.id} name={me.prenom} />
+          <div className="who"><b>{me.prenom} {me.nom}</b><span>{admin ? 'Administrateur' : 'Joueur'}</span></div>
+          <button className="icon-btn" onClick={logout} aria-label="Se déconnecter" title="Se déconnecter"><Icon.logout /></button>
+        </div>
+      </aside>
+
+      <div className="main">
+        <header className="mtop">
+          <div className="side-brand"><span className="logo-mark"><Icon.heart /></span><span className="brand">Nous deux</span></div>
+          <button className="avatar-btn" onClick={() => go('profile')} aria-label="Mon profil"><Avatar id={me.id} name={me.prenom} /></button>
+        </header>
+        {offline && <div className="offline">Connexion perdue. Les données se mettront à jour dès le retour du réseau.</div>}
+        <main className="page fade" key={current}>
+          {current === 'home' && <Home me={me} onOpen={openGame} goGames={() => go('games')} />}
+          {current === 'games' && <Games onOpen={openGame} canPlay={!admin} />}
+          {current === 'parties' && <MyGames onOpen={openGame} goPlay={() => go('games')} />}
+          {current === 'profile' && <Profile me={me} setMe={setMe} onLogout={logout} />}
+          {current === 'admin' && admin && <Suspense fallback={<div className="skeleton" />}><Admin /></Suspense>}
         </main>
       </div>
-      <div className="tabbar"><nav aria-label="Navigation">{tabs.map(([id, label, Ic]) => (
-        <button key={id} aria-current={tab === id ? 'page' : undefined} onClick={() => { setTab(id); window.scrollTo(0, 0); }}><Ic />{label}</button>
-      ))}</nav></div>
-    </>
+
+      <nav className="tabbar" aria-label="Navigation">{nav.map(([id, label, Ic]) => (
+        <button key={id} aria-current={current === id ? 'page' : undefined} onClick={() => go(id)}><Ic /><span>{label.replace('Tableau de bord', 'Admin').replace('Mes parties', 'Parties').replace('Les jeux', 'Jeux')}</span></button>
+      ))}</nav>
+    </div>
   );
 }

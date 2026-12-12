@@ -3,7 +3,7 @@
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
 import { q, one, all, hit, db } from '../lib/db.js';
-import { currentUser, setSession, clearSession, publicUser, roleOf, adminEmail, toUser } from '../lib/auth.js';
+import { currentUser, setSession, clearSession, publicUser, roleOf, adminEmail, adminConfigured, toUser } from '../lib/auth.js';
 import { sendMail, templates, mailReady } from '../lib/mail.js';
 import { analyze, aiReady } from '../lib/ai.js';
 import { MODE, compute, titleFor, validAnswer } from '../shared/content.js';
@@ -73,16 +73,17 @@ async function register(req, res, b) {
   const pw = typeof b.password === 'string' ? b.password : '';
   if (pw.length < 8 || pw.length > 128) fail(400, 'Le mot de passe doit faire entre 8 et 128 caractères.');
   if (!b.consent) fail(400, 'Il faut accepter les conditions pour continuer.');
+  if (adminEmail() && email === adminEmail()) fail(409, 'Cet email est réservé. Choisis-en un autre.');
   const id = 'u_' + crypto.randomBytes(9).toString('base64url');
   const row = await one(
-    `insert into nous_deux.users (id, prenom, nom, email, city, hash, verified, created_at, pw_at)
-     values ($1, $2, $3, $4, $5, $6, false, $7, $7) on conflict (email) do nothing returning *`,
+    `insert into nous_deux.users (id, prenom, nom, email, city, hash, verified, role, created_at, pw_at)
+     values ($1, $2, $3, $4, $5, $6, true, 'user', $7, $7) on conflict (email) do nothing returning *`,
     [id, prenom, nom, email, city, await bcrypt.hash(pw, 11), now()],
   );
   if (!row) fail(409, 'Un compte existe déjà avec cet email.');
   const u = toUser(row);
-  await setSession(req, res, u.id);
-  const mailed = await sendVerify(req, u);
+  await setSession(req, res, u.id, !!b.remember);
+  const mailed = await mailSafe(u.email, templates.welcome(u));
   json(res, 201, { user: publicUser(u), mailed });
 }
 
@@ -90,18 +91,44 @@ async function login(req, res, b) {
   const email = str(b.email, 200, 'L\'email').toLowerCase();
   await limit('login:' + ip(req), 30, 600);
   await limit('login:' + email, 6, 300, 'Trop d\'essais pour ce compte. Patiente 5 minutes.');
+  const password = String(b.password || '');
+  if (adminConfigured() && email === adminEmail()) {
+    const admin = await adminLogin(email, password);
+    if (!admin) fail(401, 'Email ou mot de passe incorrect.');
+    await setSession(req, res, admin.id, false); // session admin : jamais mémorisée
+    return json(res, 200, { user: publicUser(admin) });
+  }
   const u = toUser(await one('select * from nous_deux.users where email = $1', [email]));
-  const ok = await bcrypt.compare(String(b.password || ''), u ? u.hash : await dummyHash());
+  const ok = await bcrypt.compare(password, u ? u.hash : await dummyHash());
   if (!u || !ok) fail(401, 'Email ou mot de passe incorrect.');
-  await setSession(req, res, u.id);
+  await setSession(req, res, u.id, !!b.remember);
   json(res, 200, { user: publicUser(u) });
+}
+
+// Le compte administrateur est défini par ADMIN_EMAIL + ADMIN_PASSWORD (variables Vercel) :
+// il est créé au premier login, et son mot de passe suit toujours la variable.
+async function adminLogin(email, password) {
+  const expected = Buffer.from(process.env.ADMIN_PASSWORD || '');
+  const given = Buffer.from(password);
+  const ok = given.length === expected.length && crypto.timingSafeEqual(given, expected);
+  await dummyHash(); // même durée que pour un mauvais mot de passe
+  if (!ok) return null;
+  let row = await one('select * from nous_deux.users where email = $1', [email]);
+  if (!row) {
+    row = await one(`insert into nous_deux.users (id, prenom, nom, email, city, hash, verified, role, created_at, pw_at)
+      values ($1, 'Admin', 'Nous deux', $2, '', $3, true, 'admin', $4, $4) returning *`,
+      ['u_admin_' + crypto.randomBytes(6).toString('base64url'), email, await bcrypt.hash(password, 11), now()]);
+  } else if (row.role !== 'admin') {
+    row = await one(`update nous_deux.users set role = 'admin', hash = $2 where id = $1 returning *`, [row.id, await bcrypt.hash(password, 11)]);
+  }
+  return toUser(row);
 }
 
 async function forgot(req, res, b) {
   const email = str(b.email, 200, 'L\'email').toLowerCase();
   await limit('forgot:' + email, 3, 3600); await limit('forgot:' + ip(req), 10, 3600);
   const u = toUser(await one('select * from nous_deux.users where email = $1', [email]));
-  if (u) {
+  if (u && u.role !== 'admin') {
     const t = await makeToken('reset', u.id, 3600);
     await mailSafe(u.email, templates.reset(u, `${baseUrl(req)}/?reset=${t}`));
   }
@@ -115,7 +142,7 @@ async function reset(req, res, b) {
   const id = await useToken('reset', t);
   if (!id) fail(400, 'Ce lien a expiré ou a déjà servi. Refais une demande.');
   // le lien prouve l'accès à la boîte mail : l'email est aussi confirmé
-  const u = toUser(await one('update nous_deux.users set hash = $2, pw_at = $3, verified = true where id = $1 returning *', [id, await bcrypt.hash(pw, 11), now()]));
+  const u = toUser(await one(`update nous_deux.users set hash = $2, pw_at = $3, verified = true where id = $1 and role <> 'admin' returning *`, [id, await bcrypt.hash(pw, 11), now()]));
   if (!u) fail(400, 'Compte introuvable.');
   await setSession(req, res, id);
   await mailSafe(u.email, templates.passwordChanged(u));
@@ -230,9 +257,9 @@ async function startGame(req, res, u, id) {
 async function invite(req, res, u, id, b) {
   const g = await loadGame(id);
   if (!(await one('select 1 from nous_deux.players where game_id = $1 and user_id = $2', [id, u.id]))) fail(403, 'Tu ne fais pas partie de cette partie.');
-  if (!u.verified) fail(403, 'Confirme d\'abord ton email pour pouvoir envoyer des invitations.');
   const to = str(b.email, 200, 'L\'email').toLowerCase();
   if (!EMAIL_RE.test(to)) fail(400, 'Cet email ne semble pas valide.');
+  if (to === u.email) fail(400, 'Ça, c\'est ton propre email : écris celui de la personne à inviter.');
   if (!mailReady()) fail(503, 'L\'envoi d\'emails n\'est pas configuré sur le serveur.');
   await limit('invite:' + u.id, 15, 24 * 3600, 'Limite d\'invitations atteinte pour aujourd\'hui.');
   const m = MODE[g.mode];
@@ -263,7 +290,7 @@ async function emailResults(req, res, u, id) {
   const an = await one('select data from nous_deux.analyses where game_id = $1', [id]);
   const rows = r.per.length ? r.per : r.pairs.map(x => ({ n: `${x.a} et ${x.b}`, v: x.pct }));
   const names = pl.map(x => x.name).join(' et ');
-  const users = await all('select * from nous_deux.users where id = any($1::text[]) and verified', [pl.map(p => p.id)]);
+  const users = await all('select * from nous_deux.users where id = any($1::text[])', [pl.map(p => p.id)]);
   let sent = 0;
   for (const row of users) {
     const pu = toUser(row);
@@ -292,7 +319,7 @@ async function adminOverview(req, res) {
   }));
   const users = (await all(
     `select u.*, (select count(*)::int from nous_deux.players p where p.user_id = u.id) as games
-     from nous_deux.users u order by u.created_at desc limit 1000`)).map(r => ({ ...publicUser(toUser(r)), games: r.games }));
+     from nous_deux.users u where u.role <> 'admin' order by u.created_at desc limit 1000`)).map(r => ({ ...publicUser(toUser(r)), games: r.games }));
   json(res, 200, { games: out, users });
 }
 
@@ -315,7 +342,7 @@ export default async function handler(req, res) {
       const t0 = Date.now();
       try { await db(); await one('select 1 as ok'); database = true; } catch (e) { error = e.message; code = e.code; }
       // toujours 200 : la page reste lisible pour diagnostiquer (aucun secret n'est affiché)
-      return json(res, 200, { ok: database, database, ms: Date.now() - t0, mail: mailReady(), ai: aiReady(), admin: !!adminEmail(), jwt: (process.env.JWT_SECRET || '').length >= 32, app_url: !!process.env.APP_URL, ...(error ? { error, code } : {}) });
+      return json(res, 200, { ok: database, database, ms: Date.now() - t0, mail: mailReady(), ai: aiReady(), admin: adminConfigured(), jwt: (process.env.JWT_SECRET || '').length >= 32, app_url: !!process.env.APP_URL, ...(error ? { error, code } : {}) });
     }
     if (method === 'POST' && path === '/auth/register') return await register(req, res, b);
     if (method === 'POST' && path === '/auth/login') return await login(req, res, b);

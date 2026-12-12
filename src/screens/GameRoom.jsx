@@ -40,8 +40,8 @@ export default function GameRoom({ id, me, onExit, onOpen }) {
     return () => { stop = true; clearTimeout(t); };
   }, [id, apply]);
 
-  if (err) return <div className="shell"><Top title="Partie" sub={id} onBack={onExit} /><div className="empty"><p className="err">{err}</p><button className="btn" onClick={onExit}>Retour</button></div></div>;
-  if (!view) return <div className="shell"><Top title="Chargement…" sub={id} onBack={onExit} /><p className="pulse" style={{ textAlign: 'center', marginTop: 60 }}>Connexion à la partie…</p></div>;
+  if (err) return <div className="room"><Top title="Partie" sub={id} onBack={onExit} /><div className="empty"><p className="err">{err}</p><button className="btn" onClick={onExit}>Retour</button></div></div>;
+  if (!view) return <div className="room"><Top title="Chargement…" sub={id} onBack={onExit} /><p className="pulse" style={{ textAlign: 'center', marginTop: 60 }}>Connexion à la partie…</p></div>;
 
   const { game: G, players } = view;
   const m = MODE[G.mode], N = G.qs.length;
@@ -62,12 +62,12 @@ export default function GameRoom({ id, me, onExit, onOpen }) {
 
   /* ----- salle d'attente ----- */
   if (G.status === 'lobby') return (
-    <div className="shell">{top}<Lobby G={G} players={players} me={me} mail={view.mail} onStart={async () => { try { apply(await api(`/games/${id}/start`, {})); } catch (x) { toast(x.message, false); } }} /></div>
+    <div className="room">{top}<Lobby G={G} players={players} me={me} mail={view.mail} onStart={async () => { try { apply(await api(`/games/${id}/start`, {})); } catch (x) { toast(x.message, false); } }} /></div>
   );
 
   /* ----- résultats ----- */
   if (idx >= N) return (
-    <div className="shell">{top}
+    <div className="room">{top}
       <Results G={G} players={players} view={view} me={me} has={has} valOf={valOf} label={label} aiBusy={aiBusy} aiErr={aiErr}
         onAI={async () => { setAiBusy(true); setAiErr(''); try { const d = await api(`/games/${id}/analyze`, {}); setView(v => ({ ...v, analysis: d.analysis })); } catch (x) { setAiErr(x.message); } setAiBusy(false); }}
         onMail={async () => { try { const d = await api(`/games/${id}/email-results`, {}); toast(d.sent ? 'Résultats envoyés par email' : 'Personne n\'a encore confirmé son email', !!d.sent); } catch (x) { toast(x.message, false); } }}
@@ -103,21 +103,21 @@ export default function GameRoom({ id, me, onExit, onOpen }) {
       const opts = m.k === 'who' ? players.map(p => ({ v: p.id, t: p.name })) : it.o.map((t, k) => ({ v: k, t }));
       body = <div className="opts">{opts.map(o => <button key={o.v} className="opt" onClick={() => answer(o.v)}>{o.t}</button>)}</div>;
     }
-    return <div className="shell">{top}{progress}{qcard}{body}{waiting}</div>;
+    return <div className="room">{top}{progress}{qcard}{body}{waiting}</div>;
   }
 
   const all = players.length > 1 && players.every(p => has(p, i));
   if (!all) return (
-    <div className="shell">{top}{progress}{qcard}
+    <div className="room">{top}{progress}{qcard}
       <div className="card"><span className="small">Ta réponse</span><p style={{ margin: '4px 0 0', fontWeight: 800 }}>{label(i, valOf(mine, i))}</p></div>
       {players.length < 2 ? <p className="small" style={{ marginTop: 16 }}>En attente d'un autre joueur. Partage le code {G.id}.</p> : waiting}
       <div className="row"><button className="btn ghost" onClick={() => setIdx(i + 1)}>Continuer sans attendre</button></div>
     </div>
   );
-  if (players.some(p => p.id !== me.id && p.ans?.[i] == null)) return <div className="shell">{top}{progress}<p className="pulse" style={{ textAlign: 'center', marginTop: 50 }}>Révélation des réponses…</p></div>;
+  if (players.some(p => p.id !== me.id && p.ans?.[i] == null)) return <div className="room">{top}{progress}<p className="pulse" style={{ textAlign: 'center', marginTop: 50 }}>Révélation des réponses…</p></div>;
 
   return (
-    <div className="shell">{top}{progress}{qcard}
+    <div className="room">{top}{progress}{qcard}
       <Reveal G={G} m={m} i={i} it={it} players={players} valOf={valOf} label={label} targetOf={targetOf} cheered={cheered} />
       <div className="row" style={{ marginTop: 16 }}><button className="btn" onClick={() => setIdx(i + 1)}>{i + 1 < N ? 'Question suivante' : 'Voir les résultats'}</button></div>
     </div>
@@ -129,7 +129,7 @@ function Top({ title, sub, onBack, online = true }) {
     <header className="room-top">
       <button className="back" onClick={onBack} aria-label="Retour"><Icon.back /></button>
       <div className="t">{title}<small>{sub}</small></div>
-      <span className={'live ' + (online ? 'ok' : 'bad')}><i />{online ? 'En direct' : 'Hors ligne'}</span>
+      {!online && <span className="live bad"><i />Hors ligne</span>}
     </header>
   );
 }
@@ -164,7 +164,11 @@ function Lobby({ G, players, me, mail, onStart }) {
     <div style={{ textAlign: 'center' }} className="fade">
       <h1 className="title">Ta partie est prête</h1>
       <div className="code">{G.id}</div>
-      <p style={{ color: 'var(--mute)', margin: '0 0 14px' }}>Invite ton amour : en ouvrant le lien, il ou elle entre directement dans la partie.</p>
+      <ol className="steps mini">
+        <li className={players.length > 1 ? 'ok' : 'now'}><span>1</span><div><b>Invite ton amour</b><p>En ouvrant le lien, il ou elle entre directement dans la partie.</p></div></li>
+        <li className={players.length > 1 ? 'now' : ''}><span>2</span><div><b>Attends son arrivée</b><p>Son prénom s'affiche ici dès qu'il ou elle a rejoint.</p></div></li>
+        <li><span>3</span><div><b>Lancez la partie</b><p>Répondez chacun en secret, les réponses se dévoilent ensemble.</p></div></li>
+      </ol>
       <button className="btn full" onClick={share}>Envoyer l'invitation</button>
       {mail && <form className="join" style={{ marginTop: 12 }} onSubmit={invite} noValidate>
         <label htmlFor="inv" style={{ position: 'absolute', left: -9999 }}>Email de la personne à inviter</label>

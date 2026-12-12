@@ -15,10 +15,29 @@ export async function api(path, body, method) {
 }
 
 /* ---------- petits outils ---------- */
+// Mémoire de l'onglet seulement : tout est effacé quand on ferme la fenêtre.
 export const store = {
-  get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* stockage indisponible */ } },
+  get(k, d) { try { return JSON.parse(sessionStorage.getItem(k)) ?? d; } catch { return d; } },
+  set(k, v) { try { sessionStorage.setItem(k, JSON.stringify(v)); } catch { /* stockage indisponible */ } },
 };
+// Anciennes données gardées par les versions précédentes : on les efface.
+try { ['nd-me', 'nd-email'].forEach(k => localStorage.removeItem(k)); Object.keys(localStorage).filter(k => k.startsWith('nd-v-')).forEach(k => localStorage.removeItem(k)); } catch { /* ignore */ }
+
+// Fiche de chaque jeu pour le catalogue : catégorie, durée, nombre de questions.
+export const META = {
+  fid: { cat: 'Confiance', min: 6, q: 10, how: 'Chacun dit ce qu\'il ferait dans 10 situations délicates. Score de fidélité pour chacun.' },
+  know: { cat: 'Connaissance', min: 7, q: 10, how: 'Réponds pour toi, puis devine la réponse de l\'autre. Qui connaît le mieux l\'autre ?' },
+  q36: { cat: 'Intime', min: 25, q: 12, how: 'Questions ouvertes, de plus en plus personnelles. Prenez le temps de lire les réponses.' },
+  truth: { cat: 'Soirée', min: 15, q: 8, how: 'Vérités et petits défis. Écris ta réponse ou raconte comment tu as relevé le défi.' },
+  never: { cat: 'Soirée', min: 5, q: 10, how: '« Je n\'ai jamais… » : avoue si tu l\'as déjà fait. Les surprises sont garanties.' },
+  sync: { cat: 'Complicité', min: 5, q: 10, how: 'Vos goûts et vos envies. Chaque réponse identique fait monter votre score.' },
+  who: { cat: 'Complicité', min: 5, q: 10, how: 'Chacun désigne qui est le plus jaloux, le plus têtu… Êtes-vous d\'accord ?' },
+  blind: { cat: 'Souvenirs', min: 8, q: 8, how: 'Écris un titre de chanson pour chaque moment. Même chanson = point gagné.' },
+  compli: { cat: 'Tendresse', min: 8, q: 8, how: 'Un compliment précis et sincère à chaque question. Interdit de faire générique.' },
+  emoji: { cat: 'Texto', min: 5, q: 8, how: 'Décris un souvenir ou une envie uniquement avec des emojis.' },
+  riddle: { cat: 'Réflexion', min: 6, q: 10, how: 'Dix devinettes : le plus vif et le plus juste gagne.' },
+};
+export const CATS = ['Tous', ...new Set(Object.values(META).map(m => m.cat))];
 const COLORS = ['#ff5a6e', '#2f7a57', '#c98a00', '#4a6fa5', '#a0527a', '#3a8f8a', '#8a6d3b', '#6b5ca5'];
 export const colorOf = id => COLORS[[...String(id)].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length];
 export const greet = () => { const h = new Date().getHours(); return h < 12 ? 'Bonjour' : h < 18 ? 'Bon après-midi' : 'Bonsoir'; };
@@ -97,4 +116,13 @@ export const Icon = {
   heart: () => <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 21s-7.5-4.6-9.6-9.3C.9 8.2 3 4.5 6.6 4.5c2.1 0 3.6 1.2 4.4 2.6.8-1.4 2.3-2.6 4.4-2.6 3.6 0 5.7 3.7 4.2 7.2C19.5 16.4 12 21 12 21z" /></svg>,
   prev: () => <I><path d="M9 14l-5-5 5-5" /><path d="M4 9h11a5 5 0 0 1 0 10h-3" /></I>,
   chev: () => <I><path d="M9 5l7 7-7 7" /></I>,
+  home: () => <I><path d="M3 11l9-7 9 7" /><path d="M5 10v10h14V10" /><path d="M10 20v-6h4v6" /></I>,
+  grid: () => <I><rect x="3" y="3" width="7" height="7" rx="2" /><rect x="14" y="3" width="7" height="7" rx="2" /><rect x="3" y="14" width="7" height="7" rx="2" /><rect x="14" y="14" width="7" height="7" rx="2" /></I>,
+  logout: () => <I><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3" /><path d="M10 17l-5-5 5-5" /><path d="M5 12h11" /></I>,
+  clock: () => <I><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></I>,
+  users: () => <I><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c1-3.5 3.6-5.5 6.5-5.5s5.5 2 6.5 5.5" /><path d="M16 4.5a3.5 3.5 0 0 1 0 7" /><path d="M18.5 14.8c1.6.8 2.6 2.6 3 5.2" /></I>,
+  list: () => <I><path d="M9 6h11M9 12h11M9 18h11" /><circle cx="4.5" cy="6" r="1" /><circle cx="4.5" cy="12" r="1" /><circle cx="4.5" cy="18" r="1" /></I>,
+  search: () => <I><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></I>,
+  check: () => <I><path d="M5 12l5 5 9-10" /></I>,
+  shield: () => <I><path d="M12 3l8 3v6c0 4.5-3.3 8.3-8 9-4.7-.7-8-4.5-8-9V6z" /><path d="M9 12l2 2 4-4" /></I>,
 };

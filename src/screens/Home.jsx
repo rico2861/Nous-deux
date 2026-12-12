@@ -1,0 +1,112 @@
+import { useRef, useState } from 'react';
+import { MODES, pickQs } from '../../shared/content.js';
+import { api, ART, META, normId, greet, store, useToast, Icon } from '../lib.jsx';
+
+// Accueil du joueur : guide en 3 étapes, cartes de jeux à faire glisser, rejoindre avec un code.
+export default function Home({ me, onOpen, goGames }) {
+  const toast = useToast();
+  const [i, setI] = useState(0);
+  const [dx, setDx] = useState(0);
+  const [drag, setDrag] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [code, setCode] = useState('');
+  const [codeErr, setCodeErr] = useState('');
+  const [guide, setGuide] = useState(() => !store.get('nd-guide-closed', false));
+  const start = useRef(null);
+  const n = MODES.length, m = MODES[i % n], next = MODES[(i + 1) % n];
+
+  const move = d => { setDx(0); setI(x => (x + d + n) % n); };
+  async function play(mode) {
+    if (busy) return; setBusy(true);
+    try { const d = await api('/games', { mode, qs: pickQs(mode) }); onOpen(d.game.id); }
+    catch (x) { toast(x.message, false); }
+    finally { setBusy(false); }
+  }
+  function join(e) {
+    e.preventDefault();
+    const id = normId(code);
+    if (!id) return setCodeErr('Ce code ne semble pas valide. Il ressemble à ND-7K3QP.');
+    setCodeErr(''); onOpen(id);
+  }
+  const onDown = e => { if (e.target.closest('button')) return; start.current = e.clientX; setDrag(true); e.currentTarget.setPointerCapture?.(e.pointerId); };
+  const onMove = e => { if (start.current != null) setDx(e.clientX - start.current); };
+  const onUp = () => {
+    if (start.current == null) return; start.current = null; setDrag(false);
+    if (dx > 90) { const id = m.id; setDx(600); setTimeout(() => { setDx(0); play(id); }, 220); }
+    else if (dx < -90) { setDx(-600); setTimeout(() => move(1), 220); }
+    else setDx(0);
+  };
+
+  return (
+    <>
+      <section className="hero-hello">
+        <p className="eyebrow">{greet()}, {me.prenom}</p>
+        <h1 className="h1">À quoi on joue ce soir ?</h1>
+        <p className="lead">Choisis un jeu, invite ton amour, et répondez chacun de votre côté. Vos réponses se dévoilent quand vous avez tous les deux répondu.</p>
+      </section>
+
+      {guide && (
+        <section className="guide card" aria-label="Comment ça marche">
+          <div className="guide-head"><h2 className="h3">Comment ça marche</h2><button className="link sm" onClick={() => { setGuide(false); store.set('nd-guide-closed', true); }}>Masquer</button></div>
+          <ol className="steps">
+            <li><span>1</span><div><b>Choisis un jeu</b><p>Glisse la carte vers la droite, ou parcours la liste complète.</p></div></li>
+            <li><span>2</span><div><b>Invite ton amour</b><p>Envoie le lien : il ou elle entre directement dans la partie.</p></div></li>
+            <li><span>3</span><div><b>Jouez et découvrez</b><p>Chacun répond en secret, puis vous comparez vos réponses et votre score.</p></div></li>
+          </ol>
+        </section>
+      )}
+
+      <div className="home-grid">
+        <section aria-label="Jeu à la une">
+          <div className="deck" tabIndex={0} onKeyDown={e => { if (e.key === 'ArrowRight') move(1); if (e.key === 'ArrowLeft') move(-1); }} aria-label="Jeux : flèches pour changer, glisse à droite pour jouer" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
+            <GameCard m={next} back />
+            <GameCard m={m} style={{ transform: `translateX(${dx}px) rotate(${dx / 18}deg)` }} dragging={drag} stamp={dx} onPlay={() => play(m.id)} busy={busy} />
+          </div>
+          <div className="deckctl">
+            <button className="round" onClick={() => move(-1)} aria-label="Jeu précédent"><Icon.prev /></button>
+            <button className="round big" onClick={() => play(m.id)} aria-label={'Jouer à ' + m.t} disabled={busy}><Icon.heart /></button>
+            <button className="round" onClick={() => move(1)} aria-label="Jeu suivant"><Icon.x /></button>
+          </div>
+          <p className="hint">Glisse à droite pour jouer, à gauche pour passer</p>
+        </section>
+
+        <aside className="home-side">
+          <div className="card">
+            <h2 className="h3">Tu as reçu un code ?</h2>
+            <p className="muted">Entre le code envoyé par ton amour pour rejoindre sa partie.</p>
+            <form className="join" onSubmit={join} noValidate>
+              <label htmlFor="code" className="sr">Code de la partie</label>
+              <input id="code" className="field" placeholder="ND-XXXXX" maxLength={20} value={code} onChange={e => setCode(e.target.value.toUpperCase())} autoComplete="off" />
+              <button className="btn">Rejoindre</button>
+            </form>
+            {codeErr && <p className="err">{codeErr}</p>}
+          </div>
+          <button className="card browse" onClick={goGames}>
+            <span className="browse-ic"><Icon.grid /></span>
+            <span><b>Voir les {MODES.length} jeux</b><span className="muted">Fidélité, complicité, soirée, souvenirs…</span></span>
+            <Icon.chev />
+          </button>
+        </aside>
+      </div>
+    </>
+  );
+}
+
+export function GameCard({ m, back, style, dragging, stamp = 0, onPlay, busy }) {
+  const [a, b] = ART[m.id] || ART.sync;
+  const meta = META[m.id];
+  return (
+    <article className={'gcard' + (back ? ' back' : '') + (dragging ? ' dragging' : '')} style={style} aria-hidden={back || undefined}>
+      <div className="art" style={{ background: `radial-gradient(circle at 82% 14%, #ffffff40 0 17%, transparent 18%), radial-gradient(circle at 12% 72%, #ffffff22 0 25%, transparent 26%), linear-gradient(150deg, ${a}, ${b})` }} />
+      <div className="mono">{m.m}</div>
+      <div className="shade" />
+      {!back && <span className="stamp" style={{ opacity: Math.min(1, Math.abs(stamp) / 90) }}>{stamp > 0 ? 'JOUER' : 'SUIVANT'}</span>}
+      <div className="in">
+        <div className="pills"><span className="pill glass">{meta.cat}</span><span className="pill glass">{meta.q} questions</span><span className="pill glass">{meta.min} min</span></div>
+        <h2>{m.t}</h2>
+        <p>{m.s}</p>
+        {!back && <button className="btn full light" onClick={onPlay} disabled={busy}>{busy ? 'Création de la partie…' : 'Lancer une partie'}</button>}
+      </div>
+    </article>
+  );
+}
