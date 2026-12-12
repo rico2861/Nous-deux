@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, Avatar, Icon, usePages, Pager } from '../lib.jsx';
 import InviteFlow, { PseudoField } from '../components/Invite.jsx';
+import Find from './Find.jsx';
 
 const when = t => {
   const d = Math.floor((Date.now() - t) / 86400000);
@@ -9,6 +10,23 @@ const when = t => {
 
 // Mes joueurs : les personnes avec qui je joue souvent, recherche par pseudo, et envoi direct d'un jeu.
 export default function Players({ me, setMe, onOpen }) {
+  const [tab, setTab] = useState(() => sessionStorage.getItem('nd-ptab') || 'find');
+  const pick = t => { setTab(t); try { sessionStorage.setItem('nd-ptab', t); } catch { /* ignore */ } };
+  return (
+    <>
+      <header className="page-head">
+        <div><p className="eyebrow">Joueurs</p><h1 className="h1">Joueurs</h1><p className="lead">Trouve un partenaire en ligne, ou rejoue avec les personnes que tu connais.</p></div>
+      </header>
+      <div className="seg-tabs" role="tablist" aria-label="Joueurs" style={{ marginBottom: 18 }}>
+        <button role="tab" aria-selected={tab === 'find'} onClick={() => pick('find')}>Trouver un partenaire</button>
+        <button role="tab" aria-selected={tab === 'mine'} onClick={() => pick('mine')}>Mes joueurs</button>
+      </div>
+      {tab === 'find' ? <Find me={me} setMe={setMe} onOpen={onOpen} /> : <MyPlayers me={me} setMe={setMe} onOpen={onOpen} />}
+    </>
+  );
+}
+
+function MyPlayers({ me, setMe, onOpen }) {
   const [list, setList] = useState(null);
   const [err, setErr] = useState('');
   const [found, setFound] = useState(null);   // joueur trouvé par pseudo
@@ -23,9 +41,6 @@ export default function Players({ me, setMe, onOpen }) {
 
   return (
     <>
-      <header className="page-head">
-        <div><p className="eyebrow">Joueurs</p><h1 className="h1">Mes joueurs</h1><p className="lead">Les personnes avec qui tu joues. Envoie-leur un jeu en un geste : elles reçoivent une notification tout de suite.</p></div>
-      </header>
 
       <section className="card find-card">
         <h2 className="h3"><Icon.search /> Trouver quelqu'un par son pseudo</h2>

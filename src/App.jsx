@@ -91,7 +91,7 @@ export default function App() {
         </header>
         {offline && <div className="offline">Connexion perdue. Les données se mettront à jour dès le retour du réseau.</div>}
         <main className="page fade" key={current}>
-          {current === 'home' && <Home me={me} setMe={setMe} onOpen={openGame} goGames={() => go('games')} />}
+          {current === 'home' && <Home me={me} setMe={setMe} onOpen={openGame} goGames={() => go('games')} goFind={() => { try { sessionStorage.setItem('nd-ptab', 'find'); } catch { /* ignore */ } go('players'); }} />}
           {current === 'games' && <Games me={me} setMe={setMe} onOpen={openGame} canPlay={!admin} />}
           {current === 'parties' && <MyGames onOpen={openGame} goPlay={() => go('games')} />}
           {current === 'players' && <Players me={me} setMe={setMe} onOpen={openGame} />}

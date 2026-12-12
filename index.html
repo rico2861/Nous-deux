@@ -30,6 +30,26 @@
     @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
     @media (prefers-reduced-motion: reduce) { #splash * { animation: none !important; } #splash { transition: none; } }
   </style>
+  <script>
+    /* Si la page vient d'une ancienne version (déploiement en cours, cache), ses fichiers peuvent manquer :
+       on recharge une seule fois la version à jour au lieu d'afficher une page cassée. */
+    (function () {
+      var K = 'nd-heal', once = function () {
+        try { if (sessionStorage.getItem(K)) return; sessionStorage.setItem(K, '1'); } catch (e) { return; }
+        var u = new URL(location.href); u.searchParams.set('v', Date.now().toString(36)); location.replace(u.toString());
+      };
+      window.addEventListener('vite:preloadError', function (e) { e.preventDefault(); once(); });
+      window.addEventListener('error', function (e) {
+        var t = e.target; if (t && (t.tagName === 'LINK' || t.tagName === 'SCRIPT') && /\/assets\//.test(t.href || t.src || '')) once();
+      }, true);
+      window.addEventListener('load', function () {
+        setTimeout(function () {
+          var ok = getComputedStyle(document.documentElement).getPropertyValue('--app-css').trim();
+          if (!ok) once(); else try { sessionStorage.removeItem(K); } catch (e) {}
+        }, 1500);
+      });
+    })();
+  </script>
 </head>
 <body>
   <div id="splash" role="status" aria-label="Chargement de Nous deux">

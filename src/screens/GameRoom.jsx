@@ -5,6 +5,7 @@ import { PseudoField } from '../components/Invite.jsx';
 import Rules from '../components/Rules.jsx';
 import Q25 from './Q25.jsx';
 import AgeGate from '../components/AgeGate.jsx';
+import { Seats } from './Find.jsx';
 import { PhotoPicker, Photo } from '../components/Photo.jsx';
 
 // Une partie en direct : salle d'attente, questions, révélation, résultats.
@@ -44,7 +45,7 @@ export default function GameRoom({ id, me, setMe, onExit, onOpen, bell }) {
   useEffect(() => {
     let stop = false, t;
     api('/notifications/read', { gameId: id }).catch(() => {}); // ouvrir la partie = ses notifications sont lues
-    api(`/games/${id}/join`, {}).then(apply).catch(x => { if (x.code === 'adult_required') setNeedAdult(true); else setErr(x.message); });
+    api(`/games/${id}/join`, {}).then(apply).catch(x => { if (x.code === 'adult_required') setNeedAdult(true); else setErr({ msg: x.message, code: x.code }); });
     const tick = async () => {
       if (stop) return;
       if (!document.hidden) {
@@ -63,17 +64,24 @@ export default function GameRoom({ id, me, setMe, onExit, onOpen, bell }) {
     </div>
   );
 
-  if (err) return (
-    <div className="room"><Top title="Partie" sub={id} onBack={onExit} />
-      <div className="empty card fade">
-        <span className="empty-ic"><Icon.x /></span>
-        <h2 className="h3">Impossible d'ouvrir cette partie</h2>
-        <p className="muted">{err}</p>
-        <p className="muted">Vérifie le code ({id}) ou demande un nouveau lien d'invitation.</p>
-        <button className="btn" onClick={onExit}>Retour à l'accueil</button>
+  if (err) {
+    const E = {
+      finished: ['done', Icon.check, 'Cette partie est terminée', 'Elle a déjà été jouée jusqu\'au bout : on ne peut plus la rejoindre. Lance une nouvelle partie pour jouer à ton tour.'],
+      full: ['wait', Icon.users, 'Cette partie est complète', 'Toutes les places sont prises. Demande une nouvelle invitation, ou trouve un autre partenaire en ligne.'],
+      started: ['wait', Icon.clock, 'La partie a déjà commencé', 'Les joueurs ont commencé sans toi. Demande-leur une nouvelle partie, ou trouve un autre partenaire en ligne.'],
+    }[err.code] || ['bad', Icon.x, 'Impossible d\'ouvrir cette partie', err.msg + ' Vérifie le code (' + id + ') ou demande un nouveau lien.'];
+    const [tone, Ic, title, text] = E;
+    return (
+      <div className="room"><Top title="Partie" sub={id} onBack={onExit} />
+        <div className={'empty card fade state-' + tone}>
+          <span className="empty-ic"><Ic /></span>
+          <h2 className="h3">{title}</h2>
+          <p className="muted">{text}</p>
+          <div className="row"><button className="btn" onClick={onExit}>Retour à l'accueil</button></div>
+        </div>
       </div>
-    </div>
-  );
+    );
+  }
   if (!view) return <div className="room"><Top title="Chargement…" sub={id} onBack={onExit} /><p className="pulse" style={{ textAlign: 'center', marginTop: 60 }}>Connexion à la partie…</p></div>;
 
   const { game: G, players } = view;
@@ -111,7 +119,7 @@ export default function GameRoom({ id, me, setMe, onExit, onOpen, bell }) {
   }
   if (G.status === 'lobby') return (
     <div className="room">{top}
-      <Lobby G={G} players={players} me={me} mail={view.mail} onChoose={choose} onStart={async () => { try { apply(await api(`/games/${id}/start`, {})); } catch (x) { toast(x.message, false); } }} />
+      <Lobby G={G} players={players} me={me} mail={view.mail} onChoose={choose} onSettings={async body => { try { apply(await api(`/games/${id}/settings`, body)); } catch (x) { toast(x.message, false); } }} onStart={async () => { try { apply(await api(`/games/${id}/start`, {})); } catch (x) { toast(x.message, false); } }} />
       {chooseGate && <AgeGate onCancel={() => setChooseGate(null)} onDone={u => { setMe?.(u); const g = chooseGate; setChooseGate(null); setTimeout(() => choose(g, true), 0); }} />}
     </div>
   );
@@ -202,7 +210,7 @@ function People({ players, me, done }) {
   );
 }
 
-function Lobby({ G, players, me, mail, onStart, onChoose }) {
+function Lobby({ G, players, me, mail, onStart, onChoose, onSettings }) {
   const toast = useToast();
   const [email, setEmail] = useState('');
   const [sending, setSending] = useState(false);
@@ -210,6 +218,7 @@ function Lobby({ G, players, me, mail, onStart, onChoose }) {
   const msg = `Je t'invite à jouer à « ${MODE[G.mode].t} » avec moi sur Nous deux.\nCode de la partie : ${G.id}\nOuvre ce lien, tu entreras directement dans la partie : ${link}`;
   const host = G.host === me.id;
   const open = MODE[G.mode].k === 'open';
+  const max = MODE[G.mode].k === 'q25' ? 2 : (G.maxPlayers || 2);
   const [who, setWho] = useState(null);
   async function inviteUser() {
     if (!who) return;
@@ -236,7 +245,7 @@ function Lobby({ G, players, me, mail, onStart, onChoose }) {
     <div style={{ textAlign: 'center' }} className="fade">
       <div className="match"><div className="pair">{players.slice(0, 3).map(p => <Avatar key={p.id} id={p.id} name={p.name} />)}</div></div>
       <h1 className="title">Tu as rejoint la partie de {G.hostName}</h1>
-      <p className="muted">« {open ? 'Jeu à choisir' : MODE[G.mode].t} » · code {G.id}</p>
+      <p className="muted">« {open ? 'Jeu à choisir' : MODE[G.mode].t} » · code {G.id} · {players.length}/{MODE[G.mode].k === 'q25' ? 2 : (G.maxPlayers || 2)} joueurs</p>
       {picker}
       {!open && <div className="card" style={{ marginTop: 18 }}><p className="pulse" style={{ fontWeight: 800 }}>{G.hostName} va lancer la partie…</p><p className="muted" style={{ marginTop: 6 }}>Pendant ce temps, lis les règles avec le bouton en haut à droite.</p></div>}
     </div>
@@ -251,7 +260,18 @@ function Lobby({ G, players, me, mail, onStart, onChoose }) {
     <div style={{ textAlign: 'center' }} className="fade">
       <h1 className="title">Ta partie est prête</h1>
       <div className="code">{G.id}</div>
-      <ol className="steps mini">
+      <section className="room-settings card">
+        <div className="rs-row">
+          <div className="rs-txt"><b>Places</b><span>{players.length}/{max} joueurs{players.length >= max ? ' · complet' : ''}</span></div>
+          {MODE[G.mode].k === 'q25' || open ? <span className="small">{MODE[G.mode].k === 'q25' ? 'Se joue à 2' : ''}</span>
+            : <Seats value={max} min={Math.max(2, players.length)} onChange={v => onSettings({ maxPlayers: v })} />}
+        </div>
+        <label className="rs-row switch-row">
+          <div className="rs-txt"><b>Trouver un partenaire</b><span>{G.isPublic ? 'Visible par les joueurs en ligne sur Nous Deux' : 'Privée : seulement sur invitation'}</span></div>
+          <input type="checkbox" className="switch" checked={!!G.isPublic} onChange={e => onSettings({ public: e.target.checked })} />
+        </label>
+      </section>
+      <ol className="steps compact">
         <li className={players.length > 1 ? 'ok' : 'now'}><span>1</span><div><b>Invite ton amour</b><p>En ouvrant le lien, il ou elle entre directement dans la partie.</p></div></li>
         <li className={players.length > 1 ? 'now' : ''}><span>2</span><div><b>Attends son arrivée</b><p>Son prénom s'affiche ici dès qu'il ou elle a rejoint.</p></div></li>
         <li><span>3</span><div><b>Lancez la partie</b><p>{MODE[G.mode].k === 'q25' ? 'Tu choisis un mot secret, l\'autre a 25 questions pour le trouver.' : 'Répondez chacun en secret, les réponses se dévoilent ensemble.'}</p></div></li>
@@ -274,9 +294,9 @@ function Lobby({ G, players, me, mail, onStart, onChoose }) {
       <textarea className="invite" readOnly value={msg} aria-label="Message d'invitation" style={{ marginTop: 12 }} />
       <div className="people" style={{ textAlign: 'left' }}>
         {players.map(p => <div key={p.id} className="person"><Avatar id={p.id} name={p.name} />{p.name}{p.id === G.host ? ' · crée la partie' : ''}<span className="st ok">connecté(e)</span></div>)}
-        {players.length < 2 && <div className="person pulse" style={{ color: 'var(--mute)' }}>En attente de ton invité(e)…</div>}
+        {players.length < max && <div className="person pulse" style={{ color: 'var(--mute)' }}>{G.isPublic ? 'Recherche d\'un partenaire en ligne…' : 'En attente de ton invité(e)…'} ({players.length}/{max})</div>}
       </div>
-      {host ? <button className="btn full" disabled={players.length < 2 || open} onClick={onStart}>{open ? 'Choisissez d\'abord le jeu' : players.length < 2 ? 'En attente de ton invité(e)…' : 'Lancer la partie'}</button>
+      {host ? <button className="btn full" disabled={players.length < 2 || open} onClick={onStart}>{open ? 'Choisissez d\'abord le jeu' : players.length < 2 ? (G.isPublic ? 'En attente d\'un partenaire…' : 'En attente de ton invité(e)…') : 'Lancer la partie'}</button>
         : <p className="pulse" style={{ fontWeight: 800 }}>{G.hostName} va lancer la partie…</p>}
     </div>
   );

@@ -1,3 +1,4 @@
+:root { --app-css: 1; }
 /* ==========================================================================
    Nous deux : design. Mobile d'abord ; barre latérale à partir de 960 px.
    ========================================================================== */
@@ -150,9 +151,9 @@ select.field { appearance: none; background-image: linear-gradient(45deg, transp
 .steps b { display: block; }
 .steps p { color: var(--mute); font-size: 14px; }
 @media (min-width: 720px) { .guide .steps { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-.steps.mini { text-align: left; margin: 4px 0 18px; }
-.steps.mini li.ok > span { background: var(--leaf); color: #fff; }
-.steps.mini li.now > span { background: var(--grad); color: #fff; }
+.steps.compact { text-align: left; margin: 4px 0 18px; }
+.steps.compact li.ok > span { background: var(--leaf); color: #fff; }
+.steps.compact li.now > span { background: var(--grad); color: #fff; }
 .home-grid { display: grid; gap: 22px; }
 .home-side { display: grid; gap: 14px; align-content: start; }
 @media (min-width: 960px) { .home-grid { grid-template-columns: minmax(0, 420px) minmax(0, 1fr); align-items: start; } }
@@ -761,3 +762,55 @@ details.gi.qa summary b { display: flex; gap: 10px; align-items: baseline; overf
 .notif-on { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px; border-radius: 14px; background: color-mix(in srgb, var(--leaf) 10%, var(--card)); color: var(--leaf); font-weight: 800; font-size: 14px; margin-bottom: 12px; }
 .notif-on svg { width: 18px; height: 18px; }
 .notif-on span { flex: 1; }
+
+/* ===================== Trouver un partenaire ===================== */
+.find-hero { display: flex; gap: 16px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 22px; border-radius: var(--r); background: var(--grad); color: #fff; box-shadow: var(--glow); margin-bottom: 18px; }
+.find-hero .h2 { color: #fff; margin-top: 8px; }
+.find-hero p { margin: 6px 0 0; opacity: .92; max-width: 46ch; }
+.find-hero .btn { flex: none; }
+@media (max-width: 560px) { .find-hero .btn { width: 100%; } }
+.live-pill { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 800; background: #ffffff2e; padding: 4px 12px; border-radius: 99px; }
+.live-pill i { width: 8px; height: 8px; border-radius: 50%; background: #7dffb0; box-shadow: 0 0 0 0 #7dffb0aa; animation: ping 1.6s infinite; }
+@keyframes ping { 70% { box-shadow: 0 0 0 8px #7dffb000; } 100% { box-shadow: 0 0 0 0 #7dffb000; } }
+.mine-open { margin-bottom: 8px; display: grid; gap: 8px; }
+.open-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.open-item { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 14px; }
+.open-item.reco { border-color: color-mix(in srgb, var(--rose) 45%, var(--line)); box-shadow: 0 6px 22px color-mix(in srgb, var(--rose) 14%, transparent); }
+.open-item.mine { border-style: dashed; }
+.oi-main { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.oi-main b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oi-main small { font-size: 12.5px; color: var(--mute); overflow-wrap: anywhere; }
+.oi-game { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 800; min-width: 0; }
+.mini-ic.xs { width: 22px; height: 22px; border-radius: 7px; }
+.mini-ic.xs svg { width: 13px; height: 13px; }
+.oi-side { display: grid; justify-items: end; gap: 6px; flex: none; }
+.badge.reco-b { background: var(--grad); color: #fff; }
+.empty-find { text-align: center; display: grid; justify-items: center; gap: 8px; padding: 28px 18px; }
+.suggest-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 8px; width: 100%; }
+@media (max-width: 400px) { .open-item { flex-wrap: wrap; } .oi-side { width: 100%; grid-auto-flow: column; justify-content: space-between; align-items: center; } .oi-side .btn { min-width: 110px; } }
+.seats { display: inline-flex; align-items: center; gap: 4px; background: var(--soft); border-radius: 99px; padding: 4px; }
+.seat-btn { width: 40px; height: 40px; border-radius: 50%; background: var(--card); font-size: 22px; font-weight: 900; display: grid; place-items: center; box-shadow: 0 1px 3px #0002; }
+.seat-btn:disabled { opacity: .35; box-shadow: none; }
+.seat-val { min-width: 96px; text-align: center; font-size: 14px; }
+.seat-val b { font-size: 18px; }
+.room-settings { text-align: left; margin: 16px 0; padding: 6px 16px; }
+.rs-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; flex-wrap: wrap; }
+.rs-row + .rs-row { border-top: 1px solid var(--line); }
+.rs-txt { display: grid; min-width: 0; flex: 1 1 12em; }
+.rs-txt span { font-size: 13px; color: var(--mute); }
+.switch-row { cursor: pointer; }
+.switch { appearance: none; -webkit-appearance: none; width: 50px; height: 30px; border-radius: 99px; background: var(--line); position: relative; flex: none; cursor: pointer; transition: background .2s; }
+.switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px #0003; transition: transform .2s; }
+.switch:checked { background: var(--rose); }
+.switch:checked::after { transform: translateX(20px); }
+.switch:focus-visible { outline: 3px solid color-mix(in srgb, var(--rose) 40%, transparent); outline-offset: 2px; }
+.find-cta { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; margin: 14px 0; padding: 16px; border-radius: 20px; background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow); position: relative; }
+.find-cta:hover { border-color: var(--rose); }
+.fc-ic { width: 46px; height: 46px; border-radius: 14px; display: grid; place-items: center; background: color-mix(in srgb, var(--rose) 12%, var(--card)); color: var(--rose); flex: none; }
+.fc-ic svg { width: 24px; height: 24px; }
+.fc-txt { flex: 1; min-width: 0; display: grid; }
+.fc-txt span { font-size: 14px; color: var(--mute); }
+.find-cta > svg { width: 20px; height: 20px; color: var(--mute); }
+.live-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--leaf); animation: pu 1.4s infinite; }
+.state-done .empty-ic { background: color-mix(in srgb, var(--leaf) 14%, var(--card)); color: var(--leaf); }
+.state-wait .empty-ic { background: color-mix(in srgb, var(--sun) 30%, var(--card)); color: light-dark(#7a5a00, #ffd56b); }

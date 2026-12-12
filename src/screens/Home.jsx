@@ -1,11 +1,13 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { MODES, pickQs, isAdult } from '../../shared/content.js';
 import AgeGate from '../components/AgeGate.jsx';
 import InviteFlow, { InvitesInbox } from '../components/Invite.jsx';
 import { api, ART, META, normId, greet, store, useToast, Icon, GameIcon } from '../lib.jsx';
 
 // Accueil du joueur : guide en 3 étapes, cartes de jeux à faire glisser, rejoindre avec un code.
-export default function Home({ me, setMe, onOpen, goGames }) {
+export default function Home({ me, setMe, onOpen, goGames, goFind }) {
+  const [live, setLive] = useState(null);
+  useEffect(() => { const f = () => api('/lobby').then(d => setLive(d.open.length)).catch(() => {}); f(); const t = setInterval(f, 15000); return () => clearInterval(t); }, []);
   const toast = useToast();
   const [i, setI] = useState(0);
   const [dx, setDx] = useState(0);
@@ -56,6 +58,11 @@ export default function Home({ me, setMe, onOpen, goGames }) {
         <div><h2 className="h3">Inviter quelqu'un à jouer</h2><p>Par son pseudo ou par un lien. Tu choisis le jeu, ou vous le choisissez ensemble.</p></div>
         <button className="btn light" onClick={() => setInviting(true)}><Icon.users />Inviter à jouer</button>
       </section>
+      <button className="find-cta" onClick={goFind}>
+        <span className="fc-ic"><Icon.users /></span>
+        <span className="fc-txt"><b>Trouver un partenaire</b><span>{live ? `${live} partie${live > 1 ? 's' : ''} en attente d'un joueur` : 'Joue maintenant avec quelqu\'un en ligne'}</span></span>
+        {live > 0 && <span className="live-dot" aria-hidden="true" />}<Icon.chev />
+      </button>
       {inviting && <InviteFlow me={me} setMe={setMe} onClose={() => setInviting(false)} onOpen={onOpen} />}
 
       {guide && (

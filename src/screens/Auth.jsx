@@ -61,7 +61,7 @@ export default function Auth({ invite, resetToken, offline, onDone }) {
 
   const titles = {
     login: [`${greet()} !`, 'Content de te revoir. Connecte-toi pour retrouver tes parties.'],
-    register: [inv ? `Rejoins ${inv.hostName}` : 'Bienvenue sur Nous deux', 'Trois infos et c\'est parti. Gratuit, en 30 secondes.'],
+    register: [inv && inv.status !== 'done' ? `Rejoins ${inv.hostName}` : 'Bienvenue sur Nous deux', 'Trois infos et c\'est parti. Gratuit, en 30 secondes.'],
     forgot: ['Mot de passe oublié', 'On t\'envoie un lien pour en choisir un nouveau.'],
     reset: ['Nouveau mot de passe', 'Choisis un mot de passe que tu retiendras.'],
   };
@@ -87,7 +87,9 @@ export default function Auth({ invite, resetToken, offline, onDone }) {
         {inv && tab !== 'reset' && (
           <div className="invite-card fade">
             <Avatar id={inv.hostName} name={inv.hostName} />
-            <div><b>{inv.hostName} t'invite à jouer</b><span>{inv.title} · code {inv.id}</span></div>
+            <div>{inv.status === 'done' ? <><b>Cette partie est terminée</b><span>{inv.title} · code {inv.id} · tu peux quand même créer ton compte et jouer</span></>
+              : inv.max && inv.players >= inv.max ? <><b>Cette partie est complète</b><span>{inv.title} · {inv.players}/{inv.max} joueurs</span></>
+              : <><b>{inv.hostName} t'invite à jouer</b><span>{inv.title} · code {inv.id}</span></>}</div>
           </div>
         )}
 

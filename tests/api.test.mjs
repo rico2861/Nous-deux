@@ -224,3 +224,34 @@ test('push : clé publique et validation des abonnements', async () => {
   assert.equal((await call('A', '/push/subscribe', { subscription: ok })).s, 200);
   assert.equal((await call('A', '/push/unsubscribe', { endpoint: ok.endpoint })).s, 200);
 });
+
+test('trouver un partenaire : partie publique, places limitées, recommandations', async () => {
+  for (const [w, e, n] of [['P1', 'p1@test.local', 'Paul'], ['P2', 'p2@test.local', 'Nina'], ['P3', 'p3@test.local', 'Léo']]) await call(w, '/auth/register', { prenom: n, email: e, password: 'motdepasse1', consent: true });
+  const g = (await call('P1', '/games', { mode: 'sync', qs: [0, 1, 2], public: true, maxPlayers: 2 })).d.game;
+  assert.equal(g.isPublic, true); assert.equal(g.maxPlayers, 2);
+  let lb = (await call('P2', '/lobby')).d;
+  const it = lb.open.find(x => x.id === g.id);
+  assert.ok(it, 'visible dans le salon'); assert.equal(it.host.prenom, 'Paul'); assert.equal(it.players, 1); assert.equal(it.max, 2);
+  assert.equal(it.host.email, undefined, 'pas d\'email exposé');
+  assert.ok((await call('P1', '/lobby')).d.mine.some(x => x.id === g.id), 'l\'hôte voit sa partie à part');
+  assert.equal((await call('P2', `/games/${g.id}/join`, {})).s, 200);
+  assert.ok((await call('P1', '/notifications')).d.notifications.some(n => n.kind === 'joined'), 'l\'hôte est prévenu');
+  const full = await call('P3', `/games/${g.id}/join`, {});
+  assert.equal(full.s, 409); assert.equal(full.d.code, 'full', 'complet : personne d\'autre');
+  assert.ok(!(await call('P3', '/lobby')).d.open.some(x => x.id === g.id), 'disparaît du salon une fois complète');
+  // l'hôte peut ouvrir plus de places avant de lancer
+  assert.equal((await call('P2', `/games/${g.id}/settings`, { maxPlayers: 3 })).s, 403);
+  assert.equal((await call('P1', `/games/${g.id}/settings`, { maxPlayers: 3 })).d.game.maxPlayers, 3);
+  assert.equal((await call('P3', `/games/${g.id}/join`, {})).s, 200);
+  await call('P1', `/games/${g.id}/start`, {});
+  for (const w of ['P1', 'P2', 'P3']) for (const i of [0, 1, 2]) await call(w, `/games/${g.id}/answer`, { i, value: 0 });
+  const done = await call('X', `/games/${g.id}/join`, {});
+  assert.equal(done.s, 401);
+  await call('P4', '/auth/register', { prenom: 'Zoé', email: 'p4@test.local', password: 'motdepasse1', consent: true });
+  const r = await call('P4', `/games/${g.id}/join`, {});
+  assert.equal(r.d.code, 'finished', 'partie terminée : message clair');
+  assert.equal((await call('P4', `/games/${g.id}/preview`)).d.status, 'done');
+  // partie privée : jamais dans le salon
+  const priv = (await call('P1', '/games', { mode: 'sync', qs: [0, 1] })).d.game;
+  assert.ok(!(await call('P2', '/lobby')).d.open.some(x => x.id === priv.id));
+});
