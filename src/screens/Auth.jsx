@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { api, greet, burst, useToast } from '../lib.jsx';
+import { useEffect, useState } from 'react';
+import { api, greet, burst, useToast, Avatar, artOf } from '../lib.jsx';
 
 function strength(p) { let s = 0; if (p.length >= 8) s++; if (p.length >= 12) s++; if (/[A-Z]/.test(p) && /[a-z]/.test(p)) s++; if (/\d/.test(p)) s++; if (/[^A-Za-z0-9]/.test(p)) s++; return Math.min(4, s); }
 
@@ -13,42 +13,44 @@ export function Password({ id, value, onChange, placeholder, autoComplete }) {
   );
 }
 
+const Heart = props => <svg viewBox="0 0 24 24" aria-hidden="true" {...props}><path fill="currentColor" d="M12 21s-7.5-4.6-9.6-9.3C.9 8.2 3 4.5 6.6 4.5c2.1 0 3.6 1.2 4.4 2.6.8-1.4 2.3-2.6 4.4-2.6 3.6 0 5.7 3.7 4.2 7.2C19.5 16.4 12 21 12 21z" /></svg>;
+
 export default function Auth({ invite, resetToken, offline, onDone }) {
   const toast = useToast();
   const [tab, setTab] = useState(resetToken ? 'reset' : invite ? 'register' : 'login');
-  const [f, setF] = useState({ prenom: '', nom: '', email: '', password: '', password2: '', city: '', consent: false, remember: false });
+  const [f, setF] = useState({ prenom: '', email: '', password: '', remember: false });
   const [err, setErr] = useState(offline ? 'Le serveur ne répond pas. Vérifie ta connexion internet.' : '');
   const [busy, setBusy] = useState(false);
-  const set = k => v => setF(x => ({ ...x, [k]: typeof v === 'object' && v?.target ? (v.target.type === 'checkbox' ? v.target.checked : v.target.value) : v }));
+  const [inv, setInv] = useState(null); // aperçu de l'invitation : qui invite, à quel jeu
+  const set = k => e => setF(x => ({ ...x, [k]: e?.target ? (e.target.type === 'checkbox' ? e.target.checked : e.target.value) : e }));
   const go = t => { setTab(t); setErr(''); };
   const s = strength(f.password);
 
+  useEffect(() => { if (invite) api(`/games/${invite}/preview`).then(setInv).catch(() => {}); }, [invite]);
+
   async function submit(e) {
     e.preventDefault(); setErr('');
+    const email = f.email.trim();
     try {
       if (tab === 'register') {
-        if (!f.prenom.trim() || !f.nom.trim()) return setErr('Écris ton prénom et ton nom.');
-        if (!/^\S+@\S+\.\S+$/.test(f.email.trim())) return setErr('Écris un email valide.');
-        if (f.password.length < 8) return setErr('Le mot de passe doit faire au moins 8 caractères.');
-        if (f.password !== f.password2) return setErr('Les deux mots de passe ne sont pas identiques.');
-        if (!f.consent) return setErr('Coche la case pour continuer.');
+        if (!f.prenom.trim()) return setErr('Comment tu t\'appelles ?');
+        if (!/^\S+@\S+\.\S+$/.test(email)) return setErr('Cet email ne semble pas valide.');
+        if (f.password.length < 8) return setErr('Choisis un mot de passe d\'au moins 8 caractères.');
         setBusy(true);
-        const d = await api('/auth/register', { prenom: f.prenom.trim(), nom: f.nom.trim(), email: f.email.trim(), password: f.password, city: f.city.trim(), consent: true, remember: f.remember });
-        burst(50); toast(`Bienvenue ${d.user.prenom} ! Ton compte est prêt.`);
-        onDone(d.user);
+        const d = await api('/auth/register', { prenom: f.prenom.trim(), email, password: f.password, consent: true, remember: f.remember });
+        burst(60); toast(`Bienvenue ${d.user.prenom} !`); onDone(d.user);
       } else if (tab === 'login') {
-        if (!f.email.trim() || !f.password) return setErr('Écris ton email et ton mot de passe.');
+        if (!email || !f.password) return setErr('Écris ton email et ton mot de passe.');
         setBusy(true);
-        const d = await api('/auth/login', { email: f.email.trim(), password: f.password, remember: f.remember });
-        toast(d.user.role === 'admin' ? 'Connecté en tant qu\'administrateur' : `${greet()} ${d.user.prenom} !`);
-        onDone(d.user);
+        const d = await api('/auth/login', { email, password: f.password, remember: f.remember });
+        toast(d.user.role === 'admin' ? 'Connecté en tant qu\'administrateur' : `${greet()} ${d.user.prenom} !`); onDone(d.user);
       } else if (tab === 'forgot') {
+        if (!/^\S+@\S+\.\S+$/.test(email)) return setErr('Écris l\'email de ton compte.');
         setBusy(true);
-        await api('/auth/forgot', { email: f.email.trim() });
-        toast('Si un compte existe avec cet email, le lien vient d\'être envoyé.'); go('login');
+        await api('/auth/forgot', { email });
+        toast('Si un compte existe avec cet email, un lien vient de partir.'); go('login');
       } else if (tab === 'reset') {
         if (f.password.length < 8) return setErr('Au moins 8 caractères.');
-        if (f.password !== f.password2) return setErr('Les deux mots de passe ne sont pas identiques.');
         setBusy(true);
         const d = await api('/auth/reset', { token: resetToken, password: f.password });
         toast('Mot de passe changé'); onDone(d.user);
@@ -57,72 +59,70 @@ export default function Auth({ invite, resetToken, offline, onDone }) {
     finally { setBusy(false); }
   }
 
+  const titles = {
+    login: [`${greet()} !`, 'Content de te revoir. Connecte-toi pour retrouver tes parties.'],
+    register: [inv ? `Rejoins ${inv.hostName}` : 'Bienvenue sur Nous deux', 'Trois infos et c\'est parti. Gratuit, en 30 secondes.'],
+    forgot: ['Mot de passe oublié', 'On t\'envoie un lien pour en choisir un nouveau.'],
+    reset: ['Nouveau mot de passe', 'Choisis un mot de passe que tu retiendras.'],
+  };
+
   return (
-    <div className="auth">
-      <div className="cover">
-        <div className="side-brand"><span className="logo-mark light"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 21s-7.5-4.6-9.6-9.3C.9 8.2 3 4.5 6.6 4.5c2.1 0 3.6 1.2 4.4 2.6.8-1.4 2.3-2.6 4.4-2.6 3.6 0 5.7 3.7 4.2 7.2C19.5 16.4 12 21 12 21z" /></svg></span></div>
-        <h1>Nous deux</h1>
-        <p>Le jeu des couples complices. Répondez chacun de votre côté, comparez vos réponses et découvrez ce qui vous rapproche.</p>
-        <ul className="cover-points"><li>11 jeux : fidélité, complicité, 36 questions…</li><li>Chacun joue sur son téléphone, en direct</li><li>Score et analyse de votre relation</li></ul>
-        <svg className="cover-heart" viewBox="0 0 120 110" aria-hidden="true"><path d="M60 100C20 72 6 50 12 30 18 10 44 6 60 28 76 6 102 10 108 30c6 20-8 42-48 70z" fill="#fff" /></svg>
-      </div>
-      <div className="sheet fade">
-        {invite && tab !== 'reset' && <div className="invite-note">Tu es invité(e) à la partie {invite}. Connecte-toi ou crée ton compte : tu entreras directement dans le jeu.</div>}
-        {(tab === 'login' || tab === 'register') && (
-          <div className="seg" role="group" aria-label="Connexion ou inscription">
-            <button type="button" aria-pressed={tab === 'login'} onClick={() => go('login')}>Se connecter</button>
-            <button type="button" aria-pressed={tab === 'register'} onClick={() => go('register')}>Créer un compte</button>
+    <div className="auth2">
+      <div className="blob b1" /><div className="blob b2" /><div className="blob b3" />
+
+      <section className="showcase" aria-hidden="true">
+        <div className="side-brand"><span className="logo-mark light"><Heart /></span><span className="wordmark">Nous deux</span></div>
+        <h1>Les jeux qui rapprochent les couples.</h1>
+        <p>Répondez chacun sur votre téléphone, découvrez vos réponses ensemble, et voyez à quel point vous vous connaissez.</p>
+        <div className="floaters">
+          {[['q25', '25 questions', 'Devine son mot secret'], ['fid', 'Test de fidélité', 'Que ferait-il, que ferait-elle ?'], ['know', 'Tu me connais ?', 'Qui connaît le mieux l\'autre ?']].map(([id, t, d], k) => (
+            <div key={id} className={'floater f' + k}><span style={{ background: artOf(id) }} />{t}<small>{d}</small></div>
+          ))}
+        </div>
+      </section>
+
+      <section className="panel">
+        <div className="panel-brand"><span className="logo-mark"><Heart /></span><span className="brand">Nous deux</span></div>
+
+        {inv && tab !== 'reset' && (
+          <div className="invite-card fade">
+            <Avatar id={inv.hostName} name={inv.hostName} />
+            <div><b>{inv.hostName} t'invite à jouer</b><span>{inv.title} · code {inv.id}</span></div>
           </div>
         )}
-        <form onSubmit={submit} noValidate>
-          {tab === 'login' && <>
-            <h2 className="title" style={{ marginTop: 20 }}>{greet()} !</h2>
-            <p className="muted" style={{ marginTop: -6 }}>Connecte-toi pour retrouver tes parties.</p>
-            <label className="lbl" htmlFor="email">Email</label>
-            <input className="field" id="email" type="email" autoComplete="email" maxLength={200} value={f.email} onChange={set('email')} />
-            <label className="lbl" htmlFor="pw">Mot de passe</label>
-            <Password id="pw" value={f.password} onChange={set('password')} placeholder="Ton mot de passe" autoComplete="current-password" />
-          </>}
+
+        <h2 className="h1 auth-title">{titles[tab][0]}</h2>
+        <p className="muted auth-sub">{titles[tab][1]}</p>
+
+        <form onSubmit={submit} noValidate className="auth-form">
           {tab === 'register' && <>
-            <h2 className="title" style={{ marginTop: 20 }}>Crée ton compte</h2>
-            <p className="muted" style={{ marginTop: -6 }}>Gratuit, en moins d'une minute.</p>
-            <div className="two">
-              <div><label className="lbl" htmlFor="pre">Prénom</label><input className="field" id="pre" maxLength={30} autoComplete="given-name" placeholder="Sarah" value={f.prenom} onChange={set('prenom')} /></div>
-              <div><label className="lbl" htmlFor="nom">Nom</label><input className="field" id="nom" maxLength={40} autoComplete="family-name" placeholder="Joseph" value={f.nom} onChange={set('nom')} /></div>
-            </div>
+            <label className="lbl" htmlFor="pre">Ton prénom</label>
+            <input className="field" id="pre" maxLength={30} autoComplete="given-name" placeholder="Sarah" value={f.prenom} onChange={set('prenom')} />
+          </>}
+          {tab !== 'reset' && <>
             <label className="lbl" htmlFor="email">Email</label>
-            <input className="field" id="email" type="email" autoComplete="off" maxLength={200} placeholder="sarah@exemple.com" value={f.email} onChange={set('email')} />
-            <label className="lbl" htmlFor="pw">Mot de passe</label>
-            <Password id="pw" value={f.password} onChange={set('password')} placeholder="Au moins 8 caractères" autoComplete="new-password" />
-            <div className="meter" aria-hidden="true"><i style={{ width: s * 25 + '%', background: ['#e5484d', '#e5484d', '#f5a524', '#3cb371', '#2f7a57'][s] }} /></div>
-            <p className="small" style={{ margin: '4px 0 0' }}>{f.password ? ['Trop faible', 'Faible', 'Correct', 'Solide', 'Excellent'][s] : ' '}</p>
-            <label className="lbl" htmlFor="pw2">Confirme le mot de passe</label>
-            <Password id="pw2" value={f.password2} onChange={set('password2')} placeholder="Encore une fois" autoComplete="new-password" />
-            <label className="lbl" htmlFor="city">Ville (facultatif)</label>
-            <input className="field" id="city" maxLength={40} placeholder="Port-au-Prince" value={f.city} onChange={set('city')} />
-            <label className="chk"><input type="checkbox" checked={f.consent} onChange={set('consent')} /><span>J'accepte que mes réponses soient visibles par les joueurs de mes parties et par l'administrateur du site.</span></label>
+            <input className="field" id="email" type="email" inputMode="email" autoComplete={tab === 'register' ? 'off' : 'email'} maxLength={200} placeholder="toi@exemple.com" value={f.email} onChange={set('email')} />
           </>}
-          {tab === 'forgot' && <>
-            <h2 className="title" style={{ marginTop: 6 }}>Mot de passe oublié</h2>
-            <p>Écris ton email : on t'envoie un lien pour choisir un nouveau mot de passe.</p>
-            <label className="lbl" htmlFor="email">Email</label>
-            <input className="field" id="email" type="email" autoComplete="email" maxLength={200} value={f.email} onChange={set('email')} />
+          {tab !== 'forgot' && <>
+            <div className="lbl-row"><label className="lbl" htmlFor="pw">{tab === 'reset' ? 'Nouveau mot de passe' : 'Mot de passe'}</label>{tab === 'login' && <button type="button" className="link sm" onClick={() => go('forgot')}>Oublié ?</button>}</div>
+            <Password id="pw" value={f.password} onChange={set('password')} placeholder={tab === 'login' ? 'Ton mot de passe' : 'Au moins 8 caractères'} autoComplete={tab === 'login' ? 'current-password' : 'new-password'} />
+            {tab !== 'login' && f.password && <div className="meter-row"><div className="meter" aria-hidden="true"><i style={{ width: s * 25 + '%', background: ['#e5484d', '#e5484d', '#f5a524', '#3cb371', '#23845a'][s] }} /></div><span>{['Trop court', 'Faible', 'Correct', 'Solide', 'Excellent'][s]}</span></div>}
           </>}
-          {tab === 'reset' && <>
-            <h2 className="title" style={{ marginTop: 6 }}>Nouveau mot de passe</h2>
-            <label className="lbl" htmlFor="pw">Nouveau mot de passe</label>
-            <Password id="pw" value={f.password} onChange={set('password')} placeholder="Au moins 8 caractères" autoComplete="new-password" />
-            <label className="lbl" htmlFor="pw2">Confirme</label>
-            <Password id="pw2" value={f.password2} onChange={set('password2')} placeholder="Encore une fois" autoComplete="new-password" />
-          </>}
-          {(tab === 'login' || tab === 'register') && <label className="chk remember"><input type="checkbox" checked={f.remember} onChange={set('remember')} /><span>Se souvenir de moi sur cet appareil</span></label>}
+          {(tab === 'login' || tab === 'register') && (
+            <label className="switch"><input type="checkbox" checked={f.remember} onChange={set('remember')} /><span className="track" aria-hidden="true" /><span>Rester connecté sur cet appareil</span></label>
+          )}
           <p className="err" role="alert">{err}</p>
-          <button className="btn full" disabled={busy}>{busy ? 'Un instant…' : { login: 'Se connecter', register: 'Créer mon compte', forgot: 'Recevoir le lien', reset: 'Enregistrer' }[tab]}</button>
-          {tab === 'login' && <p style={{ textAlign: 'center' }}><button type="button" className="link" onClick={() => go('forgot')}>Mot de passe oublié ?</button></p>}
-          {tab === 'forgot' && <p style={{ textAlign: 'center' }}><button type="button" className="link" onClick={() => go('login')}>Retour à la connexion</button></p>}
+          <button className="btn full big" disabled={busy}>{busy ? 'Un instant…' : { login: 'Se connecter', register: inv ? 'Créer mon compte et jouer' : 'Créer mon compte', forgot: 'Recevoir le lien', reset: 'Enregistrer' }[tab]}</button>
+          {tab === 'register' && <p className="fine">En continuant, tu acceptes que tes réponses soient visibles par les personnes avec qui tu joues et par l'administrateur du site.</p>}
         </form>
+
+        <p className="switch-line">
+          {tab === 'login' && <>Pas encore de compte ? <button className="link" onClick={() => go('register')}>Créer un compte</button></>}
+          {tab === 'register' && <>Déjà un compte ? <button className="link" onClick={() => go('login')}>Se connecter</button></>}
+          {tab === 'forgot' && <button className="link" onClick={() => go('login')}>Retour à la connexion</button>}
+        </p>
         <p className="secure"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10V7a5 5 0 0 1 10 0v3" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" /><rect x="4.5" y="10" width="15" height="11" rx="3" fill="currentColor" /></svg>Connexion sécurisée · Mot de passe chiffré, jamais stocké en clair</p>
-      </div>
+      </section>
     </div>
   );
 }

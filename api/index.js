@@ -67,7 +67,7 @@ async function sendVerify(req, u) {
 
 async function register(req, res, b) {
   await limit('reg:' + ip(req), 10, 3600);
-  const prenom = str(b.prenom, 30, 'Le prénom'), nom = str(b.nom, 40, 'Le nom'), city = str(b.city, 40, 'La ville', false);
+  const prenom = str(b.prenom, 30, 'Le prénom'), nom = str(b.nom, 40, 'Le nom', false), city = str(b.city, 40, 'La ville', false);
   const email = str(b.email, 200, 'L\'email').toLowerCase();
   if (!EMAIL_RE.test(email)) fail(400, 'Cet email ne semble pas valide.');
   const pw = typeof b.password === 'string' ? b.password : '';
@@ -159,7 +159,7 @@ async function verify(req, res, params) {
 }
 
 /* ---------- parties ---------- */
-const toGame = r => r && { id: r.id, mode: r.mode, qs: r.qs, status: r.status, host: r.host, hostName: r.host_name, createdAt: r.created_at, startedAt: r.started_at, doneAt: r.done_at };
+const toGame = r => r && { id: r.id, mode: r.mode, qs: r.qs, status: r.status, host: r.host, hostName: r.host_name, createdAt: r.created_at, startedAt: r.started_at, doneAt: r.done_at, secret: r.secret, result: r.result, nextId: r.next_id };
 async function loadGame(id) {
   if (!GID_RE.test(id)) fail(404, 'Partie introuvable.');
   const g = toGame(await one('select * from nous_deux.games where id = $1', [id]));
@@ -175,8 +175,8 @@ async function createGame(req, res, u, b) {
   await limit('create:' + u.id, 40, 3600);
   const m = MODE[b.mode]; if (!m) fail(400, 'Jeu inconnu.');
   const n = m.items.length;
-  const qs = Array.isArray(b.qs) ? b.qs.filter(i => Number.isInteger(i) && i >= 0 && i < n) : [];
-  if (!qs.length || qs.length > 12 || new Set(qs).size !== qs.length) fail(400, 'Questions invalides.');
+  const qs = m.k === 'q25' ? [] : Array.isArray(b.qs) ? b.qs.filter(i => Number.isInteger(i) && i >= 0 && i < n) : [];
+  if (m.k !== 'q25' && (!qs.length || qs.length > 12 || new Set(qs).size !== qs.length)) fail(400, 'Questions invalides.');
   const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let g = null;
   for (let t = 0; t < 8 && !g; t++) {
@@ -204,7 +204,107 @@ async function gameView(g, u) {
     return { id: p.id, name: p.name, joinedAt: p.joinedAt, answered, ans };
   });
   const an = await one('select by_user, data, created_at from nous_deux.analyses where game_id = $1', [g.id]);
-  return { game: g, players, analysis: an && { by: an.by_user, at: an.created_at, data: an.data }, member: true, ai: aiReady(), mail: mailReady() };
+  const { secret, ...pub } = g; // le mot secret n'est jamais envoyé à celui qui doit deviner
+  return {
+    game: pub, players, analysis: an && { by: an.by_user, at: an.created_at, data: an.data }, member: true, ai: aiReady(), mail: mailReady(),
+    ...(MODE[g.mode].k === 'q25' ? { q25: await q25View(g, u, isAdmin) } : {}),
+  };
+}
+
+/* ---------- jeu « 25 questions » ---------- */
+const Q25_MAX = 25;
+const QA = ['oui', 'non', 'parfois', 'sais-pas'], GA = ['correct', 'faux'];
+const normWord = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  .replace(/[^a-z0-9]+/g, ' ').trim().replace(/^(le|la|les|un|une|l|des|du|de la|d) /, '').replace(/s$/, '');
+async function loadMoves(id) {
+  return (await all('select id, user_id, kind, text, answer, created_at from nous_deux.moves where game_id = $1 order by id', [id]))
+    .map(r => ({ id: Number(r.id), by: r.user_id, kind: r.kind, text: r.text, answer: r.answer, at: r.created_at }));
+}
+async function q25View(g, u, isAdmin) {
+  const moves = await loadMoves(g.id);
+  const show = g.host === u.id || g.status === 'done' || isAdmin;
+  return { secretSet: !!g.secret, secret: show ? g.secret : null, moves, used: moves.length, max: Q25_MAX, result: g.result, nextId: g.nextId };
+}
+async function needQ25(id, u) {
+  const g = await loadGame(id);
+  if (MODE[g.mode].k !== 'q25') fail(400, 'Action réservée au jeu 25 questions.');
+  if (!(await one('select 1 from nous_deux.players where game_id = $1 and user_id = $2', [id, u.id]))) fail(403, 'Tu ne fais pas partie de cette partie.');
+  return g;
+}
+async function finish(g, result) {
+  await q(`update nous_deux.games set status = 'done', done_at = $2, result = $3 where id = $1 and status <> 'done'`, [g.id, now(), result]);
+}
+
+async function setSecret(req, res, u, id, b) {
+  const g = await needQ25(id, u);
+  if (g.host !== u.id) fail(403, 'C\'est la personne qui a lancé la partie qui choisit le mot.');
+  if (g.status !== 'play') fail(409, 'La partie n\'a pas commencé.');
+  const word = str(b.word, 40, 'Le mot');
+  if (word.length < 2) fail(400, 'Choisis un mot d\'au moins 2 lettres.');
+  const r = await one('update nous_deux.games set secret = $2 where id = $1 and secret is null returning id', [id, word]);
+  if (!r) fail(409, 'Le mot est déjà choisi.');
+  json(res, 200, await gameView(await loadGame(id), u));
+}
+
+async function ask(req, res, u, id, b) {
+  await limit('ask:' + u.id, 120, 60);
+  const g = await needQ25(id, u);
+  if (g.host === u.id) fail(403, 'Tu connais le mot : c\'est à l\'autre de poser les questions.');
+  if (g.status !== 'play' || !g.secret) fail(409, 'Attends que le mot soit choisi.');
+  const kind = b.guess ? 'guess' : 'question';
+  const text = str(b.text, 140, kind === 'guess' ? 'Ta proposition' : 'Ta question');
+  const moves = await loadMoves(id);
+  if (moves.some(m => !m.answer)) fail(409, 'Attends la réponse à ta dernière question.');
+  if (moves.length >= Q25_MAX) fail(409, 'Les 25 questions sont utilisées.');
+  // une proposition exacte est validée tout de suite
+  const auto = kind === 'guess' && normWord(text) === normWord(g.secret);
+  await q(`insert into nous_deux.moves (game_id, user_id, kind, text, answer, created_at, answered_at) values ($1, $2, $3, $4, $5, $6, $7)`,
+    [id, u.id, kind, text, auto ? 'correct' : null, now(), auto ? now() : null]);
+  if (auto) await finish(g, 'guesser');
+  json(res, 200, await gameView(await loadGame(id), u));
+}
+
+async function reply(req, res, u, id, b) {
+  const g = await needQ25(id, u);
+  if (g.host !== u.id) fail(403, 'Seule la personne qui connaît le mot peut répondre.');
+  if (g.status !== 'play') fail(409, 'La partie est terminée.');
+  const mv = await one('select id, kind from nous_deux.moves where id = $1 and game_id = $2 and answer is null', [Number(b.moveId) || 0, id]);
+  if (!mv) fail(409, 'Cette question a déjà une réponse.');
+  const answer = String(b.answer || '');
+  if (!(mv.kind === 'guess' ? GA : QA).includes(answer)) fail(400, 'Réponse invalide.');
+  await q('update nous_deux.moves set answer = $2, answered_at = $3 where id = $1', [mv.id, answer, now()]);
+  if (answer === 'correct') await finish(g, 'guesser');
+  else if ((await loadMoves(id)).length >= Q25_MAX) await finish(g, 'chooser');
+  json(res, 200, await gameView(await loadGame(id), u));
+}
+
+async function giveUp(req, res, u, id) {
+  const g = await needQ25(id, u);
+  if (g.host === u.id || g.status !== 'play' || !g.secret) fail(409, 'Impossible maintenant.');
+  await finish(g, 'chooser');
+  json(res, 200, await gameView(await loadGame(id), u));
+}
+
+// Revanche : nouvelle partie avec les mêmes joueurs, et c'est l'autre qui choisit le mot.
+async function rematch(req, res, u, id) {
+  const g = await needQ25(id, u);
+  if (g.status !== 'done') fail(409, 'Termine d\'abord cette partie.');
+  if (g.nextId) return json(res, 200, { id: g.nextId });
+  const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const nid = 'ND-' + Array.from(crypto.randomBytes(5), x => A[x % A.length]).join('');
+  const claimed = await one('update nous_deux.games set next_id = $2 where id = $1 and next_id is null returning next_id', [id, nid]);
+  if (!claimed) return json(res, 200, { id: (await loadGame(id)).nextId });
+  const pl = await loadPlayers(id);
+  const chooser = pl.find(p => p.id !== g.host) || { id: u.id, name: u.prenom }; // les rôles s'inversent
+  await q(`insert into nous_deux.games (id, mode, qs, status, host, host_name, created_at, started_at) values ($1, $2, '[]'::jsonb, 'play', $3, $4, $5, $5)`, [nid, g.mode, chooser.id, chooser.name, now()]);
+  for (const p of pl) await q('insert into nous_deux.players (game_id, user_id, name, joined_at) values ($1, $2, $3, $4) on conflict do nothing', [nid, p.id, p.name, p.id === chooser.id ? now() - 1 : now()]);
+  json(res, 201, { id: nid });
+}
+
+async function preview(req, res, id) {
+  const g = await loadGame(id);
+  const { count } = await one('select count(*)::int as count from nous_deux.players where game_id = $1', [id]);
+  json(res, 200, { id: g.id, title: MODE[g.mode].t, desc: MODE[g.mode].s, hostName: g.hostName, players: count, status: g.status });
 }
 
 async function joinGame(req, res, u, id) {
@@ -312,7 +412,9 @@ async function adminOverview(req, res) {
   const ids = games.map(g => g.id);
   const players = ids.length ? await all('select game_id, user_id, name, joined_at, ans from nous_deux.players where game_id = any($1::text[]) order by joined_at', [ids]) : [];
   const analyses = ids.length ? await all('select game_id, data from nous_deux.analyses where game_id = any($1::text[])', [ids]) : [];
+  const moves = ids.length ? await all('select game_id, user_id, kind, text, answer from nous_deux.moves where game_id = any($1::text[]) order by id', [ids]) : [];
   const out = games.map(g => ({
+    moves: moves.filter(m => m.game_id === g.id).map(m => ({ by: m.user_id, kind: m.kind, text: m.text, answer: m.answer })),
     g,
     pl: players.filter(p => p.game_id === g.id).map(p => ({ id: p.user_id, name: p.name, joinedAt: p.joined_at, ans: p.ans || {}, answered: Object.keys(p.ans || {}).map(Number) })),
     an: (a => a && { data: a.data })(analyses.find(a => a.game_id === g.id)),
@@ -350,6 +452,7 @@ export default async function handler(req, res) {
     if (method === 'POST' && path === '/auth/forgot') return await forgot(req, res, b);
     if (method === 'POST' && path === '/auth/reset') return await reset(req, res, b);
     if (method === 'GET' && path === '/auth/verify') return await verify(req, res, url.searchParams);
+    if (method === 'GET' && (mm = path.match(/^\/games\/(ND-[A-Z0-9]{5})\/preview$/))) { await limit('preview:' + ip(req), 60, 60); return await preview(req, res, mm[1]); }
     if (method === 'GET' && path === '/auth/me') { const u = await currentUser(req); return json(res, 200, { user: u ? publicUser(u) : null }); }
 
     const u = await needUser(req);
@@ -361,7 +464,7 @@ export default async function handler(req, res) {
     }
     if (method === 'PATCH' && path === '/profile') {
       const row = await one('update nous_deux.users set prenom = $2, nom = $3, city = $4 where id = $1 returning *',
-        [u.id, str(b.prenom, 30, 'Le prénom'), str(b.nom, 40, 'Le nom'), str(b.city, 40, 'La ville', false)]);
+        [u.id, str(b.prenom, 30, 'Le prénom'), str(b.nom, 40, 'Le nom', false), str(b.city, 40, 'La ville', false)]);
       return json(res, 200, { user: publicUser(toUser(row)) });
     }
     if (method === 'GET' && path === '/games/mine') return await myGames(req, res, u);
@@ -375,6 +478,11 @@ export default async function handler(req, res) {
       if (method === 'POST' && action === '/invite') return await invite(req, res, u, id, b);
       if (method === 'POST' && action === '/analyze') return await runAnalysis(req, res, u, id);
       if (method === 'POST' && action === '/email-results') return await emailResults(req, res, u, id);
+      if (method === 'POST' && action === '/secret') return await setSecret(req, res, u, id, b);
+      if (method === 'POST' && action === '/ask') return await ask(req, res, u, id, b);
+      if (method === 'POST' && action === '/reply') return await reply(req, res, u, id, b);
+      if (method === 'POST' && action === '/give-up') return await giveUp(req, res, u, id);
+      if (method === 'POST' && action === '/rematch') return await rematch(req, res, u, id);
     }
     if (method === 'GET' && path === '/admin/overview') { await needAdmin(req); return await adminOverview(req, res); }
     fail(404, 'Route inconnue.');

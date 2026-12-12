@@ -1,6 +1,7 @@
 /* Contenu des jeux, partagé entre le navigateur et le serveur. */
 const C=(q,o,extra)=>Object.assign({q,o},extra||{});
 export const MODES=[
+ {id:'q25',t:'25 questions',s:'Ton amour pense à un mot. Tu as 25 questions en oui ou non pour le trouver.',k:'q25',m:'25',c:'#ffe1dc',hot:1,items:[]},
  {id:'fid',t:'Test de fidélité',s:'Ex qui écrit à minuit, collègue trop charmant. Score de fidélité et de confiance pour chacun.',k:'choice',sc:'fid',m:'F',c:'#ffd0c9',hot:1,items:[
   ["Ton ex t'écrit « tu me manques » à minuit. Tu fais quoi ?",[["Je le dis à mon amour et je bloque",3],["Je réponds poliment que je suis en couple",2],["Je ne réponds pas, mais je garde ça pour moi",1],["Je réponds et on discute un peu",0]]],
   ["Quelqu'un de très attirant te fait du charme en soirée.",[["Je coupe court, je suis pris(e)",3],["Je souris, mais je reste distant(e)",2],["Je laisse faire, ça flatte",1],["Je joue le jeu, ce n'est que du flirt",0]]],
@@ -84,7 +85,7 @@ const norm=s=>String(s).toLowerCase().replace(/[^a-z0-9à-ÿ]/g,'');
 export function compute(g,pl){
  const m=MODE[g.mode],N=g.qs.length,it=i=>itemOf(g,i);const out={pairs:[],per:[],headline:null,label:''};
  const H=(p,i)=>p.ans&&p.ans[i]!=null;
- if(pl.length<2)return out;
+ if(pl.length<2||m.k==='q25')return out;
  for(let a=0;a<pl.length;a++)for(let b=a+1;b<pl.length;b++){
   let both=0,same=0;for(let i=0;i<N;i++)if(H(pl[a],i)&&H(pl[b],i)){both++;let x=pl[a].ans[i],y=pl[b].ans[i];
    if(m.k==='know'){x=x.s;y=y.s}if(m.k==='text'){x=norm(x);y=norm(y)}if(x===y)same++}

@@ -25,6 +25,7 @@ try { ['nd-me', 'nd-email'].forEach(k => localStorage.removeItem(k)); Object.key
 
 // Fiche de chaque jeu pour le catalogue : catégorie, durée, nombre de questions.
 export const META = {
+  q25: { cat: 'Devinette', min: 10, q: 25, how: 'L\'un choisit un mot secret, l\'autre pose jusqu\'à 25 questions en oui ou non pour le trouver. Comme une conversation.' },
   fid: { cat: 'Confiance', min: 6, q: 10, how: 'Chacun dit ce qu\'il ferait dans 10 situations délicates. Score de fidélité pour chacun.' },
   know: { cat: 'Connaissance', min: 7, q: 10, how: 'Réponds pour toi, puis devine la réponse de l\'autre. Qui connaît le mieux l\'autre ?' },
   q36: { cat: 'Intime', min: 25, q: 12, how: 'Questions ouvertes, de plus en plus personnelles. Prenez le temps de lire les réponses.' },
@@ -46,6 +47,7 @@ export const setUrl = q => { try { history.replaceState(null, '', location.pathn
 
 // Dégradés des cartes de jeu, façon application de rencontre.
 export const ART = {
+  q25: ['#7f5af0', '#ff4f6d'],
   fid: ['#ff416c', '#ff4b2b'], know: ['#f857a6', '#ff5858'], q36: ['#f7971e', '#ffd200'], truth: ['#11998e', '#38ef7d'],
   never: ['#8e2de2', '#f15f79'], sync: ['#ff5a6e', '#ff8a5b'], who: ['#2193b0', '#6dd5ed'], blind: ['#cc2b5e', '#753a88'],
   compli: ['#ee9ca7', '#f6a35b'], emoji: ['#56ab2f', '#a8e063'], riddle: ['#4568dc', '#b06ab3'],

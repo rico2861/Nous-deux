@@ -2,10 +2,10 @@
 
 Jeux de couple en direct : chacun joue sur son téléphone, les réponses se révèlent quand tout le monde a répondu, et une analyse résume la relation.
 
-**Jeux :** Test de fidélité, Tu me connais ?, Les 36 questions, Action ou vérité, Je n'ai jamais, Même longueur d'onde, Qui de nous deux ?, Blind test amoureux, Défi des compliments, Écris-le en emojis, Énigmes.
+**Jeux :** 25 questions (devinette façon messagerie), Test de fidélité, Tu me connais ?, Les 36 questions, Action ou vérité, Je n'ai jamais, Même longueur d'onde, Qui de nous deux ?, Blind test amoureux, Défi des compliments, Écris-le en emojis, Énigmes.
 
 **Fonctions :**
-- comptes avec prénom, nom, email et mot de passe (bcrypt), session dans un cookie sécurisé ;
+- inscription en 3 champs (prénom, email, mot de passe ; bcrypt), session dans un cookie sécurisé ;
 - pas de confirmation d'email : compte prêt tout de suite, email de bienvenue ; mot de passe oublié par email ;
 - parties avec un code unique (`ND-XXXXX`), lien d'invitation qui fait entrer directement dans la partie, invitation par email ;
 - suivi en direct (rafraîchissement toutes les 1,5 s) ; on ne voit la réponse de l'autre qu'après avoir répondu ;

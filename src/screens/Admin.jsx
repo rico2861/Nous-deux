@@ -76,6 +76,7 @@ export default function Admin() {
             <summary><b>{x.g.id} · {m.t}</b><span className="sc">{x.r.headline != null ? x.r.headline + '%' : ''}</span>
               <span className="sub">{x.pl.map(p => p.name).join(', ') || 'aucun joueur'} · {new Date(x.g.createdAt).toLocaleString('fr-FR')} · {x.g.status === 'done' ? 'terminée' : x.g.status === 'play' ? 'en cours' : "salle d'attente"}</span></summary>
             {x.an?.data && <div className="ai" style={{ margin: '12px 0' }}><h3>{x.an.data.titre || 'Analyse'}</h3><p>{x.an.data.resume}</p></div>}
+            {m.k === 'q25' && <div className="card" style={{ padding: 12, marginTop: 10 }}><b>Mot secret : {x.g.secret || 'pas encore choisi'}</b>{x.g.result && <span className="small"> · {x.g.result === 'guesser' ? 'trouvé' : 'pas trouvé'}</span>}<div className="answers">{(x.moves || []).map((mv, k) => <div key={k}><small>{(x.pl.find(p => p.id === mv.by) || {}).name} · {mv.kind === 'guess' ? 'proposition' : 'question ' + (k + 1)}</small>{mv.text} <b>{mv.answer ? '→ ' + mv.answer : '(en attente)'}</b></div>)}</div></div>}
             <div className="list" style={{ marginTop: 10 }}>{range(x.g.qs.length).map(i => (
               <div key={i} className="card" style={{ padding: 12 }}><b>{itemOf(x.g, i).q}</b><div className="answers">{x.pl.map(p => <div key={p.id}><small>{p.name}</small>{ansText(x, i, p) || <i>pas de réponse</i>}</div>)}</div></div>
             ))}</div>

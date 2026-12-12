@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MODE, range, itemOf, pickQs, labelOf as labelRaw, compute, titleFor } from '../../shared/content.js';
 import { api, store, burst, useToast, Avatar, Icon } from '../lib.jsx';
+import Q25 from './Q25.jsx';
 
 // Une partie en direct : salle d'attente, questions, révélation, résultats.
 export default function GameRoom({ id, me, onExit, onOpen }) {
@@ -16,10 +17,12 @@ export default function GameRoom({ id, me, onExit, onOpen }) {
   const [aiErr, setAiErr] = useState('');
   const cheered = useRef('');
   const exitRef = useRef(onExit); exitRef.current = onExit;
+  const fast = useRef(false); // 25 questions : rafraîchissement plus rapide, comme une messagerie
 
   const setIdx = v => { setIdxState(v); store.set('nd-v-' + id, v); window.scrollTo(0, 0); };
   const apply = useCallback(d => {
     if (!d.member) return;
+    fast.current = MODE[d.game.mode]?.k === 'q25';
     setView(d);
     setPending(p => { const mine = d.players.find(x => x.id === me.id); const q = { ...p }; for (const k of Object.keys(q)) if (mine?.answered.includes(+k)) delete q[k]; return q; });
   }, [me.id]);
@@ -34,7 +37,7 @@ export default function GameRoom({ id, me, onExit, onOpen }) {
         try { apply(await api('/games/' + id)); setOnline(true); }
         catch (x) { setOnline(false); if (x.status === 401) return exitRef.current(); }
       }
-      t = setTimeout(tick, 1500);
+      t = setTimeout(tick, fast.current ? 900 : 1500);
     };
     t = setTimeout(tick, 1500);
     return () => { stop = true; clearTimeout(t); };
@@ -64,6 +67,9 @@ export default function GameRoom({ id, me, onExit, onOpen }) {
   if (G.status === 'lobby') return (
     <div className="room">{top}<Lobby G={G} players={players} me={me} mail={view.mail} onStart={async () => { try { apply(await api(`/games/${id}/start`, {})); } catch (x) { toast(x.message, false); } }} /></div>
   );
+
+  /* ----- 25 questions ----- */
+  if (m.k === 'q25') return <Q25 id={id} view={view} me={me} apply={apply} top={top} onOpen={onOpen} onExit={onExit} />;
 
   /* ----- résultats ----- */
   if (idx >= N) return (
@@ -167,7 +173,7 @@ function Lobby({ G, players, me, mail, onStart }) {
       <ol className="steps mini">
         <li className={players.length > 1 ? 'ok' : 'now'}><span>1</span><div><b>Invite ton amour</b><p>En ouvrant le lien, il ou elle entre directement dans la partie.</p></div></li>
         <li className={players.length > 1 ? 'now' : ''}><span>2</span><div><b>Attends son arrivée</b><p>Son prénom s'affiche ici dès qu'il ou elle a rejoint.</p></div></li>
-        <li><span>3</span><div><b>Lancez la partie</b><p>Répondez chacun en secret, les réponses se dévoilent ensemble.</p></div></li>
+        <li><span>3</span><div><b>Lancez la partie</b><p>{MODE[G.mode].k === 'q25' ? 'Tu choisis un mot secret, l\'autre a 25 questions pour le trouver.' : 'Répondez chacun en secret, les réponses se dévoilent ensemble.'}</p></div></li>
       </ol>
       <button className="btn full" onClick={share}>Envoyer l'invitation</button>
       {mail && <form className="join" style={{ marginTop: 12 }} onSubmit={invite} noValidate>
