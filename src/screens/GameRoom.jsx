@@ -17,12 +17,14 @@ export default function GameRoom({ id, me, onExit, onOpen }) {
   const [aiErr, setAiErr] = useState('');
   const cheered = useRef('');
   const exitRef = useRef(onExit); exitRef.current = onExit;
-  const fast = useRef(false); // 25 questions : rafraîchissement plus rapide, comme une messagerie
+  const fast = useRef(false);
+  const finished = useRef(false); // partie terminée : on rafraîchit moins souvent // 25 questions : rafraîchissement plus rapide, comme une messagerie
 
   const setIdx = v => { setIdxState(v); store.set('nd-v-' + id, v); window.scrollTo(0, 0); };
   const apply = useCallback(d => {
     if (!d.member) return;
     fast.current = MODE[d.game.mode]?.k === 'q25';
+    finished.current = d.game.status === 'done' && !d.game.nextId;
     setView(d);
     setPending(p => { const mine = d.players.find(x => x.id === me.id); const q = { ...p }; for (const k of Object.keys(q)) if (mine?.answered.includes(+k)) delete q[k]; return q; });
   }, [me.id]);
@@ -37,13 +39,23 @@ export default function GameRoom({ id, me, onExit, onOpen }) {
         try { apply(await api('/games/' + id)); setOnline(true); }
         catch (x) { setOnline(false); if (x.status === 401) return exitRef.current(); }
       }
-      t = setTimeout(tick, fast.current ? 900 : 1500);
+      t = setTimeout(tick, finished.current ? 5000 : fast.current ? 900 : 1500);
     };
     t = setTimeout(tick, 1500);
     return () => { stop = true; clearTimeout(t); };
   }, [id, apply]);
 
-  if (err) return <div className="room"><Top title="Partie" sub={id} onBack={onExit} /><div className="empty"><p className="err">{err}</p><button className="btn" onClick={onExit}>Retour</button></div></div>;
+  if (err) return (
+    <div className="room"><Top title="Partie" sub={id} onBack={onExit} />
+      <div className="empty card fade">
+        <span className="empty-ic"><Icon.x /></span>
+        <h2 className="h3">Impossible d'ouvrir cette partie</h2>
+        <p className="muted">{err}</p>
+        <p className="muted">Vérifie le code ({id}) ou demande un nouveau lien d'invitation.</p>
+        <button className="btn" onClick={onExit}>Retour à l'accueil</button>
+      </div>
+    </div>
+  );
   if (!view) return <div className="room"><Top title="Chargement…" sub={id} onBack={onExit} /><p className="pulse" style={{ textAlign: 'center', marginTop: 60 }}>Connexion à la partie…</p></div>;
 
   const { game: G, players } = view;
@@ -77,7 +89,8 @@ export default function GameRoom({ id, me, onExit, onOpen }) {
       <Results G={G} players={players} view={view} me={me} has={has} valOf={valOf} label={label} aiBusy={aiBusy} aiErr={aiErr}
         onAI={async () => { setAiBusy(true); setAiErr(''); try { const d = await api(`/games/${id}/analyze`, {}); setView(v => ({ ...v, analysis: d.analysis })); } catch (x) { setAiErr(x.message); } setAiBusy(false); }}
         onMail={async () => { try { const d = await api(`/games/${id}/email-results`, {}); toast(d.sent ? 'Résultats envoyés par email' : 'Personne n\'a encore confirmé son email', !!d.sent); } catch (x) { toast(x.message, false); } }}
-        onReplay={async () => { try { const d = await api('/games', { mode: G.mode, qs: pickQs(G.mode) }); onOpen(d.game.id); } catch (x) { toast(x.message, false); } }}
+        onReplay={async () => { try { const d = await api(`/games/${id}/rematch`, {}); onOpen(d.id); } catch (x) { toast(x.message, false); } }}
+        onSolo={async () => { try { const d = await api('/games', { mode: G.mode, qs: pickQs(G.mode) }); onOpen(d.game.id); } catch (x) { toast(x.message, false); } }}
         onExit={onExit} />
     </div>
   );
@@ -117,7 +130,7 @@ export default function GameRoom({ id, me, onExit, onOpen }) {
     <div className="room">{top}{progress}{qcard}
       <div className="card"><span className="small">Ta réponse</span><p style={{ margin: '4px 0 0', fontWeight: 800 }}>{label(i, valOf(mine, i))}</p></div>
       {players.length < 2 ? <p className="small" style={{ marginTop: 16 }}>En attente d'un autre joueur. Partage le code {G.id}.</p> : waiting}
-      <div className="row"><button className="btn ghost" onClick={() => setIdx(i + 1)}>Continuer sans attendre</button></div>
+      <SkipButton onSkip={() => setIdx(i + 1)} />
     </div>
   );
   if (players.some(p => p.id !== me.id && p.ans?.[i] == null)) return <div className="room">{top}{progress}<p className="pulse" style={{ textAlign: 'center', marginTop: 50 }}>Révélation des réponses…</p></div>;
@@ -219,7 +232,7 @@ function Reveal({ G, m, i, it, players, valOf, label, targetOf, cheered }) {
   );
 }
 
-function Results({ G, players, view, has, valOf, label, aiBusy, aiErr, onAI, onMail, onReplay, onExit }) {
+function Results({ G, players, view, has, valOf, label, aiBusy, aiErr, onAI, onMail, onReplay, onSolo, onExit }) {
   const m = MODE[G.mode], N = G.qs.length, r = compute(G, players);
   const d = view.analysis?.data;
   const head = r.headline != null ? r.headline : d ? d.score : null;
@@ -262,7 +275,24 @@ function Results({ G, players, view, has, valOf, label, aiBusy, aiErr, onAI, onM
         })}</div></details>
       ))}</div>
       {m.sc === 'fid' && <p className="small">Ce test aide à parler de vos limites et de votre vision de la fidélité. Il ne prouve rien : la confiance se voit surtout dans les actes, au quotidien.</p>}
-      <div className="row" style={{ marginTop: 18 }}><button className="btn" onClick={onReplay}>Rejouer</button><button className="btn ghost" onClick={onExit}>Autres jeux</button></div>
+      <div className="row" style={{ marginTop: 18 }}>
+        {G.status === 'done' && players.length > 1
+          ? <button className="btn" onClick={onReplay}>{G.nextId ? 'Rejoindre la revanche' : 'Rejouer ensemble'}</button>
+          : <button className="btn" onClick={onSolo}>Nouvelle partie</button>}
+        <button className="btn ghost" onClick={onExit}>Autres jeux</button>
+      </div>
+      {G.status === 'done' && players.length > 1 && <p className="hint">« Rejouer ensemble » relance le même jeu avec de nouvelles questions, sans réinviter.</p>}
+    </div>
+  );
+}
+
+// Passer sans attendre : deux appuis pour éviter de sauter une question par erreur.
+function SkipButton({ onSkip }) {
+  const [armed, setArmed] = useState(false);
+  useEffect(() => { if (!armed) return; const t = setTimeout(() => setArmed(false), 3000); return () => clearTimeout(t); }, [armed]);
+  return (
+    <div className="row">
+      <button className="btn ghost" onClick={() => (armed ? onSkip() : setArmed(true))}>{armed ? 'Sûr ? Appuie encore pour passer' : 'Continuer sans attendre'}</button>
     </div>
   );
 }

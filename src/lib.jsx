@@ -2,15 +2,20 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 
 /* ---------- API ---------- */
 export async function api(path, body, method) {
-  const r = await fetch('/api' + path, {
-    method: method || (body ? 'POST' : 'GET'),
-    credentials: 'same-origin',
-    headers: body ? { 'content-type': 'application/json' } : {},
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  let r;
+  try {
+    r = await fetch('/api' + path, {
+      method: method || (body ? 'POST' : 'GET'),
+      credentials: 'same-origin',
+      headers: body ? { 'content-type': 'application/json' } : {},
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    throw Object.assign(new Error('Connexion impossible. Vérifie ton internet et réessaie.'), { status: 0 });
+  }
   let d = {};
   try { d = await r.json(); } catch { /* réponse vide */ }
-  if (!r.ok) throw Object.assign(new Error(d.error || 'Problème de connexion.'), { status: r.status });
+  if (!r.ok) throw Object.assign(new Error(d.error || (r.status >= 500 ? 'Le serveur a un souci. Réessaie dans un instant.' : 'Une erreur est survenue.')), { status: r.status });
   return d;
 }
 

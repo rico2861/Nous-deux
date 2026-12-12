@@ -6,7 +6,7 @@ import { q, one, all, hit, db } from '../lib/db.js';
 import { currentUser, setSession, clearSession, publicUser, roleOf, adminEmail, adminConfigured, toUser } from '../lib/auth.js';
 import { sendMail, templates, mailReady } from '../lib/mail.js';
 import { analyze, aiReady } from '../lib/ai.js';
-import { MODE, compute, titleFor, validAnswer } from '../shared/content.js';
+import { MODE, compute, titleFor, validAnswer, pickQs } from '../shared/content.js';
 
 class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 const fail = (s, m) => { throw new HttpError(s, m); };
@@ -37,7 +37,8 @@ const str = (v, max, name, required = true) => {
   if (s.length > max) fail(400, `${name} est trop long.`);
   return s;
 };
-const ip = req => (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket?.remoteAddress || 'local';
+// IP du client : sur Vercel, x-real-ip / x-vercel-forwarded-for sont posés par la plateforme (non falsifiables)
+const ip = req => (req.headers['x-real-ip'] || req.headers['x-vercel-forwarded-for'] || (process.env.VERCEL ? '' : (req.headers['x-forwarded-for'] || '').split(',')[0]) || req.socket?.remoteAddress || 'local').toString().trim();
 async function limit(key, max, sec, msg) { if ((await hit(key, sec)) > max) fail(429, msg || 'Trop de tentatives. Réessaie un peu plus tard.'); }
 function baseUrl(req) {
   if (process.env.APP_URL) return process.env.APP_URL.replace(/\/$/, '');
@@ -90,7 +91,9 @@ async function register(req, res, b) {
 async function login(req, res, b) {
   const email = str(b.email, 200, 'L\'email').toLowerCase();
   await limit('login:' + ip(req), 30, 600);
-  await limit('login:' + email, 6, 300, 'Trop d\'essais pour ce compte. Patiente 5 minutes.');
+  // par email ET par IP : un attaquant ne peut pas bloquer le compte de quelqu'un depuis une autre adresse
+  await limit('login:' + email + ':' + ip(req), 6, 300, 'Trop d\'essais. Patiente 5 minutes.');
+  await limit('login:' + email, 50, 3600, 'Trop d\'essais sur ce compte. Réessaie dans une heure ou utilise « Mot de passe oublié ».');
   const password = String(b.password || '');
   if (adminConfigured() && email === adminEmail()) {
     const admin = await adminLogin(email, password);
@@ -285,9 +288,12 @@ async function giveUp(req, res, u, id) {
   json(res, 200, await gameView(await loadGame(id), u));
 }
 
-// Revanche : nouvelle partie avec les mêmes joueurs, et c'est l'autre qui choisit le mot.
+// Revanche (tous les jeux) : nouvelle partie avec les mêmes joueurs, lancée directement.
+// Pour 25 questions, les rôles s'inversent : c'est l'autre qui choisit le mot.
 async function rematch(req, res, u, id) {
-  const g = await needQ25(id, u);
+  const g = await loadGame(id);
+  if (!(await one('select 1 from nous_deux.players where game_id = $1 and user_id = $2', [id, u.id]))) fail(403, 'Tu ne fais pas partie de cette partie.');
+  await limit('rematch:' + u.id, 30, 3600);
   if (g.status !== 'done') fail(409, 'Termine d\'abord cette partie.');
   if (g.nextId) return json(res, 200, { id: g.nextId });
   const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -295,8 +301,10 @@ async function rematch(req, res, u, id) {
   const claimed = await one('update nous_deux.games set next_id = $2 where id = $1 and next_id is null returning next_id', [id, nid]);
   if (!claimed) return json(res, 200, { id: (await loadGame(id)).nextId });
   const pl = await loadPlayers(id);
-  const chooser = pl.find(p => p.id !== g.host) || { id: u.id, name: u.prenom }; // les rôles s'inversent
-  await q(`insert into nous_deux.games (id, mode, qs, status, host, host_name, created_at, started_at) values ($1, $2, '[]'::jsonb, 'play', $3, $4, $5, $5)`, [nid, g.mode, chooser.id, chooser.name, now()]);
+  const q25 = MODE[g.mode].k === 'q25';
+  const chooser = q25 ? (pl.find(p => p.id !== g.host) || { id: u.id, name: u.prenom }) : { id: u.id, name: u.prenom };
+  await q(`insert into nous_deux.games (id, mode, qs, status, host, host_name, created_at, started_at) values ($1, $2, $3::jsonb, 'play', $4, $5, $6, $6)`,
+    [nid, g.mode, JSON.stringify(q25 ? [] : pickQs(g.mode)), chooser.id, chooser.name, now()]);
   for (const p of pl) await q('insert into nous_deux.players (game_id, user_id, name, joined_at) values ($1, $2, $3, $4) on conflict do nothing', [nid, p.id, p.name, p.id === chooser.id ? now() - 1 : now()]);
   json(res, 201, { id: nid });
 }
@@ -308,13 +316,21 @@ async function preview(req, res, id) {
 }
 
 async function joinGame(req, res, u, id) {
+  await limit('join:' + u.id, 60, 600);
   const g = await loadGame(id);
+  // l'administrateur regarde la partie sans y entrer comme joueur
+  if (roleOf(u) === 'admin') return json(res, 200, await gameView(g, u));
   const exists = await one('select 1 from nous_deux.players where game_id = $1 and user_id = $2', [id, u.id]);
   if (!exists) {
-    const { count } = await one('select count(*)::int as count from nous_deux.players where game_id = $1', [id]);
-    if (count >= 8) fail(409, 'Cette partie est complète (8 joueurs maximum).');
     if (g.status === 'done') fail(409, 'Cette partie est terminée.');
-    await q('insert into nous_deux.players (game_id, user_id, name, joined_at) values ($1, $2, $3, $4) on conflict do nothing', [id, u.id, u.prenom, now()]);
+    const max = MODE[g.mode].k === 'q25' ? 2 : 8;
+    if (MODE[g.mode].k === 'q25' && g.status !== 'lobby') fail(409, 'Cette partie de 25 questions a déjà commencé.');
+    // insertion conditionnelle : deux arrivées simultanées ne peuvent pas dépasser la limite
+    const r = await one(
+      `insert into nous_deux.players (game_id, user_id, name, joined_at)
+       select $1, $2, $3, $4 where (select count(*) from nous_deux.players where game_id = $1) < $5
+       on conflict do nothing returning user_id`, [id, u.id, u.prenom, now(), max]);
+    if (!r) fail(409, max === 2 ? 'Cette partie est déjà complète (2 joueurs).' : 'Cette partie est complète (8 joueurs maximum).');
   }
   json(res, 200, await gameView(g, u));
 }
@@ -362,6 +378,8 @@ async function invite(req, res, u, id, b) {
   if (to === u.email) fail(400, 'Ça, c\'est ton propre email : écris celui de la personne à inviter.');
   if (!mailReady()) fail(503, 'L\'envoi d\'emails n\'est pas configuré sur le serveur.');
   await limit('invite:' + u.id, 15, 24 * 3600, 'Limite d\'invitations atteinte pour aujourd\'hui.');
+  await limit('invite-ip:' + ip(req), 30, 24 * 3600, 'Limite d\'invitations atteinte pour aujourd\'hui.');
+  await limit('invite-to:' + to, 5, 24 * 3600, 'Cette personne a déjà reçu plusieurs invitations aujourd\'hui.');
   const m = MODE[g.mode];
   const ok = await mailSafe(to, templates.invite({ from: u, gameTitle: m.t, gameDesc: m.s, gameId: g.id, link: `${baseUrl(req)}/?game=${g.id}` }));
   if (!ok) fail(502, 'L\'email n\'a pas pu partir. Vérifie les réglages SMTP.');
@@ -444,7 +462,9 @@ export default async function handler(req, res) {
       const t0 = Date.now();
       try { await db(); await one('select 1 as ok'); database = true; } catch (e) { error = e.message; code = e.code; }
       // toujours 200 : la page reste lisible pour diagnostiquer (aucun secret n'est affiché)
-      return json(res, 200, { ok: database, database, ms: Date.now() - t0, mail: mailReady(), ai: aiReady(), admin: adminConfigured(), jwt: (process.env.JWT_SECRET || '').length >= 32, app_url: !!process.env.APP_URL, ...(error ? { error, code } : {}) });
+      if (error) console.error('[health]', code, error); // le détail reste dans les journaux Vercel
+      const hint = !error ? undefined : /allow_list|EADDRNOTALLOWED/i.test(error) ? 'network_restrictions' : /DATABASE_URL/.test(error) ? 'missing_database_url' : /password|28P01/i.test(error) ? 'bad_credentials' : 'unreachable';
+      return json(res, 200, { ok: database, database, ms: Date.now() - t0, mail: mailReady(), ai: aiReady(), admin: adminConfigured(), jwt: (process.env.JWT_SECRET || '').length >= 32, app_url: !!process.env.APP_URL, ...(hint ? { hint } : {}) });
     }
     if (method === 'POST' && path === '/auth/register') return await register(req, res, b);
     if (method === 'POST' && path === '/auth/login') return await login(req, res, b);
@@ -465,6 +485,8 @@ export default async function handler(req, res) {
     if (method === 'PATCH' && path === '/profile') {
       const row = await one('update nous_deux.users set prenom = $2, nom = $3, city = $4 where id = $1 returning *',
         [u.id, str(b.prenom, 30, 'Le prénom'), str(b.nom, 40, 'Le nom', false), str(b.city, 40, 'La ville', false)]);
+      await q('update nous_deux.players set name = $2 where user_id = $1', [u.id, row.prenom]);
+      await q('update nous_deux.games set host_name = $2 where host = $1', [u.id, row.prenom]);
       return json(res, 200, { user: publicUser(toUser(row)) });
     }
     if (method === 'GET' && path === '/games/mine') return await myGames(req, res, u);
