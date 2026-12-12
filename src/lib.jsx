@@ -28,20 +28,62 @@ export const store = {
 // Anciennes données gardées par les versions précédentes : on les efface.
 try { ['nd-me', 'nd-email'].forEach(k => localStorage.removeItem(k)); Object.keys(localStorage).filter(k => k.startsWith('nd-v-')).forEach(k => localStorage.removeItem(k)); } catch { /* ignore */ }
 
-// Fiche de chaque jeu pour le catalogue : catégorie, durée, nombre de questions.
+// Fiche de chaque jeu : catégorie, durée, nombre de questions, et règles complètes.
 export const META = {
-  q25: { cat: 'Devinette', min: 10, q: 25, how: 'L\'un choisit un mot secret, l\'autre pose jusqu\'à 25 questions en oui ou non pour le trouver. Comme une conversation.' },
-  fid: { cat: 'Confiance', min: 6, q: 10, how: 'Chacun dit ce qu\'il ferait dans 10 situations délicates. Score de fidélité pour chacun.' },
-  know: { cat: 'Connaissance', min: 7, q: 10, how: 'Réponds pour toi, puis devine la réponse de l\'autre. Qui connaît le mieux l\'autre ?' },
-  q36: { cat: 'Intime', min: 25, q: 12, how: 'Questions ouvertes, de plus en plus personnelles. Prenez le temps de lire les réponses.' },
-  truth: { cat: 'Soirée', min: 15, q: 8, how: 'Vérités et petits défis. Écris ta réponse ou raconte comment tu as relevé le défi.' },
-  never: { cat: 'Soirée', min: 5, q: 10, how: '« Je n\'ai jamais… » : avoue si tu l\'as déjà fait. Les surprises sont garanties.' },
-  sync: { cat: 'Complicité', min: 5, q: 10, how: 'Vos goûts et vos envies. Chaque réponse identique fait monter votre score.' },
-  who: { cat: 'Complicité', min: 5, q: 10, how: 'Chacun désigne qui est le plus jaloux, le plus têtu… Êtes-vous d\'accord ?' },
-  blind: { cat: 'Souvenirs', min: 8, q: 8, how: 'Écris un titre de chanson pour chaque moment. Même chanson = point gagné.' },
-  compli: { cat: 'Tendresse', min: 8, q: 8, how: 'Un compliment précis et sincère à chaque question. Interdit de faire générique.' },
-  emoji: { cat: 'Texto', min: 5, q: 8, how: 'Décris un souvenir ou une envie uniquement avec des emojis.' },
-  riddle: { cat: 'Réflexion', min: 6, q: 10, how: 'Dix devinettes : le plus vif et le plus juste gagne.' },
+  q25: { cat: 'Devinette', min: 10, q: 25, how: 'L\'un choisit un mot secret, l\'autre pose jusqu\'à 25 questions en oui ou non pour le trouver. Comme une conversation.',
+    rules: ['La personne qui lance la partie choisit un mot secret. L\'autre ne le voit pas.', 'L\'autre pose une question à la fois, à laquelle on répond par oui ou non (ou « parfois », « je ne sais pas »).', 'À tout moment, il ou elle peut proposer un mot. Une proposition compte comme une question.', 'Pas de mensonge : réponds honnêtement à chaque question.'],
+    score: 'Mot trouvé avant la 25e question : le devineur gagne. Sinon, c\'est celui qui a choisi le mot. La revanche inverse les rôles.' },
+  wyl: { cat: 'Tendance', min: 5, q: 10, how: 'Inspiré de la question culte « Tu m\'aimerais encore si j\'étais un ver de terre ? ». Réponds sans tricher !',
+    rules: ['Chaque question imagine une situation improbable.', 'Chacun répond en secret : oui évidemment, oui avec des questions, ou honnêtement non.', 'Les réponses se dévoilent quand vous avez répondu tous les deux.'],
+    score: 'Chaque réponse identique fait monter votre score de complicité. Le plus important : en rire ensemble.' },
+  flag: { cat: 'Tendance', min: 6, q: 10, how: 'Des comportements de couple : pour toi, c\'est un red flag, un green flag, ou ça dépend ?',
+    rules: ['Chaque carte décrit un comportement dans un couple.', 'Choisis en secret : green flag (bon signe), red flag (signal d\'alarme) ou ça dépend.', 'Quand vos avis diffèrent, prenez une minute pour expliquer votre choix.'],
+    score: 'Score de complicité : plus vos limites se ressemblent, plus il est haut. Un désaccord n\'est pas grave, c\'est l\'occasion d\'en parler.' },
+  tot: { cat: 'Tendance', min: 3, q: 10, how: 'Choix rapides, sans réfléchir ! Un petit chrono te pousse à répondre à l\'instinct.',
+    rules: ['Deux propositions s\'affichent : choisis celle qui te ressemble le plus.', 'Un chrono de 6 secondes s\'affiche pour répondre à l\'instinct (pas de pénalité s\'il se termine).', 'Les réponses se dévoilent quand vous avez répondu tous les deux.'],
+    score: 'Chaque choix identique compte. Au-dessus de 80 %, vous êtes faits pour vous entendre.' },
+  mash: { cat: 'Tendance', min: 5, q: 8, how: 'Inspiré du Date Night M.A.S.H. : le jeu compose votre prochaine soirée en amoureux à partir de vos choix.',
+    rules: ['Pour chaque étape de la soirée (repas, activité, dessert…), choisis ce qui te fait envie.', 'Quand vous choisissez la même chose, c\'est validé pour votre soirée.', 'Quand vous n\'êtes pas d\'accord, à vous de trancher… ou de tirer à pile ou face !'],
+    score: 'À la fin, la page résume votre date night : les choix communs, et ceux qu\'il reste à décider.' },
+  guessnum: { cat: 'Tendance', min: 7, q: 10, how: 'Inspiré du « Guess the number » : note-toi sur 10, puis devine la note que l\'autre s\'est donnée.',
+    rules: ['Chaque question demande une note sur 10 (par tranche : 1 à 2, 3 à 4…).', 'Donne d\'abord ta propre note, en secret.', 'Puis devine la note que ton amour s\'est donnée.'],
+    score: 'Chaque bonne devinette rapporte un point. Le score montre à quel point chacun connaît l\'autre.' },
+  f54321: { cat: 'Tendance', min: 10, q: 5, how: 'Un compte à rebours tendre : 5 choses que tu aimes, 4 souvenirs, 3 rêves, 2 envies, 1 secret.',
+    rules: ['Les étapes vont de 5 à 1 : écris autant de réponses que le chiffre affiché.', 'Écris librement, sincèrement : il n\'y a pas de bonne réponse.', 'Lisez les réponses de l\'autre ensemble, à voix haute si vous êtes côte à côte.'],
+    score: 'Pas de score : le plus beau résultat, ce sont vos réponses. L\'analyse intelligente peut en faire un résumé.' },
+  fid: { cat: 'Confiance', min: 6, q: 10, how: 'Chacun dit ce qu\'il ferait dans 10 situations délicates. Score de fidélité pour chacun.',
+    rules: ['Chaque question décrit une situation délicate (ex qui écrit, collègue qui drague…).', 'Choisis en secret ce que tu ferais vraiment.', 'Les réponses se dévoilent ensemble : parlez des situations où vous n\'êtes pas d\'accord.'],
+    score: 'Chaque réponse vaut de 0 à 3 points. Le score de confiance est la moyenne de vos deux scores. Ce jeu ouvre la discussion, il ne prouve rien.' },
+  know: { cat: 'Connaissance', min: 7, q: 10, how: 'Réponds pour toi, puis devine la réponse de l\'autre. Qui connaît le mieux l\'autre ?',
+    rules: ['Pour chaque question, réponds d\'abord pour toi.', 'Puis devine ce que l\'autre a répondu pour lui ou elle.', 'À la révélation, chaque devinette est marquée juste ou ratée.'],
+    score: 'Chaque devinette juste rapporte un point. Le score indique qui connaît le mieux l\'autre.' },
+  q36: { cat: 'Intime', min: 25, q: 12, how: 'Questions ouvertes, de plus en plus personnelles. Prenez le temps de lire les réponses.',
+    rules: ['Les questions sont rangées en 3 étapes, de plus en plus intimes.', 'Réponds par écrit, avec sincérité. Prends ton temps.', 'Après chaque révélation, discutez de vos réponses avant de passer à la suivante.'],
+    score: 'Pas de score : le but est de se rapprocher. L\'analyse intelligente peut résumer ce qui ressort.' },
+  truth: { cat: 'Soirée', min: 15, q: 8, how: 'Vérités et petits défis. Écris ta réponse ou raconte comment tu as relevé le défi.',
+    rules: ['Chaque carte est une vérité (une question) ou une action (un petit défi).', 'Pour une vérité : réponds honnêtement. Pour une action : fais-la, puis raconte-la.', 'Si une carte te met mal à l\'aise, dis-le simplement : c\'est un jeu.'],
+    score: 'Pas de score : les rires comptent plus que les points.' },
+  never: { cat: 'Soirée', min: 5, q: 10, how: '« Je n\'ai jamais… » : avoue si tu l\'as déjà fait. Les surprises sont garanties.',
+    rules: ['Chaque carte commence par « Je n\'ai jamais… ».', 'Réponds en secret : « Je l\'ai déjà fait » ou « Jamais ».', 'Quand l\'un l\'a fait, il raconte l\'anecdote !'],
+    score: 'Le score montre à quel point vos expériences se ressemblent.' },
+  sync: { cat: 'Complicité', min: 5, q: 10, how: 'Vos goûts et vos envies. Chaque réponse identique fait monter votre score.',
+    rules: ['Chaque question porte sur vos goûts, vos envies et votre futur.', 'Choisis en secret.', 'Les réponses se dévoilent ensemble.'],
+    score: 'Score de complicité = pourcentage de réponses identiques.' },
+  who: { cat: 'Complicité', min: 5, q: 10, how: 'Chacun désigne qui est le plus jaloux, le plus têtu… Êtes-vous d\'accord ?',
+    rules: ['Chaque question commence par « Qui de nous deux… ».', 'Désigne en secret la personne qui correspond le mieux.', 'Quand vous désignez la même personne, c\'est un point de complicité.'],
+    score: 'Score de complicité = pourcentage d\'accords.' },
+  blind: { cat: 'Souvenirs', min: 8, q: 8, how: 'Écris un titre de chanson pour chaque moment. Même chanson = point gagné.',
+    rules: ['Pour chaque moment, écris le titre d\'une chanson (et l\'artiste si tu veux).', 'Les titres se dévoilent ensemble.', 'Bonus : écoutez les chansons après la partie.'],
+    score: 'Un point quand vous écrivez la même chanson.' },
+  compli: { cat: 'Tendresse', min: 8, q: 8, how: 'Un compliment précis et sincère à chaque question. Interdit de faire générique.',
+    rules: ['Chaque question demande un compliment sur un sujet précis.', 'Sois précis : un souvenir, un détail, un exemple.', 'Lisez les compliments de l\'autre une fois révélés.'],
+    score: 'Pas de score : le cadeau, ce sont les mots.' },
+  emoji: { cat: 'Texto', min: 5, q: 8, how: 'Décris un souvenir ou une envie uniquement avec des emojis.',
+    rules: ['Réponds uniquement avec des emojis (pas de mots !).', 'Une fois révélé, essaie de deviner ce que l\'autre a voulu dire.', 'L\'auteur explique son message.'],
+    score: 'Pas de score : le fou rire est la récompense.' },
+  riddle: { cat: 'Réflexion', min: 6, q: 10, how: 'Dix devinettes : le plus vif et le plus juste gagne.',
+    rules: ['Chaque devinette a une seule bonne réponse parmi quatre.', 'Réponds en secret.', 'La bonne réponse s\'affiche à la révélation.'],
+    score: 'Un point par bonne réponse. Le meilleur score gagne.' },
 };
 export const CATS = ['Tous', ...new Set(Object.values(META).map(m => m.cat))];
 const COLORS = ['#ff5a6e', '#2f7a57', '#c98a00', '#4a6fa5', '#a0527a', '#3a8f8a', '#8a6d3b', '#6b5ca5'];
@@ -52,6 +94,7 @@ export const setUrl = q => { try { history.replaceState(null, '', location.pathn
 
 // Dégradés des cartes de jeu, façon application de rencontre.
 export const ART = {
+  wyl: ['#ff6a88', '#ff99ac'], flag: ['#e53935', '#43a047'], tot: ['#2563eb', '#ec4899'], mash: ['#f59e0b', '#ef4444'], guessnum: ['#10b981', '#3b82f6'], f54321: ['#a855f7', '#f472b6'],
   q25: ['#7f5af0', '#ff4f6d'],
   fid: ['#ff416c', '#ff4b2b'], know: ['#f857a6', '#ff5858'], q36: ['#f7971e', '#ffd200'], truth: ['#11998e', '#38ef7d'],
   never: ['#8e2de2', '#f15f79'], sync: ['#ff5a6e', '#ff8a5b'], who: ['#2193b0', '#6dd5ed'], blind: ['#cc2b5e', '#753a88'],
@@ -131,5 +174,35 @@ export const Icon = {
   list: () => <I><path d="M9 6h11M9 12h11M9 18h11" /><circle cx="4.5" cy="6" r="1" /><circle cx="4.5" cy="12" r="1" /><circle cx="4.5" cy="18" r="1" /></I>,
   search: () => <I><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></I>,
   check: () => <I><path d="M5 12l5 5 9-10" /></I>,
+  book: () => <I><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z" /><path d="M4 19V5" /><path d="M9 7h6M9 11h6" /></I>,
+  link: () => <I><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" /><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" /></I>,
   shield: () => <I><path d="M12 3l8 3v6c0 4.5-3.3 8.3-8 9-4.7-.7-8-4.5-8-9V6z" /><path d="M9 12l2 2 4-4" /></I>,
 };
+
+/* ---------- pagination ---------- */
+export function usePages(list, size) {
+  const [page, setPage] = useState(0);
+  const pages = Math.max(1, Math.ceil(list.length / size));
+  const p = Math.min(page, pages - 1);
+  return { items: list.slice(p * size, p * size + size), page: p, pages, setPage };
+}
+export function Pager({ page, pages, setPage, label = 'éléments' }) {
+  if (pages <= 1) return null;
+  const go = n => { setPage(n); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+  return (
+    <nav className="pager" aria-label={'Pages de ' + label}>
+      <button className="btn ghost sm" disabled={page === 0} onClick={() => go(page - 1)}><Icon.back />Précédent</button>
+      <span>Page {page + 1} sur {pages}</span>
+      <button className="btn ghost sm" disabled={page >= pages - 1} onClick={() => go(page + 1)}>Suivant<Icon.chev /></button>
+    </nav>
+  );
+}
+
+/* ---------- copier un texte ---------- */
+export async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; }
+  catch {
+    const t = document.createElement('textarea'); t.value = text; t.setAttribute('readonly', ''); t.style.position = 'fixed'; t.style.opacity = '0';
+    document.body.appendChild(t); t.select(); let ok = false; try { ok = document.execCommand('copy'); } catch { ok = false; } t.remove(); return ok;
+  }
+}

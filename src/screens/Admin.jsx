@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { MODES, MODE, range, itemOf, labelOf, compute } from '../../shared/content.js';
-import { api } from '../lib.jsx';
+import { api, usePages, Pager } from '../lib.jsx';
 
 const ansText = (x, i, p) => {
   const m = MODE[x.g.mode], it = itemOf(x.g, i), v = p.ans?.[i];
@@ -29,12 +29,14 @@ export default function Admin() {
     return { byMode: Object.entries(byMode).sort((a, b) => b[1] - a[1]), top: [...names.values()].sort((a, b) => b.c - a.c).slice(0, 8), answers, compl: cN ? Math.round(cS / cN) : null, fid: fN ? Math.round(fS / fN) : null };
   }, [data]);
 
+  const s = q.toLowerCase();
+  const games = !data ? [] : data.games.filter(x => (!mode || x.g.mode === mode) && (!s || [x.g.id, MODE[x.g.mode].t, x.g.secret || '', ...x.pl.map(p => p.name), ...x.pl.flatMap(p => Object.keys(p.ans || {}).map(i => ansText(x, +i, p))), ...(x.moves || []).map(m => m.text)].join(' ').toLowerCase().includes(s)));
+  const users = !data ? [] : data.users.filter(u => !s || [u.prenom, u.nom, u.email, u.city].join(' ').toLowerCase().includes(s));
+  const gp = usePages(games, 10), up = usePages(users, 10);
+
   if (err) return <><h1 className="title">Tableau de bord</h1><p className="err">{err}</p><button className="btn" onClick={load}>Réessayer</button></>;
   if (!data) return <><h1 className="title">Tableau de bord</h1><p className="pulse">Chargement de toutes les parties…</p></>;
 
-  const s = q.toLowerCase();
-  const games = data.games.filter(x => (!mode || x.g.mode === mode) && (!s || [x.g.id, MODE[x.g.mode].t, ...x.pl.map(p => p.name), ...x.pl.flatMap(p => Object.keys(p.ans || {}).map(i => ansText(x, +i, p)))].join(' ').toLowerCase().includes(s)));
-  const users = data.users.filter(u => !s || [u.prenom, u.nom, u.email, u.city].join(' ').toLowerCase().includes(s));
   const maxM = Math.max(1, ...stats.byMode.map(x => x[1])), maxP = Math.max(1, ...stats.top.map(t => t.c));
 
   return (
@@ -61,15 +63,16 @@ export default function Admin() {
         </div></div>
       </div>
       <div className="filters">
-        <div><label className="lbl" htmlFor="aq">Rechercher : prénom, nom, email, ville, code, jeu, mot dans une réponse</label><input id="aq" className="field" value={q} onChange={e => setQ(e.target.value)} placeholder="Ex : Sarah, ND-7K3QP, jaloux" /></div>
-        <div><label className="lbl" htmlFor="am">Jeu</label><select id="am" className="field" value={mode} onChange={e => setMode(e.target.value)}><option value="">Tous les jeux</option>{MODES.map(x => <option key={x.id} value={x.id}>{x.t}</option>)}</select></div>
+        <div><label className="lbl" htmlFor="aq">Rechercher : prénom, nom, email, ville, code, jeu, mot dans une réponse</label><input id="aq" className="field" value={q} onChange={e => { setQ(e.target.value); gp.setPage(0); up.setPage(0); }} placeholder="Ex : Sarah, ND-7K3QP, jaloux" /></div>
+        <div><label className="lbl" htmlFor="am">Jeu</label><select id="am" className="field" value={mode} onChange={e => { setMode(e.target.value); gp.setPage(0); }}><option value="">Tous les jeux</option>{MODES.map(x => <option key={x.id} value={x.id}>{x.t}</option>)}</select></div>
       </div>
       <div className="card"><h3 style={{ marginBottom: 10 }}>Utilisateurs ({users.length})</h3><div className="users">
-        {users.slice(0, 100).map(u => <div key={u.id}><b>{u.prenom} {u.nom}{u.role === 'admin' ? ' · admin' : ''}</b><span className="small">{u.games} partie{u.games > 1 ? 's' : ''}</span><small>{u.email} · {u.city || 'ville non renseignée'} · inscrit le {new Date(u.createdAt).toLocaleDateString('fr-FR')}</small></div>)}
+        {up.items.map(u => <div key={u.id}><b>{u.prenom} {u.nom}{u.role === 'admin' ? ' · admin' : ''}</b><span className="small">{u.games} partie{u.games > 1 ? 's' : ''}</span><small>{u.email} · {u.city || 'ville non renseignée'} · inscrit le {new Date(u.createdAt).toLocaleDateString('fr-FR')}</small></div>)}
         {!users.length && <p className="small">Aucun compte.</p>}
       </div></div>
+      <Pager {...up} label="utilisateurs" />
       <h3 className="sect">Parties ({games.length})</h3>
-      <div className="list">{games.map(x => {
+      <div className="list">{gp.items.map(x => {
         const m = MODE[x.g.mode];
         return (
           <details key={x.g.id} className="gi">
@@ -83,6 +86,7 @@ export default function Admin() {
           </details>
         );
       })}</div>
+      <Pager {...gp} label="parties" />
     </>
   );
 }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MODE, range, itemOf, pickQs, labelOf as labelRaw, compute, titleFor } from '../../shared/content.js';
-import { api, store, burst, useToast, Avatar, Icon } from '../lib.jsx';
+import { api, store, burst, useToast, Avatar, Icon, copyText } from '../lib.jsx';
+import Rules from '../components/Rules.jsx';
 import Q25 from './Q25.jsx';
 
 // Une partie en direct : salle d'attente, questions, révélation, résultats.
@@ -15,6 +16,7 @@ export default function GameRoom({ id, me, onExit, onOpen }) {
   const [text, setText] = useState('');
   const [aiBusy, setAiBusy] = useState(false);
   const [aiErr, setAiErr] = useState('');
+  const [showRules, setShowRules] = useState(false);
   const cheered = useRef('');
   const exitRef = useRef(onExit); exitRef.current = onExit;
   const fast = useRef(false);
@@ -73,7 +75,10 @@ export default function GameRoom({ id, me, onExit, onOpen }) {
     catch (x) { if (x.status !== 409) setPending(p => { const q = { ...p }; delete q[i]; return q; }); toast(x.message, false); }
   }
 
-  const top = <Top title={m.t} sub={G.id} onBack={onExit} online={online} />;
+  const top = <>
+    <Top title={m.t} sub={G.id} onBack={onExit} online={online} onRules={() => setShowRules(true)} />
+    {showRules && <Rules mode={G.mode} onClose={() => setShowRules(false)} />}
+  </>;
 
   /* ----- salle d'attente ----- */
   if (G.status === 'lobby') return (
@@ -98,7 +103,8 @@ export default function GameRoom({ id, me, onExit, onOpen }) {
   /* ----- question ----- */
   const i = idx, it = itemOf(G, i);
   const progress = <div className="progress" aria-label={`Question ${i + 1} sur ${N}`}><i style={{ width: (i / N * 100) + '%' }} /></div>;
-  const qcard = <div className="qcard fade" key={'q' + i}><span className="tag">{it.tag || `Question ${i + 1} / ${N}`}</span><h2>{it.q}</h2></div>;
+  const qcard = <div className="qcard fade" key={'q' + i}><span className="tag">{it.tag || `Question ${i + 1} / ${N}`}</span><h2>{it.q}</h2>
+    {m.timer && !has(mine, i) && <div className="timer" aria-hidden="true"><i style={{ animationDuration: m.timer + 's' }} /></div>}</div>;
   const waiting = <People players={players} me={me} done={p => has(p, i)} />;
 
   if (!has(mine, i)) {
@@ -143,12 +149,13 @@ export default function GameRoom({ id, me, onExit, onOpen }) {
   );
 }
 
-function Top({ title, sub, onBack, online = true }) {
+function Top({ title, sub, onBack, online = true, onRules }) {
   return (
     <header className="room-top">
       <button className="back" onClick={onBack} aria-label="Retour"><Icon.back /></button>
       <div className="t">{title}<small>{sub}</small></div>
       {!online && <span className="live bad"><i />Hors ligne</span>}
+      {onRules && <button className="btn ghost sm" onClick={onRules}><Icon.book />Règles</button>}
     </header>
   );
 }
@@ -171,8 +178,17 @@ function Lobby({ G, players, me, mail, onStart }) {
   const host = G.host === me.id;
   async function share() {
     if (navigator.share) { try { await navigator.share({ title: 'Nous deux', text: msg }); return; } catch { /* annulé */ } }
-    try { await navigator.clipboard.writeText(msg); toast('Invitation copiée'); } catch { toast('Copie impossible, sélectionne le texte', false); }
+    toast(await copyText(msg) ? 'Invitation copiée : colle-la dans WhatsApp, SMS…' : 'Copie impossible, sélectionne le texte', true);
   }
+  async function copyLink() { toast(await copyText(link) ? 'Lien copié : envoie-le à ton amour' : 'Copie impossible', true); }
+  if (!host) return (
+    <div style={{ textAlign: 'center' }} className="fade">
+      <div className="match"><div className="pair">{players.slice(0, 3).map(p => <Avatar key={p.id} id={p.id} name={p.name} />)}</div></div>
+      <h1 className="title">Tu as rejoint la partie de {G.hostName}</h1>
+      <p className="muted">« {MODE[G.mode].t} » · code {G.id}</p>
+      <div className="card" style={{ marginTop: 18 }}><p className="pulse" style={{ fontWeight: 800 }}>{G.hostName} va lancer la partie…</p><p className="muted" style={{ marginTop: 6 }}>Pendant ce temps, lis les règles avec le bouton en haut à droite.</p></div>
+    </div>
+  );
   async function invite(e) {
     e.preventDefault(); if (!/^\S+@\S+\.\S+$/.test(email.trim())) return toast('Écris un email valide', false);
     setSending(true);
@@ -188,7 +204,11 @@ function Lobby({ G, players, me, mail, onStart }) {
         <li className={players.length > 1 ? 'now' : ''}><span>2</span><div><b>Attends son arrivée</b><p>Son prénom s'affiche ici dès qu'il ou elle a rejoint.</p></div></li>
         <li><span>3</span><div><b>Lancez la partie</b><p>{MODE[G.mode].k === 'q25' ? 'Tu choisis un mot secret, l\'autre a 25 questions pour le trouver.' : 'Répondez chacun en secret, les réponses se dévoilent ensemble.'}</p></div></li>
       </ol>
-      <button className="btn full" onClick={share}>Envoyer l'invitation</button>
+      <div className="invite-actions">
+        <button className="btn" onClick={copyLink}><Icon.link />Copier le lien</button>
+        <button className="btn ghost" onClick={share}>Partager l'invitation</button>
+      </div>
+      <div className="linkbox"><span>{link}</span></div>
       {mail && <form className="join" style={{ marginTop: 12 }} onSubmit={invite} noValidate>
         <label htmlFor="inv" style={{ position: 'absolute', left: -9999 }}>Email de la personne à inviter</label>
         <input id="inv" className="field" type="email" placeholder="Ou par email : son adresse" value={email} onChange={e => setEmail(e.target.value)} maxLength={200} />
@@ -247,6 +267,10 @@ function Results({ G, players, view, has, valOf, label, aiBusy, aiErr, onAI, onM
         <h1 className="title" style={{ marginTop: 10 }}>{titleFor(m, head)}</h1>
         {G.status !== 'done' && <p className="small pulse">Certaines réponses manquent encore : les résultats se mettent à jour en direct.</p>}
       </div>
+      {m.plan && <div className="card plan"><h3 className="h3">Votre date night</h3><ul>{range(N).map(i => {
+        const vs = players.map(p => valOf(p, i)).filter(v => v != null), same = vs.length === players.length && vs.every(v => v === vs[0]);
+        return <li key={i} className={same ? 'ok' : ''}><span>{itemOf(G, i).q.replace(' ?', '')}</span><b>{same ? label(i, vs[0]) : vs.length ? 'À décider : ' + [...new Set(vs)].map(v => label(i, v)).join(' ou ') : '…'}</b></li>;
+      })}</ul></div>}
       {bars.length > 0 && (m.k !== 'text' || m.sc === 'same') && <div className="card"><div className="bars">{bars.map(x => <div key={x.n}><span>{x.n}</span><i><b style={{ width: x.v + '%' }} /></i><span>{x.v}%</span></div>)}</div></div>}
       {d ? (
         <div className="ai">

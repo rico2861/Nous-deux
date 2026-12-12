@@ -418,10 +418,21 @@ async function emailResults(req, res, u, id) {
 }
 
 async function myGames(req, res, u) {
+  // toutes mes parties : celles que j'ai lancées et celles où l'on m'a invité(e), avec les autres joueurs
   const rows = await all(
-    `select g.id, g.mode, g.status, p.joined_at from nous_deux.players p join nous_deux.games g on g.id = p.game_id
-     where p.user_id = $1 order by p.joined_at desc limit 40`, [u.id]);
-  json(res, 200, { games: rows.filter(r => MODE[r.mode]).map(r => ({ id: r.id, mode: r.mode, status: r.status, at: r.joined_at })) });
+    `select g.id, g.mode, g.status, g.host, g.host_name, g.created_at, g.done_at, g.result, p.joined_at,
+            (select coalesce(json_agg(json_build_object('id', o.user_id, 'name', o.name) order by o.joined_at), '[]'::json)
+               from nous_deux.players o where o.game_id = g.id) as players,
+            (select count(*)::int from nous_deux.moves mv where mv.game_id = g.id) as moves
+     from nous_deux.players p join nous_deux.games g on g.id = p.game_id
+     where p.user_id = $1 order by g.created_at desc limit 200`, [u.id]);
+  json(res, 200, {
+    games: rows.filter(r => MODE[r.mode]).map(r => ({
+      id: r.id, mode: r.mode, status: r.status, at: r.created_at, joinedAt: r.joined_at, doneAt: r.done_at,
+      mine: r.host === u.id, hostName: r.host_name,
+      players: (r.players || []).map(x => ({ id: x.id, name: x.name })), others: (r.players || []).filter(x => x.id !== u.id).map(x => x.name),
+    })),
+  });
 }
 
 /* ---------- admin ---------- */

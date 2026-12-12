@@ -424,3 +424,51 @@ canvas.fx { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events
   .room-top { padding-top: 22px; }
   .qcard { padding: 34px 30px; }
 }
+
+/* ---------- règles, pagination, liens ---------- */
+.modal-back { position: fixed; inset: 0; z-index: 50; background: #0007; backdrop-filter: blur(4px); display: grid; place-items: end center; animation: fade .2s ease-out; }
+@media (min-width: 640px) { .modal-back { place-items: center; padding: 24px; } }
+.modal { width: 100%; max-width: 560px; max-height: 92dvh; overflow: auto; background: var(--card); border-radius: 28px 28px 0 0; outline: none; animation: up .3s cubic-bezier(.2, .8, .2, 1); }
+@media (min-width: 640px) { .modal { border-radius: 28px; } }
+@keyframes up { from { transform: translateY(40px); opacity: 0; } }
+.modal-art { height: 110px; position: relative; display: grid; place-items: center; color: #fff; }
+.modal-art span { font-family: Caveat, cursive; font-size: 60px; }
+.modal-x { position: absolute; top: 12px; right: 12px; width: 40px; height: 40px; border-radius: 50%; background: #ffffff33; color: #fff; display: grid; place-items: center; }
+.modal-x svg { width: 20px; height: 20px; }
+.modal-body { padding: 20px 22px calc(22px + env(safe-area-inset-bottom)); }
+.modal-body .h3 { margin-top: 16px; }
+.rules-list { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 10px; }
+.rules-list li { display: flex; gap: 12px; align-items: flex-start; font-size: 15px; }
+.rules-list li span { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--rose) 12%, var(--card)); color: var(--rose); font-weight: 900; font-size: 13px; }
+.tile-actions { display: flex; gap: 8px; margin-top: auto; }
+.tile-actions .grow { flex: 1; }
+.chip.hot { border-color: color-mix(in srgb, var(--rose) 50%, var(--line)); color: var(--rose); }
+.chip.hot[aria-pressed=true] { background: var(--grad); border-color: transparent; color: #fff; }
+.pager { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 22px 0 6px; font-size: 14px; font-weight: 800; color: var(--mute); }
+.pager .btn svg { width: 18px; height: 18px; }
+.seg-tabs { display: flex; gap: 4px; background: var(--line); border-radius: 16px; padding: 4px; overflow-x: auto; scrollbar-width: none; }
+.seg-tabs button { flex: 1 0 auto; white-space: nowrap; min-height: 42px; padding: 0 14px; border-radius: 12px; font-weight: 800; font-size: 14px; color: var(--mute); display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.seg-tabs button[aria-selected=true] { background: var(--card); color: var(--ink); box-shadow: 0 1px 6px #0002; }
+.seg-tabs .count { font-size: 12px; background: var(--soft); border-radius: 999px; padding: 1px 8px; }
+.game-row { padding: 10px 12px; gap: 10px; }
+.game-row:hover { transform: none; }
+.row-main { display: flex; align-items: center; gap: 14px; flex: 1; text-align: left; min-width: 0; }
+.row-main .item-txt { min-width: 0; }
+.row-main .item-txt > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-side { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.avatars { display: flex; }
+.avatars .av { width: 28px; height: 28px; font-size: 12px; box-shadow: 0 0 0 2px var(--card); }
+.avatars .av + .av { margin-left: -8px; }
+@media (max-width: 520px) { .game-row { flex-wrap: wrap; } .row-side { width: 100%; justify-content: space-between; padding-left: 64px; } }
+.invite-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+@media (max-width: 400px) { .invite-actions { grid-template-columns: 1fr; } }
+.linkbox { margin-top: 10px; padding: 10px 14px; border-radius: 12px; background: var(--soft); border: 1px dashed var(--line); font-size: 13px; color: var(--mute); overflow-wrap: anywhere; user-select: all; }
+.room-top .btn.sm { min-height: 38px; padding: 0 12px; }
+.timer { height: 6px; border-radius: 9px; background: #ffffff40; overflow: hidden; margin-top: 16px; }
+.timer i { display: block; height: 100%; width: 100%; background: #fff; border-radius: 9px; transform-origin: left; animation: shrink linear forwards; }
+@keyframes shrink { to { transform: scaleX(0); } }
+.plan ul { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 8px; }
+.plan li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 12px; background: var(--soft); font-size: 14px; }
+.plan li span { color: var(--mute); font-weight: 700; }
+.plan li.ok { background: color-mix(in srgb, var(--leaf) 12%, var(--card)); }
+.plan li.ok b { color: var(--leaf); }
