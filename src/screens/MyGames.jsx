@@ -1,71 +1,128 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { MODE } from '../../shared/content.js';
-import { api, artOf, copyText, useToast, Icon, Avatar, usePages, Pager, GameIcon } from '../lib.jsx';
+import { api, artOf, copyText, useToast, Icon, Avatar, GameIcon } from '../lib.jsx';
 import { InvitesInbox } from '../components/Invite.jsx';
 
-const STATUS = { lobby: ['En attente', 'wait'], play: ['En cours', 'live'], done: ['Terminée', 'done'] };
-const ROLES = [['all', 'Toutes'], ['mine', 'Lancées par moi'], ['invited', 'Reçues']];
-const STATES = [['all', 'Tous les statuts'], ['open', 'En cours ou en attente'], ['done', 'Terminées']];
+const ago = t => {
+  const m = Math.max(0, Math.round((Date.now() - t) / 60000));
+  if (m < 1) return 'à l\'instant'; if (m < 60) return `il y a ${m} min`;
+  const h = Math.floor(m / 60); if (h < 24) return `il y a ${h} h`;
+  const d = Math.floor(h / 24); return d === 1 ? 'hier' : d < 7 ? `il y a ${d} jours` : new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+};
+const SECTIONS = [
+  ['me', 'À toi de jouer', 'Ils t\'attendent : un geste et c\'est reparti.'],
+  ['them', 'Au tour de l\'autre', 'Tu seras prévenu(e) dès que c\'est à toi.'],
+  ['wait', 'En attente d\'un joueur', 'Envoie le lien, ou annule si personne ne vient.'],
+  ['done', 'Terminées', 'Revois vos réponses ou lance une revanche.'],
+];
 
+/* Mes parties : qui joue avec qui, à qui c'est le tour, et quoi faire. */
 export default function MyGames({ onOpen, goPlay }) {
   const toast = useToast();
   const [games, setGames] = useState(null);
   const [err, setErr] = useState('');
-  const [role, setRole] = useState('all');
-  const [state, setState] = useState('all');
+  const [who, setWho] = useState(null);      // filtre : une personne
+  const [role, setRole] = useState('all');   // toutes / lancées / reçues
+  const [showDone, setShowDone] = useState(false);
   const load = () => api('/games/mine').then(d => { setGames(d.games); setErr(''); }).catch(x => setErr(x.message));
-  useEffect(() => { load(); const t = setInterval(load, 15000); return () => clearInterval(t); }, []);
+  useEffect(() => { load(); const t = setInterval(load, 8000); return () => clearInterval(t); }, []);
 
-  const list = (games || []).filter(g => (role === 'all' || (role === 'mine' ? g.mine : !g.mine)) && (state === 'all' || (state === 'done' ? g.status === 'done' : g.status !== 'done')));
-  const pg = usePages(list, 8);
-  const count = k => (games || []).filter(g => k === 'all' || (k === 'mine' ? g.mine : !g.mine)).length;
-  const link = id => `${location.origin}/?game=${id}`;
+  // les personnes avec qui je joue, pour filtrer
+  const people = useMemo(() => {
+    const m = new Map();
+    for (const g of games || []) for (const p of g.players) {
+      if (p.id !== undefined && g.others.includes(p.name)) m.set(p.id, { id: p.id, name: p.name, n: (m.get(p.id)?.n || 0) + 1, me: (m.get(p.id)?.me || 0) + (g.turn === 'me' ? 1 : 0) });
+    }
+    return [...m.values()].sort((a, b) => b.me - a.me || b.n - a.n);
+  }, [games]);
+  const list = (games || []).filter(g => (!who || g.players.some(p => p.id === who)) && (role === 'all' || (role === 'mine' ? g.mine : !g.mine)));
+  const bucket = g => (g.status === 'done' ? 'done' : g.turn === 'wait' ? 'wait' : g.turn === 'me' ? 'me' : 'them');
+  const groups = Object.fromEntries(SECTIONS.map(([k]) => [k, list.filter(g => bucket(g) === k).sort((a, b) => b.updatedAt - a.updatedAt)]));
+  const myTurns = (games || []).filter(g => g.status !== 'done' && g.turn === 'me').length;
+
+  async function cancel(g) {
+    try { await api(`/games/${g.id}/cancel`, {}); toast('Partie annulée'); load(); }
+    catch (x) { toast(x.message, false); load(); }
+  }
 
   return (
     <>
-      <header className="page-head"><div><h1 className="h1">Mes parties</h1><p className="lead">Les parties que tu as lancées et celles où l'on t'a invité(e). Reprends une partie en cours ou revois vos réponses.</p></div></header>
+      <header className="page-head">
+        <div><p className="eyebrow">Mes parties</p><h1 className="h1">{myTurns ? `${myTurns} partie${myTurns > 1 ? 's' : ''} t'attend${myTurns > 1 ? 'ent' : ''}` : 'Tes parties'}</h1></div>
+        <button className="btn" onClick={goPlay}><Icon.plus />Nouvelle partie</button>
+      </header>
 
-      <div className="seg-tabs" role="tablist" aria-label="Type de partie">{ROLES.map(([k, l]) => (
-        <button key={k} role="tab" aria-selected={role === k} onClick={() => { setRole(k); pg.setPage(0); }}>{l}<span className="count">{count(k)}</span></button>
-      ))}</div>
-      <div className="chips" role="group" aria-label="Statut" style={{ margin: '12px 0 16px' }}>{STATES.map(([k, l]) => (
-        <button key={k} className="chip" aria-pressed={state === k} onClick={() => { setState(k); pg.setPage(0); }}>{l}</button>
-      ))}</div>
+      <InvitesInbox onOpen={onOpen} />
 
-      {role !== 'mine' && <InvitesInbox onOpen={onOpen} />}
+      {people.length > 0 && (
+        <div className="people-filter" role="group" aria-label="Filtrer par personne">
+          <button className={'pf' + (!who ? ' on' : '')} onClick={() => setWho(null)}><span className="pf-all"><Icon.users /></span><span>Tous</span></button>
+          {people.map(p => (
+            <button key={p.id} className={'pf' + (who === p.id ? ' on' : '')} onClick={() => setWho(w => (w === p.id ? null : p.id))}>
+              <span className="pf-av"><Avatar id={p.id} name={p.name} />{p.me > 0 && <em>{p.me}</em>}</span><span>{p.name}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="mini-seg role-seg" role="group" aria-label="Type de partie">
+        {[['all', 'Toutes'], ['mine', 'Lancées par moi'], ['invited', 'Reçues']].map(([k, l]) => <button key={k} aria-pressed={role === k} onClick={() => setRole(k)}>{l}</button>)}
+      </div>
+
       {err && <p className="err">{err}</p>}
       {!games && !err && <div className="list">{[0, 1, 2].map(k => <div key={k} className="skeleton row" />)}</div>}
       {games && !list.length && (
         <div className="empty card">
           <span className="empty-ic"><Icon.list /></span>
-          <h2 className="h3">{role === 'invited' ? 'Aucune invitation pour l\'instant' : 'Rien à afficher ici'}</h2>
-          <p className="muted">{role === 'invited' ? 'Quand quelqu\'un t\'envoie un lien de partie, elle apparaît ici.' : 'Lance un jeu, puis envoie le lien à ton amour.'}</p>
+          <h2 className="h3">Aucune partie ici</h2>
+          <p className="muted">Lance un jeu et invite quelqu'un : la partie apparaîtra ici, avec qui tu joues et à qui c'est le tour.</p>
           <button className="btn" onClick={goPlay}>Choisir un jeu</button>
         </div>
       )}
 
-      <div className="list">{pg.items.map(g => {
-        const [label, cls] = STATUS[g.status] || STATUS.lobby;
-        const who = g.mine ? (g.others.length ? 'Avec ' + g.others.join(', ') : 'En attente de ton invité(e)') : 'Invitation de ' + g.hostName;
+      {SECTIONS.map(([k, title, sub]) => {
+        const items = groups[k];
+        if (!items?.length) return null;
+        const shown = k === 'done' && !showDone ? items.slice(0, 4) : items;
         return (
-          <div key={g.id} className="item game-row">
-            <button className="row-main" onClick={() => onOpen(g.id)}>
-              <span className="ic" style={{ background: artOf(g.mode) }}><GameIcon mode={g.mode} /></span>
-              <span className="item-txt">
-                <b>{MODE[g.mode].t}</b>
-                <span className="muted">{who}</span>
-                <span className="small">{g.id} · {g.mine ? 'lancée' : 'reçue'} le {new Date(g.at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}</span>
-              </span>
-            </button>
-            <div className="row-side">
-              <span className={'badge ' + cls}>{label}</span>
-              <div className="avatars" aria-hidden="true">{g.players.slice(0, 3).map(p => <Avatar key={p.id} id={p.id} name={p.name} />)}</div>
-              {g.status === 'lobby' && <button className="icon-btn" title="Copier le lien d'invitation" aria-label="Copier le lien d'invitation" onClick={async () => toast(await copyText(link(g.id)) ? 'Lien copié : envoie-le à ton amour' : 'Copie impossible', true)}><Icon.link /></button>}
-            </div>
-          </div>
+          <section key={k} className={'mg-sec ' + k}>
+            <div className="mg-head"><h2 className="h3">{title} <span className="count-pill">{items.length}</span></h2><p className="small">{sub}</p></div>
+            <div className="mg-list">{shown.map(g => <GameCard key={g.id} g={g} onOpen={onOpen} onCancel={cancel} toast={toast} />)}</div>
+            {k === 'done' && items.length > 4 && <button className="link sm" onClick={() => setShowDone(s => !s)}>{showDone ? 'Voir moins' : `Voir les ${items.length} parties terminées`}</button>}
+          </section>
         );
-      })}</div>
-      <Pager {...pg} label="parties" />
+      })}
     </>
+  );
+}
+
+function GameCard({ g, onOpen, onCancel, toast }) {
+  const [armed, setArmed] = useState(false);
+  useEffect(() => { if (!armed) return; const t = setTimeout(() => setArmed(false), 3000); return () => clearTimeout(t); }, [armed]);
+  const m = MODE[g.mode];
+  const others = g.players.filter(p => g.others.includes(p.name));
+  const link = `${location.origin}/?game=${g.id}`;
+  const cta = g.status === 'done' ? 'Voir' : g.turn === 'me' ? 'Jouer' : 'Ouvrir';
+  return (
+    <article className={'mg-card' + (g.turn === 'me' && g.status !== 'done' ? ' hot' : '')}>
+      <button className="mg-main" onClick={() => onOpen(g.id)}>
+        <span className="mg-ic" style={{ background: artOf(g.mode) }}><GameIcon mode={g.mode} /></span>
+        <span className="mg-txt">
+          <b>{m.t}</b>
+          <span className="mg-with">
+            {others.length ? <><span className="mg-avs">{others.slice(0, 3).map(p => <Avatar key={p.id} id={p.id} name={p.name} />)}</span>avec {others.map(p => p.name).join(', ')}</>
+              : <span className="muted">Personne n'a encore rejoint</span>}
+          </span>
+          <span className={'mg-turn ' + (g.status === 'done' ? 'done' : g.turn)}>{g.status !== 'done' && g.turn === 'me' && <i />}{g.turnText}</span>
+          <small>{g.mine ? 'Lancée par toi' : `Invitation de ${g.hostName}`} · {ago(g.updatedAt)} · {g.id}</small>
+        </span>
+      </button>
+      <div className="mg-act">
+        {g.turn === 'wait' && g.status === 'lobby' && <>
+          <button className="btn ghost sm" onClick={async () => toast(await copyText(link) ? 'Lien copié : envoie-le pour jouer' : 'Copie impossible', true)}><Icon.link />Lien</button>
+          {g.canCancel && <button className={'btn ghost sm danger-ghost' + (armed ? ' armed' : '')} onClick={() => (armed ? onCancel(g) : setArmed(true))}><Icon.trash />{armed ? 'Confirmer ?' : 'Annuler'}</button>}
+        </>}
+        <button className={'btn sm' + (g.turn === 'me' && g.status !== 'done' ? '' : ' ghost')} onClick={() => onOpen(g.id)}>{cta}</button>
+      </div>
+    </article>
   );
 }

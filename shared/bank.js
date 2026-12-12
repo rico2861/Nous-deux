@@ -50,7 +50,7 @@ const FL_A = ['garde le code de son téléphone secret', 'répond aux messages t
 export const flagQ = () => `${R(FL_S)} ${R(FL_A)}${Math.random() < .2 ? ' dès le premier mois' : ''}.`;
 
 /* ---------- Tu préfères… version coquine ---------- */
-const HOT = ['Un massage', 'Un bain moussant à deux', 'Un slow collé-serré', 'Un dîner aux chandelles', 'Un baiser surprise', 'Une nuit à l\'hôtel', 'Un vocal séduisant', 'Un rendez-vous mystère', 'Un câlin interminable', 'Une danse collée-serrée', 'Un baiser dans le cou', 'Des mots doux à l\'oreille', 'Un long regard', 'Un petit-déjeuner au lit', 'Une nuit à la belle étoile', 'Un message coquin', 'Une lettre enflammée', 'Une tenue élégante', 'Un week-end sans téléphone', 'Une douche à deux (en maillot)', 'Un pique-nique au coucher du soleil', 'Une soirée film collés', 'Un baiser sous la pluie', 'Une balade main dans la main', 'Un massage des pieds', 'Une soirée dansante', 'Un baiser volé', 'Un baiser attendu', 'Être séduit(e)', 'Séduire', 'Un jeu de séduction par messages', 'Une soirée en tête-à-tête', 'Un week-end à la mer', 'Une surprise au réveil', 'Un câlin par derrière', 'Une soirée karaoké en duo', 'Une nuit à parler jusqu\'à l\'aube', 'Un parfum offert', 'Un compliment chuchoté', 'Un selfie complice', 'Un regard complice en public', 'Une soirée jacuzzi', 'Une danse dans le salon', 'Un dîner préparé par l\'autre', 'Une soirée bougies et musique', 'Un baiser sur le front', 'Une main dans les cheveux', 'Un massage du dos'];
+const HOT = ['Un massage', 'Un bain moussant à deux', 'Un slow collé-serré', 'Un dîner aux chandelles', 'Un baiser surprise', 'Une nuit à l\'hôtel', 'Un vocal séduisant', 'Un rendez-vous mystère', 'Un câlin interminable', 'Une danse collée-serrée', 'Un baiser dans le cou', 'Des mots doux à l\'oreille', 'Un long regard', 'Un petit-déjeuner au lit', 'Une nuit à la belle étoile', 'Un message coquin', 'Une lettre enflammée', 'Une tenue élégante', 'Un week-end sans téléphone', 'Une douche à deux (en maillot)', 'Un pique-nique au coucher du soleil', 'Une soirée film collés', 'Un baiser sous la pluie', 'Une balade main dans la main', 'Un massage des pieds', 'Une soirée dansante', 'Un baiser volé', 'Un baiser attendu', 'Être séduit(e)', 'Séduire', 'Un jeu de séduction par messages', 'Une soirée en tête-à-tête', 'Un week-end à la mer', 'Une surprise au réveil', 'Un câlin par derrière', 'Une soirée karaoké en duo', 'Une nuit à parler jusqu\'à l\'aube', 'Un parfum offert', 'Un compliment chuchoté', 'Un selfie complice', 'Un regard complice en public', 'Une soirée jacuzzi', 'Une danse dans le salon', 'Un dîner préparé par l\'autre', 'Une soirée bougies et musique', 'Un baiser sur le front', 'Une main dans les cheveux', 'Un massage du dos', 'Un massage aux huiles', 'Un slow les yeux fermés', 'Un baiser qui n\'en finit pas', 'Une nuit blottis l\'un contre l\'autre', 'Des bisous dans la nuque', 'Une soirée lumière tamisée', 'Un bain aux bougies', 'Des caresses dans les cheveux', 'Un jeu de regards', 'Un message qui fait rougir au travail', 'Être embrassé(e) par surprise', 'Une tenue qui fait tourner la tête', 'Un week-end enfermés à deux', 'Un réveil tout en douceur', 'Un baiser dans le creux du cou'];
 export function hotPair() { const [a, b] = two(HOT); return { q: `Tu préfères… ${low(a)} ou ${low(b)} ?`, o: [a, b] }; }
 
 /* ---------- Action ou vérité, défis photo, questions libres ---------- */
@@ -105,10 +105,10 @@ export function askQ(pairFn) {
 const SIT = ['tu me regardes', 'on se retrouve', 'je t\'écris le matin', 'je ris', 'je suis concentré(e)', 'je m\'habille pour sortir', 'on danse', 'je te prends la main', 'on se dispute pour de faux', 'je te fais une surprise', 'je chante', 'je cuisine', 'je suis fatigué(e)', 'je te parle à l\'oreille', 'on est en public', 'je te taquine', 'je me réveille', 'je t\'appelle', 'je suis timide', 'je te raconte ma journée'];
 const ROM = ['un dîner aux chandelles', 'un slow', 'un week-end surprise', 'une balade au clair de lune', 'un pique-nique au coucher du soleil', 'une soirée film collés', 'un baiser sous la pluie', 'un voyage à deux', 'un petit-déjeuner au lit', 'une danse dans la cuisine', 'une nuit à regarder les étoiles', 'une lettre d\'amour', 'une journée sans téléphone', 'un bain moussant', 'une soirée karaoké en duo', 'un brunch au soleil', 'une promenade en bord de mer', 'un cours de danse à deux', 'une nuit dans une cabane', 'un concert ensemble', 'une soirée jeux à deux', 'un road trip', 'un coucher de soleil sur la plage', 'une séance photo à deux', 'un dîner préparé ensemble'];
 const PLACES = ['à la plage', 'à Paris', 'à Jacmel', 'sur un toit', 'dans un hôtel chic', 'à la montagne', 'chez moi', 'chez toi', 'au cinéma', 'sur un bateau', 'sous la pluie', 'dans un jardin', 'à Labadee', 'dans un chalet', 'à New York'];
-const GEST = ['te prends la main', 'te regarde sans rien dire', 'te fais un câlin par derrière', 't\'embrasse sur le front', 'joue avec tes cheveux', 'te murmure quelque chose', 'te serre très fort', 'te fais un clin d\'œil', 'pose ma tête sur ton épaule', 'te dis bonne nuit', 'te caresse la joue', 'te fixe dans les yeux', 'souris en te voyant', 'te prends dans mes bras', 'danse collé(e) à toi', 'te réveille doucement', 'te dis que tu es beau ou belle', 'te tiens la main sous la table', 'te fais un bisou dans le cou', 't\'envoie un vocal à minuit', 'te chante une chanson', 'm\'endors contre toi', 'te prépare ton café', 'te laisse un mot doux', 'te regarde dormir', 'te fais rire aux larmes', 'te prends en photo sans prévenir', 'te dis que tu me manques', 'trace un cœur dans ta main', 'te raconte un secret'];
-const GCTX = ['', ' sans prévenir', ' devant tout le monde', ' au réveil', ' en te regardant dans les yeux', ' au milieu d\'une dispute'];
+const GEST = ['te prends la main', 'te regarde sans rien dire', 'te fais un câlin par derrière', 't\'embrasse sur le front', 'joue avec tes cheveux', 'te murmure quelque chose', 'te serre très fort', 'te fais un clin d\'œil', 'pose ma tête sur ton épaule', 'te dis bonne nuit', 'te caresse la joue', 'te fixe dans les yeux', 'souris en te voyant', 'te prends dans mes bras', 'danse collé(e) à toi', 'te réveille doucement', 'te dis que tu es beau ou belle', 'te tiens la main sous la table', 'te fais un bisou dans le cou', 't\'envoie un vocal à minuit', 'te chante une chanson', 'm\'endors contre toi', 'te prépare ton café', 'te laisse un mot doux', 'te regarde dormir', 'te fais rire aux larmes', 'te prends en photo sans prévenir', 'te dis que tu me manques', 'trace un cœur dans ta main', 'te raconte un secret', 'm\'approche doucement de toi', 'te murmure ton prénom', 'te regarde intensément', 'te prends par la taille', 'caresse ta nuque', 'effleure ta main', 'te serre contre moi sans rien dire', 'te fais un baiser dans le cou'];
+const GCTX = ['', ' sans prévenir', ' devant tout le monde', ' au réveil', ' en te regardant dans les yeux', ' sans un mot'];
 const WANTI = ['me dire quelque chose de tendre', 'me prendre la main', 'm\'embrasser', 'me serrer dans tes bras', 'me revoir', 'm\'appeler', 'me dire « je t\'aime »', 'partir loin avec moi', 'me faire une surprise', 'danser avec moi', 'rester avec moi toute la nuit à parler', 'me voler un baiser'];
-const KISS = ['dans le cou', 'sur le front', 'sur la main', 'au coin des lèvres', 'sur l\'épaule', 'derrière l\'oreille', 'sur la joue'];
+const KISS = ['dans le cou', 'sur le front', 'sur la main', 'au coin des lèvres', 'sur l\'épaule', 'derrière l\'oreille', 'sur la joue', 'dans le creux du cou', 'sur la nuque', 'le long de la mâchoire', 'sur la paume de la main', 'sur les paupières', 'tout doucement sur les lèvres'];
 export function flirtQ(level) {
   const k = Math.random();
   if (level === 'doux') {
@@ -124,13 +124,15 @@ export function flirtQ(level) {
     if (k < .9) { const [a, b] = two(GEST); return `Ce soir, tu préfères que je ${a} ou que je ${b} ?`; }
     return R(['Qu\'est-ce que tu n\'as encore jamais osé me dire ?', 'Quel détail de moi te reste en tête la nuit ?', 'Qu\'est-ce qui te fait te sentir désiré(e) ?', 'Qu\'est-ce qui te rend vulnérable avec moi ?', 'Quel moment de nous voudrais-tu revivre, seconde par seconde ?']);
   }
-  // audacieux : suggestif, jamais explicite
+  // audacieux : sensuel et suggestif, jamais explicite
+  if (k < .18) return R(SENS);
   if (k < .3) return `Tu aimerais que je t'embrasse ${R(KISS)}${R(GCTX)} ?`;
   if (k < .5) return `Qu'est-ce qui te ferait craquer si je ${R(GEST)}${R(GCTX)} ?`;
   if (k < .7) { const [a, b] = two(HOT); return `Avec moi, tu préfères ${low(a)} ou ${low(b)} ?`; }
   if (k < .85) return `Décris ${R(['notre baiser parfait', 'notre soirée idéale à deux', 'la tenue que tu voudrais me voir porter', 'le message que tu rêves de recevoir de moi', 'notre prochain rendez-vous', 'la première minute de nos retrouvailles'])}, sans filtre (mais sans détails crus).`;
   return R(['Tu préfères que je prenne les devants, ou te laisser faire ?', 'Quel est ton point faible quand quelqu\'un te chuchote à l\'oreille ?', 'Qu\'est-ce que je fais, sans le savoir, qui te rend fou ou folle ?', 'Quel message de ma part te ferait rougir au travail ?', 'Quel parfum voudrais-tu sentir sur ma peau ?']);
 }
+const SENS = ['Quel geste de moi te donne immédiatement chaud ?', 'Où poserais-tu ta main en premier si j\'étais à côté de toi là, maintenant ?', 'Quelle partie de toi aimes-tu qu\'on embrasse ?', 'Raconte le rêve le plus troublant que tu aies fait de moi (sans détails crus).', 'Qu\'est-ce qui te fait frissonner quand on se rapproche ?', 'Quel mot, chuchoté par moi, te ferait fondre ?', 'Comment me séduirais-tu si tu n\'avais qu\'une minute ?', 'Décris comment tu aimerais que je te regarde ce soir.', 'Qu\'est-ce qui te donne envie de m\'embrasser sans prévenir ?', 'Quelle tenue de moi te ferait perdre le fil de la conversation ?', 'À quel moment de la journée as-tu le plus envie de moi ?', 'Qu\'est-ce que tu n\'oserais me dire qu\'à voix basse ?', 'Quel est le baiser dont tu te souviens encore ?', 'Si je t\'envoyais un message brûlant maintenant, que voudrais-tu qu\'il dise ?', 'Quel est ton plus grand point faible quand je m\'approche de toi ?', 'Qu\'est-ce qui te rend irrésistible, selon toi ?', 'Quelle musique mettrais-tu pour une soirée à deux, lumière tamisée ?', 'Décris le regard que tu me lancerais pour me faire comprendre que tu as envie de moi.'];
 const SPICY_ACT = {
   doux: ['Envoie un selfie avec ton plus beau sourire, juste pour moi', 'Écris « je pense à toi » sur ta main et envoie la photo', 'Prends une photo de ta main posée sur ton cœur', 'Envoie une photo de l\'endroit où tu aimerais qu\'on se retrouve'],
   intime: ['Envoie une photo de ton regard, en gros plan', 'Prends une photo de toi dans ta lumière préférée', 'Prends en photo tes lèvres qui envoient un bisou', 'Envoie une photo de ton parfum'],
@@ -194,3 +196,52 @@ const OCTX = ['', '', ' ce week-end', ' cette année', ' pour notre anniversaire
 const pick4 = a => { const b = a.slice(); for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; } return b.slice(0, 4); };
 export function syncItem() { const [o, pool] = R(OCC); return { q: `Pour ${o}${R(OCTX)}, on choisit… ?`, o: pick4(pool) }; }
 export function knowItem() { const [o, pool] = R(OCC); return { q: `Mon choix pour ${o}${R(OCTX)} ?`, o: pick4(pool) }; }
+
+/* ---------- Pour deux personnes qui apprennent à se connaître : rien sur « nous », tout sur « toi » ---------- */
+const NOCC = [
+  ['un premier rendez-vous', ['Café', 'Cinéma', 'Balade', 'Restaurant', 'Musée', 'Concert', 'Plage', 'Karaoké']],
+  ['des vacances de rêve', ['Plage paradisiaque', 'Grande ville', 'Montagne', 'Road trip', 'Croisière', 'Safari', 'Retour aux sources']],
+  ['un week-end parfait', ['Grasse matinée', 'Sortie en ville', 'Nature', 'Sport', 'Séries', 'Amis', 'Famille']],
+  ['le dîner', ['Griot', 'Pizza', 'Sushi', 'Pâtes', 'Poulet frit', 'Salade', 'Burger', 'Lambi']],
+  ['le dessert', ['Glace', 'Chocolat', 'Pain patate', 'Crêpes', 'Fruits', 'Gâteau', 'Rien, merci']],
+  ['la musique', ['Kompa', 'Zouk', 'Afro', 'R&B', 'Gospel', 'Rap', 'Jazz', 'Pop']],
+  ['un film', ['Comédie romantique', 'Action', 'Horreur', 'Dessin animé', 'Thriller', 'Science-fiction', 'Documentaire']],
+  ['un cadeau à recevoir', ['Bijou', 'Parfum', 'Voyage', 'Lettre', 'Fleurs', 'Livre', 'Expérience', 'Objet fait main']],
+  ['ta maison de rêve', ['Villa à la mer', 'Appartement en ville', 'Maison de campagne', 'Chalet', 'Loft', 'Petite maison avec jardin']],
+  ['un animal', ['Chat', 'Chien', 'Perroquet', 'Lapin', 'Poisson', 'Tortue', 'Aucun']],
+  ['un sport', ['Course', 'Danse', 'Natation', 'Vélo', 'Football', 'Basket', 'Yoga', 'Aucun, merci']],
+  ['un jeu', ['Cartes', 'Dominos', 'Jeux vidéo', 'Jeu de société', 'Quiz', 'Échecs']],
+  ['une boisson', ['Café', 'Thé', 'Jus frais', 'Cola', 'Eau de coco', 'Smoothie', 'Chocolat chaud']],
+  ['une destination', ['Paris', 'Tokyo', 'New York', 'Bali', 'Rome', 'Dubaï', 'Le Cap', 'Séoul', 'Rio']],
+  ['un dimanche', ['Messe', 'Grand repas', 'Plage', 'Repos', 'Famille', 'Balade', 'Séries']],
+  ['un projet de vie', ['Voyager', 'Fonder une famille', 'Créer une entreprise', 'Acheter une maison', 'Aider les autres', 'Devenir célèbre']],
+  ['une sortie entre amis', ['Restaurant', 'Boîte de nuit', 'Plage', 'Cinéma', 'Barbecue', 'Jeux', 'Concert']],
+  ['une tenue', ['Chic', 'Décontractée', 'Sportive', 'Tout en blanc', 'Tout en noir', 'Couleurs vives']],
+  ['un restaurant', ['Haïtien', 'Italien', 'Japonais', 'Fast-food', 'Fruits de mer', 'Grill', 'Chinois']],
+  ['un petit-déjeuner', ['Café et pain', 'Spaghetti haïtien', 'Pancakes', 'Fruits', 'Omelette', 'Rien']],
+  ['une série', ['Coréenne', 'Policière', 'Comédie', 'Télé-réalité', 'Historique', 'Science-fiction']],
+  ['un super-pouvoir', ['Voler', 'Lire dans les pensées', 'Être invisible', 'Voyager dans le temps', 'Se téléporter', 'Guérir']],
+  ['un métier de rêve', ['Artiste', 'Médecin', 'Entrepreneur', 'Pilote', 'Chef cuisinier', 'Influenceur', 'Professeur']],
+  ['une fête', ['Barbecue', 'Soirée dansante', 'Karaoké', 'Dîner chic', 'Pique-nique', 'Fête sur la plage']],
+  ['un moment de la journée', ['Lever du soleil', 'Midi', 'Fin d\'après-midi', 'Coucher du soleil', 'Minuit', 'Tard dans la nuit']],
+];
+const NCTX2 = ['', '', ' ce week-end', ' cette année', ' avec un petit budget', ' sans limite de budget', ' en Haïti', ' à l\'étranger', ' en été', ' un jour de pluie', ' avec tes amis', ' seul(e)', ' pour fêter une bonne nouvelle', ' dans 10 ans', ' après une longue semaine', ' si tu gagnais au loto', ' en hiver', ' un soir de semaine', ' pour te remonter le moral', ' le jour de ton anniversaire', ' en voyage', ' quand il fait très chaud'];
+const capf = s => s.charAt(0).toUpperCase() + s.slice(1);
+export function syncNew() { const [o, pool] = R(NOCC); const c = R(NCTX2); return { q: Math.random() < .5 ? `Pour ${o}${c}, tu choisis… ?` : `${capf(o)}${c} : plutôt… ?`, o: pick4(pool) }; }
+export function knowNew() { const [o, pool] = R(NOCC); const c = R(NCTX2); return { q: Math.random() < .5 ? `Mon choix pour ${o}${c} ?` : `Devine : pour ${o}${c}, je prends… ?`, o: pick4(pool) }; }
+const NTOPICS = ['l\'amitié', 'le mariage', 'les enfants', 'la jalousie', 'la fidélité', 'l\'argent', 'les réseaux sociaux', 'la religion', 'les voyages', 'ta famille', 'tes amis', 'ton travail', 'tes études', 'ton enfance', 'les premiers rendez-vous', 'l\'amour à distance', 'les surprises', 'la confiance', 'les secrets', 'la routine', 'le sport', 'la musique', 'la mode', 'la cuisine', 'ta ville', 'Haïti', 'l\'avenir', 'les animaux', 'les séries', 'le bonheur', 'la réussite', 'la politesse', 'les ex', 'le coup de foudre', 'les applis de rencontre'];
+const NCTX3 = ['', '', ' en amour', ' au travail', ' avec ta famille', ' cette année', ' quand tu étais enfant', ' à l\'école', ' en vacances', ' sur les réseaux', ' avec tes amis', ' en soirée', ' au lycée'];
+export function askNew(pairFn) {
+  const k = Math.random();
+  if (k < .2) return `Qu'est-ce que tu penses vraiment de ${R(NTOPICS)} ?`;
+  if (k < .35) return `Quel est ton ${R(FAV.filter(f => !/nous/.test(f)))} préféré, et pourquoi ?`;
+  if (k < .5) return `Si tu pouvais ${R(IFS.filter(f => !/je pense/.test(f)))}, que ferais-tu ?`;
+  if (k < .65) return `Qu'est-ce qui te ${R(EMO)} le plus${R(NCTX3)} ?`;
+  if (k < .8 && pairFn) return pairFn().replace(/ \?$/, '') + ' ? Et pourquoi ?';
+  if (k < .9) { const [g, a, n] = R(NOUNS); return `${g === 'f' ? 'Quelle est ta' : 'Quel est ton'} ${a} ${n}${R(NCTX3)} ?`; }
+  return `Raconte-moi ${R(STORY.filter(x => !/amoureux|premier amour|crush/.test(x)))}${R(SCTX)}.`;
+}
+export function veriteNew() {
+  const v = veriteQ();
+  return /avec moi|depuis qu'on se connaît|moi \?|de moi|nous/.test(v) ? askNew() : v;
+}

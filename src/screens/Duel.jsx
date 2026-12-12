@@ -82,7 +82,7 @@ export default function Duel({ id, view, me, apply, top, onOpen, onExit }) {
       </div>
       {!done && cur && (
         <div className="duel-act" key={cur.n + cur.status}>
-          <Step r={cur} v={v} me={me} hot={hot} mode={G.mode} players={players} name={name} Name={Name} busy={busy} act={act} sendPhoto={sendPhoto} mine={myMove(cur)} used={duel.rounds.map(x => x.prompt).filter(Boolean)} />
+          <Step r={cur} v={v} me={me} hot={hot} mode={G.mode} players={players} name={name} Name={Name} busy={busy} act={act} sendPhoto={sendPhoto} mine={myMove(cur)} used={duel.rounds.map(x => x.prompt).filter(Boolean)} rel={G.rel} />
           <EndLink onEnd={() => act({ action: 'end' })} />
         </div>
       )}
@@ -141,14 +141,14 @@ function RoundCard({ r, v, me, players, Name }) {
 }
 
 /* ce qu'il faut faire maintenant */
-function Step({ r, v, me, hot, mode, players, name, Name, busy, act, sendPhoto, mine, used }) {
+function Step({ r, v, me, hot, mode, players, name, Name, busy, act, sendPhoto, mine, used, rel }) {
   const [text, setText] = useState('');
   const [opts, setOpts] = useState(['', '']);
   const [pass, setPass] = useState(false);
   const kind = v === 'av' ? r.choice : v;
   const isWho = MODE[mode].k === 'who';
   const [level, setLevel] = useState('intime');
-  const sug = (lv = level) => (v === 'match' ? suggestion('match', { mode }) : suggestion(kind === 'action' ? 'action' : kind === 'verite' ? 'verite' : kind, { hot, level: hot ? lv : undefined }));
+  const sug = (lv = level) => (v === 'match' ? suggestion('match', { mode, rel }) : suggestion(kind === 'action' ? 'action' : kind === 'verite' ? 'verite' : kind, { hot, level: hot ? lv : undefined, rel }));
   const fill = x => { if (v === 'match') { setText(x.q); if (!isWho) setOpts(x.o.slice(0, 4).concat(x.o.length < 2 ? [''] : [])); } else setText(x); };
   // jamais deux fois la même idée : ni dans cette partie, ni parmi les dernières idées montrées sur cet appareil
   const three = (lv = level) => {

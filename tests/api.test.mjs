@@ -379,3 +379,18 @@ test('pseudos : initiales + 5 chiffres, jamais attribués deux fois', async () =
   assert.equal((await call('B', '/profile', { prenom: 'Sarah', pseudo: old }, { m: 'PATCH' })).s, 409, 'ancien pseudo jamais réattribué');
   assert.equal((await call('B', '/profile', { prenom: 'Sarah', pseudo: 'richo.b' }, { m: 'PATCH' })).s, 409, 'pseudo pris');
 });
+
+test('mes parties : à qui le tour ; annuler une partie en attente', async () => {
+  const g = (await call('A', '/games', { mode: 'ttt' })).d.game.id;
+  let mine = (await call('A', '/games/mine')).d.games.find(x => x.id === g);
+  assert.equal(mine.turn, 'wait'); assert.equal(mine.canCancel, true);
+  await call('B', `/games/${g}/join`, {});
+  const a = (await call('A', '/games/mine')).d.games.find(x => x.id === g), b = (await call('B', '/games/mine')).d.games.find(x => x.id === g);
+  assert.ok([a.turn, b.turn].includes('me') && [a.turn, b.turn].includes('them'), 'un seul des deux doit jouer');
+  assert.equal(a.canCancel, false);
+  assert.equal((await call('A', `/games/${g}/cancel`, {})).s, 409, 'déjà commencée');
+  const w = (await call('A', '/games', { mode: 'sync' })).d.game.id;
+  assert.equal((await call('B', `/games/${w}/cancel`, {})).s, 403, 'seul l\'hôte annule');
+  assert.equal((await call('A', `/games/${w}/cancel`, {})).s, 200);
+  assert.equal((await call('A', `/games/${w}`)).s, 404, 'partie supprimée');
+});

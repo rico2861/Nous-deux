@@ -2,7 +2,7 @@
    de combinaisons (modèles × listes), sans répéter celles qu'un joueur a déjà vues.
    Partagé entre le serveur (création des parties) et le navigateur (suggestions « Au hasard »). */
 
-import { wylQ, neverQ, whoQ, numQ, flagQ, hotPair, veriteQ, actionQ, photoQ, askQ, flirtQ, hotActionQ, hotVeriteQ, syncItem, knowItem } from './bank.js';
+import { wylQ, neverQ, whoQ, numQ, flagQ, hotPair, veriteQ, actionQ, photoQ, askQ, flirtQ, hotActionQ, hotVeriteQ, syncItem, knowItem, syncNew, knowNew, askNew, veriteNew } from './bank.js';
 const R = a => a[Math.floor(Math.random() * a.length)];
 const shuffle = a => { const b = a.slice(); for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; } return b; };
 const sample = (a, k) => shuffle(a).slice(0, k);
@@ -129,8 +129,8 @@ const G = {
   wyl: () => ({ q: wylQ(), o: ['Oui, évidemment', 'Oui… mais avec des questions', 'Honnêtement, non'] }),
   flag: () => ({ q: flagQ(), o: ['Green flag', 'Red flag', 'Ça dépend'] }),
   never: () => ({ q: neverQ(), o: ['Je l\'ai déjà fait', 'Jamais'] }),
-  sync: () => (Math.random() < .1 ? (([q, pool]) => ({ q, o: sample(pool, Math.min(4, pool.length)) }))(R(SYNC)) : syncItem()),
-  know: () => (Math.random() < .1 ? (([q, pool]) => ({ q, o: sample(pool, Math.min(4, pool.length)) }))(R(KNOW)) : knowItem()),
+  sync: rel => (rel === 'new' ? syncNew() : Math.random() < .1 ? (([q, pool]) => ({ q, o: sample(pool, Math.min(4, pool.length)) }))(R(SYNC)) : syncItem()),
+  know: rel => (rel === 'new' ? knowNew() : Math.random() < .1 ? (([q, pool]) => ({ q, o: sample(pool, Math.min(4, pool.length)) }))(R(KNOW)) : knowItem()),
   guessnum: () => ({ q: numQ(), o: ['1 à 2', '3 à 4', '5 à 6', '7 à 8', '9 à 10'] }),
   who: () => ({ q: whoQ(), o: null }),
   riddle: () => { if (Math.random() < 0.35) { const [q, o, ok] = R(RIDDLES); return { q, o, ok }; } return riddleGen(); },
@@ -149,7 +149,7 @@ export const COUNT = { tot: 12, riddle: 8, flirt: 8, compli: 6, emoji: 6, blind:
 
 /* génère n questions uniques pour un jeu, en évitant les clés déjà vues ; mélange avec la liste fixe du jeu */
 export const itemKey = it => qkey(it.q);
-export function generate(mode, base, n, seen = new Set()) {
+export function generate(mode, base, n, seen = new Set(), rel = 'couple') {
   if (mode === 'mash') return MASH.map(([q, pool]) => ({ q, o: sample(pool, 4) }));
   const fn = G[mode];
   const fixed = (base || []).filter(Boolean);
@@ -159,7 +159,8 @@ export function generate(mode, base, n, seen = new Set()) {
   // d'abord des questions jamais vues, puis on autorise les déjà vues si le stock est épuisé
   for (const allowSeen of [false, true]) {
     for (let t = 0; t < 400 && out.length < n; t++) {
-      const it = fn && (Math.random() < 0.75 || !fixed.length) ? fn() : R(fixed);
+      // pour deux personnes qui se découvrent, pas de questions fixes pensées pour un couple
+      const it = fn && (rel === 'new' || Math.random() < 0.75 || !fixed.length) ? fn(rel) : R(fixed);
       if (!it) break;
       if (!allowSeen && seen.has(key(it))) continue;
       push(it);
@@ -191,13 +192,15 @@ const SPICY = {
 };
 
 /* idée au hasard pour un tour de jeu (action, vérité, défi photo, question libre, question à choix) */
-export function suggestion(kind, { hot = false, mode, level } = {}) {
+export function suggestion(kind, { hot = false, mode, level, rel } = {}) {
   const lv = level || 'intime';
+  if (rel === 'new' && !hot && kind === 'ask') return askNew(() => G.tot().q.replace(/^[^:]+ : /, 'Plutôt '));
+  if (rel === 'new' && !hot && kind === 'verite') return veriteNew();
   if (kind === 'verite') return hot ? hotVeriteQ(lv) : (Math.random() < .15 ? R(PROMPTS.verite) : veriteQ());
   if (kind === 'action') return hot ? hotActionQ(lv) : (Math.random() < .15 ? R(PROMPTS.action) : actionQ());
   if (kind === 'photo') return Math.random() < .15 ? R(PROMPTS.photo) : photoQ();
   if (kind === 'ask') return hot ? flirtQ(level || 'doux') : (Math.random() < .1 ? R(PROMPTS.ask) : askQ(() => G.tot().q.replace(/^[^:]+ : /, 'Plutôt ')));
-  if (kind === 'match') { const f = G[mode] && mode !== 'who' ? G[mode] : G.sync; const it = f(); return { q: it.q, o: it.o || [] }; }
+  if (kind === 'match') { const f = G[mode] && mode !== 'who' ? G[mode] : G.sync; const it = f(rel); return { q: it.q, o: it.o || [] }; }
   return '';
 }
 export { cap };

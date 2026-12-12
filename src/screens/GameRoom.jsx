@@ -121,7 +121,8 @@ export default function GameRoom({ id, me, setMe, onExit, onOpen, bell }) {
   }
   if (G.status === 'lobby') return (
     <div className="room">{top}
-      <Lobby G={G} players={players} me={me} mail={view.mail} onChoose={choose} onSettings={async body => { try { apply(await api(`/games/${id}/settings`, body)); } catch (x) { toast(x.message, false); } }} onStart={async () => { try { apply(await api(`/games/${id}/start`, {})); } catch (x) { toast(x.message, false); } }} />
+      <Lobby G={G} players={players} me={me} mail={view.mail} onChoose={choose} onSettings={async body => { try { apply(await api(`/games/${id}/settings`, body)); } catch (x) { toast(x.message, false); } }} onStart={async () => { try { apply(await api(`/games/${id}/start`, {})); } catch (x) { toast(x.message, false); } }}
+        onCancel={async () => { try { await api(`/games/${id}/cancel`, {}); toast('Partie annulée'); onExit(); } catch (x) { toast(x.message, false); } }} />
       {chooseGate && <AgeGate onCancel={() => setChooseGate(null)} onDone={u => { setMe?.(u); const g = chooseGate; setChooseGate(null); setTimeout(() => choose(g, true), 0); }} />}
     </div>
   );
@@ -250,103 +251,142 @@ function People({ players, me, done }) {
   );
 }
 
-function Lobby({ G, players, me, mail, onStart, onChoose, onSettings }) {
+function Lobby({ G, players, me, mail, onStart, onChoose, onSettings, onCancel }) {
   const toast = useToast();
   const [email, setEmail] = useState('');
   const [sending, setSending] = useState(false);
+  const [more, setMore] = useState(false);
+  const [armed, setArmed] = useState(false);
+  useEffect(() => { if (!armed) return; const t = setTimeout(() => setArmed(false), 3000); return () => clearTimeout(t); }, [armed]);
   const link = `${location.origin}/?game=${G.id}`;
-  const msg = `Je t'invite à jouer à « ${MODE[G.mode].t} » avec moi sur Nous deux.\nCode de la partie : ${G.id}\nOuvre ce lien, tu entreras directement dans la partie : ${link}`;
+  const m = MODE[G.mode];
+  const msg = `Je t'invite à jouer à « ${m.t} » avec moi sur Nous Deux. Ouvre ce lien, la partie commence dès que tu arrives : ${link}`;
   const host = G.host === me.id;
-  const open = MODE[G.mode].k === 'open';
+  const open = m.k === 'open';
   const max = seatsOf(G);
+  const full = players.length >= max;
   const [who, setWho] = useState(null);
+  const relGame = !['q25', 'board', 'open'].includes(m.k) && !m.order && !m.spicy && !m.adult;
   async function inviteUser() {
     if (!who) return;
     try { await api(`/games/${G.id}/invite-user`, { pseudo: who.pseudo }); toast(`Invitation envoyée à ${who.prenom}`); setWho(null); } catch (x) { toast(x.message, false); }
   }
-  const picker = open && (
-    <section className="card picker">
-      <h2 className="h3">Choisissez le jeu</h2>
-      <p className="muted">{players.length > 1 ? 'Le premier qui choisit décide : discutez-en si besoin !' : 'Tu peux choisir maintenant, ou attendre ton invité(e) pour choisir ensemble.'}</p>
-      <div className="mini-games">{MODES.filter(m => !(twoOnly(m.id) && players.length > 2)).map(m => (
-        <button key={m.id} className="mini" onClick={() => onChoose(m.id)}>
-          <span className="mini-ic" style={{ background: artOf(m.id) }}><GameIcon mode={m.id} /></span>
-          <span><b>{m.t}</b><small>{META[m.id].cat}{m.adult ? ' · 18+' : ''}</small></span>
-        </button>
-      ))}</div>
-    </section>
-  );
   async function share() {
-    if (navigator.share) { try { await navigator.share({ title: 'Nous deux', text: msg }); return; } catch { /* annulé */ } }
-    toast(await copyText(msg) ? 'Invitation copiée : colle-la dans WhatsApp, SMS…' : 'Copie impossible, sélectionne le texte', true);
+    if (navigator.share) { try { await navigator.share({ title: 'Nous Deux', text: msg }); return; } catch { /* annulé */ } }
+    toast(await copyText(msg) ? 'Invitation copiée : colle-la dans WhatsApp, SMS…' : 'Copie impossible', true);
   }
-  async function copyLink() { toast(await copyText(link) ? 'Lien copié : envoie-le à ton amour' : 'Copie impossible', true); }
-  if (!host) return (
-    <div style={{ textAlign: 'center' }} className="fade">
-      <div className="match"><div className="pair">{players.slice(0, 3).map(p => <Avatar key={p.id} id={p.id} name={p.name} />)}</div></div>
-      <h1 className="title">Tu as rejoint la partie de {G.hostName}</h1>
-      <p className="muted">« {open ? 'Jeu à choisir' : MODE[G.mode].t} » · code {G.id} · {players.length}/{seatsOf(G)} joueurs</p>
-      {picker}
-      {!open && <div className="card" style={{ marginTop: 18 }}><p className="pulse" style={{ fontWeight: 800 }}>{G.hostName} va lancer la partie…</p><p className="muted" style={{ marginTop: 6 }}>Pendant ce temps, lis les règles avec le bouton en haut à droite.</p></div>}
-    </div>
-  );
+  async function copyLink() { toast(await copyText(link) ? 'Lien copié : envoie-le pour jouer' : 'Copie impossible', true); }
   async function invite(e) {
     e.preventDefault(); if (!/^\S+@\S+\.\S+$/.test(email.trim())) return toast('Écris un email valide', false);
     setSending(true);
     try { await api(`/games/${G.id}/invite`, { email: email.trim() }); toast('Invitation envoyée à ' + email.trim()); setEmail(''); } catch (x) { toast(x.message, false); }
     setSending(false);
   }
+  const picker = open && (
+    <section className="lb-card picker">
+      <h2 className="lb-t"><span className="lb-n">{host ? '2' : '1'}</span>Choisissez le jeu</h2>
+      <p className="muted">{players.length > 1 ? 'Le premier qui choisit décide : la partie commence aussitôt.' : 'Tu peux choisir maintenant, ou laisser ton invité(e) choisir en arrivant.'}</p>
+      <div className="mini-games">{MODES.filter(x => !(twoOnly(x.id) && players.length > 2)).map(x => (
+        <button key={x.id} className="mini" onClick={() => onChoose(x.id)}>
+          <span className="mini-ic" style={{ background: artOf(x.id) }}><GameIcon mode={x.id} /></span>
+          <span><b>{x.t}</b><small>{META[x.id].cat}{x.adult ? ' · 18+' : ''}</small></span>
+        </button>
+      ))}</div>
+    </section>
+  );
+  // les places : avatars des joueurs présents, places libres en pointillés
+  const seats = (
+    <div className="seats-row" aria-label={`${players.length} joueur${players.length > 1 ? 's' : ''} sur ${max}`}>
+      {players.map(p => <div key={p.id} className="seat taken"><Avatar id={p.id} name={p.name} /><b>{p.id === me.id ? 'Toi' : p.name}</b><small>{p.id === G.host ? 'a lancé' : 'a rejoint'}</small></div>)}
+      {Array.from({ length: Math.max(0, max - players.length) }, (_, k) => <div key={'f' + k} className="seat free"><span className="seat-empty"><Icon.plus /></span><b>Libre</b><small>{G.isPublic ? 'en recherche' : 'à inviter'}</small></div>)}
+    </div>
+  );
+  const head = (
+    <section className="lb-hero" style={{ '--g': artOf(G.mode) }}>
+      <div className="lb-top">
+        <span className="lb-ic"><GameIcon mode={G.mode} /></span>
+        <div className="lb-ttl"><span className="lb-status"><i />{full ? 'Tout le monde est là' : 'En attente de joueurs'}</span><h1>{open ? 'Invitation à jouer' : m.t}</h1></div>
+        <span className="lb-code" title="Code de la partie">{G.id}</span>
+      </div>
+      {seats}
+      {!open && <p className="lb-how">{META[G.mode]?.how}</p>}
+    </section>
+  );
+
+  if (!host) return (
+    <div className="lobby fade">
+      {head}
+      {picker}
+      {!open && <div className="lb-card center"><p className="pulse" style={{ fontWeight: 800, margin: 0 }}>{full ? 'La partie démarre…' : `${G.hostName} attend les autres joueurs…`}</p><p className="muted" style={{ margin: '6px 0 0' }}>La partie commence toute seule dès que toutes les places sont prises. En attendant, lis les règles (bouton en haut).</p></div>}
+    </div>
+  );
+
   return (
-    <div style={{ textAlign: 'center' }} className="fade">
-      <h1 className="title">Ta partie est prête</h1>
-      <div className="code">{G.id}</div>
-      <section className="room-settings card">
-        <div className="rs-row">
-          <div className="rs-txt"><b>Places</b><span>{players.length}/{max} joueurs{players.length >= max ? ' · complet' : ''}</span></div>
-          {twoOnly(G.mode) || open ? <span className="small">{twoOnly(G.mode) ? 'Se joue à 2' : ''}</span>
-            : <Seats value={max} min={Math.max(2, players.length)} onChange={v => onSettings({ maxPlayers: v })} />}
-        </div>
+    <div className="lobby fade">
+      {head}
+
+      {!full && (
+        <section className="lb-card">
+          <h2 className="lb-t"><span className="lb-n">1</span>Invite {max - players.length > 1 ? 'des joueurs' : 'quelqu\'un'}</h2>
+          <p className="muted">La partie commence toute seule dès que {max - players.length > 1 ? 'toutes les places sont prises' : 'l\'autre arrive'}.</p>
+          <div className="lb-share">
+            <button className="btn" onClick={copyLink}><Icon.link />Copier le lien</button>
+            <button className="btn ghost" onClick={share}><Icon.send />Partager</button>
+          </div>
+          <div className="lb-or"><span>ou par son pseudo</span></div>
+          <div className="lb-pseudo"><PseudoField value={who} onPick={setWho} /><button className="btn dark" disabled={!who} onClick={inviteUser}>Inviter</button></div>
+          <button type="button" className="link sm lb-more" aria-expanded={more} onClick={() => setMore(v => !v)}>{more ? 'Moins d\'options' : 'Plus d\'options (email, lien complet)'}</button>
+          {more && <div className="fade">
+            <div className="linkbox"><span>{link}</span></div>
+            {mail && <form className="join" onSubmit={invite} noValidate>
+              <label htmlFor="inv" className="sr">Email de la personne à inviter</label>
+              <input id="inv" className="field" type="email" placeholder="Son adresse email" value={email} onChange={e => setEmail(e.target.value)} maxLength={200} />
+              <button className="btn dark" disabled={sending}>{sending ? '…' : 'Envoyer'}</button>
+            </form>}
+          </div>}
+        </section>
+      )}
+
+      {picker}
+
+      <section className="lb-card">
+        <h2 className="lb-t"><span className="lb-n">{open ? '3' : '2'}</span>Réglages</h2>
+        {relGame && (
+          <div className="rs-row">
+            <div className="rs-txt"><b>Vous êtes…</b><span>{G.rel === 'new' ? 'Des questions pour faire connaissance' : 'Des questions pensées pour un couple'}</span></div>
+            <div className="mini-seg" role="group" aria-label="Votre relation">
+              <button type="button" aria-pressed={G.rel !== 'new'} onClick={() => onSettings({ rel: 'couple' })}>En couple</button>
+              <button type="button" aria-pressed={G.rel === 'new'} onClick={() => onSettings({ rel: 'new' })}>On se découvre</button>
+            </div>
+          </div>
+        )}
         {canCustom(G.mode) && (
           <div className="rs-row">
             <div className="rs-txt"><b>Les questions</b><span>{G.custom ? 'Chacun son tour, vous écrivez vos propres questions' : 'Tirées au hasard, jamais les mêmes'}</span></div>
-            <div className="seg mini-seg" role="group" aria-label="Les questions">
+            <div className="mini-seg" role="group" aria-label="Les questions">
               <button type="button" aria-pressed={!G.custom} onClick={() => onSettings({ custom: false })}>Au hasard</button>
               <button type="button" aria-pressed={!!G.custom} onClick={() => onSettings({ custom: true })}>On les écrit</button>
             </div>
           </div>
         )}
+        {!twoOnly(G.mode) && !open && (
+          <div className="rs-row">
+            <div className="rs-txt"><b>Nombre de joueurs</b><span>{players.length}/{max} · la partie démarre quand c'est complet</span></div>
+            <Seats value={max} min={Math.max(2, players.length)} onChange={v => onSettings({ maxPlayers: v })} />
+          </div>
+        )}
         <label className="rs-row switch-row">
-          <div className="rs-txt"><b>Trouver un partenaire</b><span>{G.isPublic ? 'Visible par les joueurs en ligne sur Nous Deux' : 'Privée : seulement sur invitation'}</span></div>
+          <div className="rs-txt"><b>Trouver un partenaire en ligne</b><span>{G.isPublic ? 'Ta partie est visible par les joueurs connectés' : 'Privée : seulement les personnes invitées'}</span></div>
           <input type="checkbox" className="toggle" checked={!!G.isPublic} onChange={e => onSettings({ public: e.target.checked })} />
         </label>
       </section>
-      <ol className="steps compact">
-        <li className={players.length > 1 ? 'ok' : 'now'}><span>1</span><div><b>Invite ton amour</b><p>En ouvrant le lien, il ou elle entre directement dans la partie.</p></div></li>
-        <li className={players.length > 1 ? 'now' : ''}><span>2</span><div><b>Attends son arrivée</b><p>Son prénom s'affiche ici dès qu'il ou elle a rejoint.</p></div></li>
-        <li><span>3</span><div><b>Lancez la partie</b><p>{MODE[G.mode].k === 'q25' ? 'Tu choisis un mot secret, l\'autre a 25 questions pour le trouver.' : 'Répondez chacun en secret, les réponses se dévoilent ensemble.'}</p></div></li>
-      </ol>
-      <div className="invite-actions">
-        <button className="btn" onClick={copyLink}><Icon.link />Copier le lien</button>
-        <button className="btn ghost" onClick={share}>Partager l'invitation</button>
+
+      <div className="lb-foot">
+        {players.length >= 2 && !open
+          ? <button className="btn full" onClick={onStart}>Lancer maintenant ({players.length} joueurs)</button>
+          : <p className="lb-wait"><span className="typing"><i /><i /><i /></span>{open ? 'Choisissez un jeu pour commencer' : G.isPublic ? 'Recherche d\'un partenaire en ligne…' : 'En attente de ton invité(e)…'}</p>}
+        {players.length < 2 && <button className={'link sm lb-cancel' + (armed ? ' armed' : '')} onClick={() => (armed ? onCancel() : setArmed(true))}>{armed ? 'Sûr ? Touche encore pour annuler la partie' : 'Annuler cette partie'}</button>}
       </div>
-      <div className="linkbox"><span>{link}</span></div>
-      <div className="invite-pseudo">
-        <p className="lbl" style={{ textAlign: 'left' }}>Ou invite un joueur de Nous deux par son pseudo</p>
-        <div className="join" style={{ marginTop: 0 }}><PseudoField value={who} onPick={setWho} /><button className="btn dark" disabled={!who} onClick={inviteUser}>Inviter</button></div>
-      </div>
-      {picker}
-      {mail && <form className="join" style={{ marginTop: 12 }} onSubmit={invite} noValidate>
-        <label htmlFor="inv" style={{ position: 'absolute', left: -9999 }}>Email de la personne à inviter</label>
-        <input id="inv" className="field" type="email" placeholder="Ou par email : son adresse" value={email} onChange={e => setEmail(e.target.value)} maxLength={200} />
-        <button className="btn dark" disabled={sending}>{sending ? '…' : 'Envoyer'}</button>
-      </form>}
-      <textarea className="invite" readOnly value={msg} aria-label="Message d'invitation" style={{ marginTop: 12 }} />
-      <div className="people" style={{ textAlign: 'left' }}>
-        {players.map(p => <div key={p.id} className="person"><Avatar id={p.id} name={p.name} />{p.name}{p.id === G.host ? ' · crée la partie' : ''}<span className="st ok">connecté(e)</span></div>)}
-        {players.length < max && <div className="person pulse" style={{ color: 'var(--mute)' }}>{G.isPublic ? 'Recherche d\'un partenaire en ligne…' : 'En attente de ton invité(e)…'} ({players.length}/{max})</div>}
-      </div>
-      {host ? <button className="btn full" disabled={players.length < 2 || open} onClick={onStart}>{open ? 'Choisissez d\'abord le jeu' : players.length < 2 ? (G.isPublic ? 'En attente d\'un partenaire…' : 'En attente de ton invité(e)…') : 'Lancer la partie'}</button>
-        : <p className="pulse" style={{ fontWeight: 800 }}>{G.hostName} va lancer la partie…</p>}
     </div>
   );
 }
