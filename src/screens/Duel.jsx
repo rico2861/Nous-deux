@@ -147,10 +147,11 @@ function Step({ r, v, me, hot, mode, players, name, Name, busy, act, sendPhoto, 
   const [pass, setPass] = useState(false);
   const kind = v === 'av' ? r.choice : v;
   const isWho = MODE[mode].k === 'who';
-  const roll = () => {
-    if (v === 'match') { const s = suggestion('match', { mode }); setText(s.q); if (!isWho) setOpts(s.o.slice(0, 4).concat(s.o.length < 2 ? [''] : [])); }
-    else setText(suggestion(kind === 'action' ? 'action' : kind === 'verite' ? 'verite' : kind, { hot }));
-  };
+  const sug = () => (v === 'match' ? suggestion('match', { mode }) : suggestion(kind === 'action' ? 'action' : kind === 'verite' ? 'verite' : kind, { hot }));
+  const fill = x => { if (v === 'match') { setText(x.q); if (!isWho) setOpts(x.o.slice(0, 4).concat(x.o.length < 2 ? [''] : [])); } else setText(x); };
+  const three = () => { const out = [], seen = new Set(); for (let t = 0; t < 12 && out.length < 3; t++) { const x = sug(), k = typeof x === 'string' ? x : x.q; if (!seen.has(k)) { seen.add(k); out.push(x); } } return out; };
+  const [ideas, setIdeas] = useState(() => (r.status === 'prompt' ? three() : []));
+  const roll = () => { const n = three(); setIdeas(n); fill(n[0]); };
   const wait = msg => <div className="turn-wait"><span className="typing"><i /><i /><i /></span><p>{msg}</p></div>;
 
   if (r.status === 'choose') {
@@ -172,7 +173,7 @@ function Step({ r, v, me, hot, mode, players, name, Name, busy, act, sendPhoto, 
       return wait(`${v === 'av' ? `Tu as choisi ${r.choice === 'action' ? 'Action' : 'Vérité'}. ` : ''}${Name(r.asker)} t'écrit ${what}…`);
     }
     const head = v === 'av' ? <>{Name(r.target)} a choisi <b className={'chip-k ' + r.choice}>{r.choice === 'action' ? 'Action' : 'Vérité'}</b></>
-      : v === 'photo' ? <>Quelle photo veux-tu de {Name(r.target)} ?</>
+      : v === 'photo' ? <>Quelle photo veux-tu de {Name(r.target)}&nbsp;?</>
       : v === 'match' ? <>Pose ta question, {players.length > 2 ? 'tout le monde' : Name(r.target)} répondra en secret</>
       : <>Pose ta question à {Name(r.target)}</>;
     const ph = v === 'av' ? (r.choice === 'action' ? 'Ex : envoie une photo de ta plus belle grimace' : 'Ex : quel est ton plus grand rêve ?') : v === 'photo' ? 'Ex : ton plus beau sourire, là maintenant' : v === 'match' ? 'Ex : plutôt plage ou montagne ?' : 'Ex : quel est ton souvenir préféré de nous deux ?';
@@ -185,6 +186,11 @@ function Step({ r, v, me, hot, mode, players, name, Name, busy, act, sendPhoto, 
           <textarea className="field" rows={2} maxLength={300} value={text} onChange={e => setText(e.target.value)} placeholder={ph} aria-label="Ton texte" autoFocus />
           <button type="button" className="dice" onClick={roll} aria-label="Une idée au hasard" title="Une idée au hasard"><Icon.dice /><span>Au hasard</span></button>
         </div>
+        <div className="ideas" aria-label="Idées">
+          <span className="ideas-t">Des idées ? Touche pour choisir</span>
+          {ideas.map((x, k) => { const t = typeof x === 'string' ? x : x.q; return <button type="button" key={k} className={'idea' + (text === t ? ' on' : '')} onClick={() => fill(x)}>{t}</button>; })}
+        </div>
+        <p className="next-hint"><Icon.chev />{v === 'av' ? (r.choice === 'action' ? `${Name(r.target)} devra relever ce défi et t'envoyer la photo comme preuve.` : `${Name(r.target)} devra te répondre par écrit, sincèrement.`) : v === 'photo' ? `${Name(r.target)} devra prendre cette photo et te l'envoyer.` : v === 'match' ? 'Vous répondrez chacun en secret, puis vous verrez si c\'est un match.' : `${Name(r.target)} te répondra par écrit.`}</p>
         {v === 'match' && !isWho && (
           <div className="opt-edit">
             <p className="lbl">Les réponses possibles</p>

@@ -108,6 +108,21 @@ Object.assign(META, {
   photo: { cat: 'Photo', min: 10, q: '∞', how: 'Chacun son tour, tu demandes une photo précise à l\'autre. Il ou elle la prend, tu la découvres, puis c\'est à toi.',
     rules: ['À ton tour, écris le défi photo de ton choix (« ton plus beau sourire », « ta vue maintenant »…), ou tire-en un au hasard.', 'L\'autre prend la photo ou la choisit dans sa galerie, puis l\'envoie.', 'Tu réagis, puis c\'est l\'autre qui te lance un défi.', 'Interdit : nudité, contenu choquant, photos d\'autres personnes sans leur accord. Chaque photo peut être signalée.'],
     score: 'Pas de score : le plaisir est de découvrir l\'autre en images.' },
+  flirt: { cat: 'Coquin 18+', min: 10, q: '∞', how: 'Chacun son tour, pose une question qui fait rougir (ou tires-en une au hasard). L\'autre répond, tu réagis.',
+    rules: ['Réservé aux adultes (18 ans et plus), entre personnes consentantes.', 'À ton tour, écris ta question ou touche « Au hasard ».', 'L\'autre répond par écrit, puis tu réagis. Ensuite c\'est son tour de te poser une question.', 'Jamais vulgaire : chacun peut passer son tour sans se justifier.'],
+    score: 'Pas de score : à vous de voir où la conversation vous mène.' },
+  ttt: { cat: 'Classiques', min: 3, q: '∞', how: 'Le morpion : aligne trois croix (ou trois ronds) avant l\'autre, en ligne, en colonne ou en diagonale.',
+    rules: ['Celui qui commence joue les croix, l\'autre les ronds.', 'Chacun son tour, touche une case libre.', 'Le premier qui aligne trois symboles gagne la manche. Grille pleine sans gagnant : match nul.', 'Touchez « Manche suivante » : l\'autre commence, et le score continue.'],
+    score: 'Une manche gagnée = 1 point. La partie dure autant de manches que vous voulez.' },
+  c4: { cat: 'Classiques', min: 5, q: '∞', how: 'Puissance 4 : fais tomber tes jetons dans la grille et aligne-en quatre avant l\'autre.',
+    rules: ['Rouge pour celui qui commence, jaune pour l\'autre.', 'Chacun son tour, touche une colonne : ton jeton tombe tout en bas.', 'Aligne 4 jetons (ligne, colonne ou diagonale) pour gagner la manche.', 'Manche suivante : l\'autre commence, le score continue.'],
+    score: 'Une manche gagnée = 1 point.' },
+  hang: { cat: 'Classiques', min: 5, q: '∞', how: 'Le pendu, version cœurs : l\'un choisit un mot secret, l\'autre le devine lettre par lettre avant de perdre ses 7 cœurs.',
+    rules: ['Celui qui fait deviner écrit un mot (ou en tire un au hasard). L\'autre voit seulement le nombre de lettres.', 'Touche une lettre : si elle est dans le mot, elle apparaît. Sinon, tu perds un cœur.', 'Tu peux proposer le mot entier à tout moment, mais une erreur coûte 2 cœurs.', 'À la manche suivante, les rôles s\'inversent.'],
+    score: 'Mot trouvé : 1 point pour celui qui devine. Plus de cœurs : 1 point pour celui qui a choisi le mot.' },
+  rps: { cat: 'Classiques', min: 2, q: '∞', how: 'Pierre, feuille, ciseaux : choisissez en même temps et en secret. Pierre bat ciseaux, ciseaux bat feuille, feuille bat pierre.',
+    rules: ['Chacun choisit en secret : pierre, feuille ou ciseaux.', 'Dès que vous avez choisi tous les deux, le résultat s\'affiche.', 'Le premier à 3 points gagne la manche, puis on recommence.'],
+    score: 'Chaque manche gagnée compte au score.' },
   askme: { cat: 'À tour de rôle', min: 10, q: '∞', how: 'Chacun son tour, pose la question que tu veux à l\'autre, ou tire-en une au hasard. Pour tout savoir l\'un de l\'autre.',
     rules: ['À ton tour, écris ta question, ou touche « Au hasard » pour une idée.', 'L\'autre répond par écrit.', 'Tu réagis à sa réponse, puis c\'est à lui ou elle de te poser une question.', 'Jouez autant que vous voulez, puis touchez « Terminer ».'],
     score: 'Pas de score : seulement des réponses sincères.' },
@@ -126,7 +141,7 @@ export const ART = {
   q25: ['#7f5af0', '#ff4f6d'],
   fid: ['#ff416c', '#ff4b2b'], know: ['#f857a6', '#ff5858'], q36: ['#f7971e', '#ffd200'], truth: ['#11998e', '#38ef7d'],
   never: ['#8e2de2', '#f15f79'], sync: ['#ff5a6e', '#ff8a5b'], who: ['#2193b0', '#6dd5ed'], blind: ['#cc2b5e', '#753a88'],
-  askme: ['#6d5dfc', '#c084fc'], compli: ['#ee9ca7', '#f6a35b'], emoji: ['#56ab2f', '#a8e063'], riddle: ['#4568dc', '#b06ab3'],
+  askme: ['#6d5dfc', '#c084fc'], ttt: ['#4f46e5', '#ec4899'], c4: ['#e11d48', '#f59e0b'], hang: ['#db2777', '#9333ea'], rps: ['#059669', '#0ea5e9'], compli: ['#ee9ca7', '#f6a35b'], emoji: ['#56ab2f', '#a8e063'], riddle: ['#4568dc', '#b06ab3'],
 };
 export const artOf = id => `linear-gradient(150deg, ${(ART[id] || ART.sync)[0]}, ${(ART[id] || ART.sync)[1]})`;
 
@@ -249,7 +264,7 @@ export async function copyText(text) {
 }
 
 /* ---------- icône d'un jeu (à la place des lettres) ---------- */
-const CAT_ICON = { Devinette: 'chat', Tendance: 'spark', Confiance: 'shield', Connaissance: 'users', Intime: 'heart', Soirée: 'flame', Complicité: 'heart', Souvenirs: 'music', Tendresse: 'heart', Texto: 'chat', Réflexion: 'bulb', Photo: 'camera', 'Coquin 18+': 'flame', 'À tour de rôle': 'spark' };
+const CAT_ICON = { Devinette: 'chat', Tendance: 'spark', Confiance: 'shield', Connaissance: 'users', Intime: 'heart', Soirée: 'flame', Complicité: 'heart', Souvenirs: 'music', Tendresse: 'heart', Texto: 'chat', Réflexion: 'bulb', Photo: 'camera', 'Coquin 18+': 'flame', 'À tour de rôle': 'spark', Classiques: 'grid' };
 export function GameIcon({ mode, className }) {
   const Ic = Icon[CAT_ICON[META[mode]?.cat] || 'heart'] || Icon.heart;
   return <span className={'game-ic ' + (className || '')} aria-hidden="true"><Ic /></span>;

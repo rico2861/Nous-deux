@@ -6,7 +6,8 @@ import { q, one, all, hit, db } from '../lib/db.js';
 import { currentUser, setSession, clearSession, publicUser, roleOf, adminEmail, adminConfigured, toUser } from '../lib/auth.js';
 import { sendMail, templates, mailReady } from '../lib/mail.js';
 import { analyze, aiReady } from '../lib/ai.js';
-import { MODE, compute, titleFor, validAnswer, pickQs, isAdult, isDuel, duelVariant, canCustom } from '../shared/content.js';
+import { MODE, compute, titleFor, validAnswer, pickQs, isAdult, isDuel, duelVariant, canCustom, twoOnly, seatsOf } from '../shared/content.js';
+import { initBoard, applyMove, publicBoard } from '../shared/boards.js';
 import { generate, itemKey, COUNT } from '../shared/gen.js';
 import { putObject, deleteObject, signedUrl, localObject, sniff, PREFIX, storageReady } from '../lib/storage.js';
 import { pushReady, publicKey, saveSub, removeSub, sendPush } from '../lib/push.js';
@@ -174,7 +175,7 @@ async function verify(req, res, params) {
 }
 
 /* ---------- parties ---------- */
-const toGame = r => r && { id: r.id, mode: r.mode, qs: r.qs, status: r.status, host: r.host, hostName: r.host_name, setter: r.setter || r.host, isPublic: !!r.public, maxPlayers: r.max_players || 2, custom: !!r.custom, createdAt: r.created_at, startedAt: r.started_at, doneAt: r.done_at, secret: r.secret, result: r.result, nextId: r.next_id, updatedAt: r.updated_at };
+const toGame = r => r && { id: r.id, mode: r.mode, qs: r.qs, status: r.status, host: r.host, hostName: r.host_name, setter: r.setter || r.host, isPublic: !!r.public, maxPlayers: r.max_players || 2, custom: !!r.custom, state: r.state || null, createdAt: r.created_at, startedAt: r.started_at, doneAt: r.done_at, secret: r.secret, result: r.result, nextId: r.next_id, updatedAt: r.updated_at };
 async function loadGame(id) {
   if (!GID_RE.test(id)) fail(404, 'Partie introuvable.');
   const g = toGame(await one('select * from nous_deux.games where id = $1', [id]));
@@ -193,7 +194,7 @@ function needAdult(u, mode) {
 
 async function createGame(req, res, u, b) {
   await limit('create:' + u.id, 40, 3600);
-  const m = MODE[b.mode]; if (!m) fail(400, 'Jeu inconnu.');
+  const m = MODE[b.mode]; if (!m || m.retired) fail(400, 'Jeu inconnu.');
   needAdult(u, m.id);
   // questions tirées au hasard côté serveur, parmi des milliers, sans reprendre celles déjà vues
   const qs = await buildQs(m.id, [u.id], Array.isArray(b.qs) ? b.qs.length : 0);
@@ -206,7 +207,7 @@ async function createGame(req, res, u, b) {
        on conflict (id) do nothing returning *`, [id, m.id, JSON.stringify(qs), u.id, u.prenom, now()]));
   }
   if (!g) fail(500, 'Réessaie.');
-  const seats = m.k === 'q25' ? 2 : Math.min(8, Math.max(2, Number.parseInt(b.maxPlayers, 10) || 2));
+  const seats = twoOnly(m.id) ? 2 : Math.min(8, Math.max(2, Number.parseInt(b.maxPlayers, 10) || 2));
   await q('update nous_deux.games set max_players = $2, public = $3 where id = $1', [g.id, seats, !!b.public]);
   g.maxPlayers = seats; g.isPublic = !!b.public;
   await q('insert into nous_deux.players (game_id, user_id, name, joined_at, last_seen) values ($1, $2, $3, $4, $4)', [g.id, u.id, u.prenom, now()]);
@@ -228,11 +229,12 @@ async function gameView(g, u) {
     return { id: p.id, name: p.name, joinedAt: p.joinedAt, answered, ans, online: now() - (p.lastSeen || 0) < 25000 };
   });
   const an = await one('select by_user, data, created_at from nous_deux.analyses where game_id = $1', [g.id]);
-  const { secret, ...pub } = g; // le mot secret n'est jamais envoyé à celui qui doit deviner
+  const { secret, state, ...pub } = g; // le mot secret n'est jamais envoyé à celui qui doit deviner
   return {
     game: pub, players, analysis: an && { by: an.by_user, at: an.created_at, data: an.data }, member: true, ai: aiReady(), mail: mailReady(),
     ...(MODE[g.mode].k === 'q25' ? { q25: await q25View(g, u, isAdmin) } : {}),
     ...(isDuel(g) ? { duel: await duelView(g, u, isAdmin, pl) } : {}),
+    ...(MODE[g.mode].k === 'board' ? { board: publicBoard(state, pl.findIndex(p => p.id === u.id), secret, isAdmin) } : {}),
   };
 }
 
@@ -311,7 +313,7 @@ async function gameSettings(req, res, u, id, b) {
   const count = (await one('select count(*)::int as n from nous_deux.players where game_id = $1', [id])).n;
   let seats = g.maxPlayers;
   if (b.maxPlayers != null) {
-    seats = MODE[g.mode].k === 'q25' ? 2 : Math.min(8, Math.max(2, Number.parseInt(b.maxPlayers, 10) || 2));
+    seats = twoOnly(g.mode) ? 2 : Math.min(8, Math.max(2, Number.parseInt(b.maxPlayers, 10) || 2));
     if (seats < count) fail(409, `Il y a déjà ${count} joueurs dans la partie.`);
   }
   const pub = b.public == null ? g.isPublic : !!b.public;
@@ -340,7 +342,7 @@ async function lobby(req, res, u) {
   for (const r of rows) {
     if (!MODE[r.mode]) continue;
     const seen = Number(r.last_seen || 0), online = t - seen < 60_000;
-    const max = MODE[r.mode].k === 'q25' ? 2 : r.max_players;
+    const max = twoOnly(r.mode) ? 2 : r.max_players;
     const item = { id: r.id, mode: r.mode, at: Number(r.created_at), host: { prenom: r.prenom, pseudo: r.pseudo, online, known: known.has(r.host) }, players: r.n, max, adult: isAdult(r.mode) };
     if (r.host === u.id) { mine.push(item); continue; }
     if (r.mine || r.n >= max || t - seen > 15 * 60_000) continue;
@@ -405,6 +407,7 @@ async function startNow(id, by) {
   if (!s) return false;
   const g = await loadGame(id);
   if (isDuel(g)) await newRound(g, 0);
+  if (MODE[g.mode].k === 'board') await q('update nous_deux.games set state = $2::jsonb where id = $1', [id, JSON.stringify(initBoard(MODE[g.mode].v, 0))]);
   for (const p of await loadPlayers(id)) if (!by || p.id !== by.id) await notify(p.id, 'start', `La partie commence : ${MODE[g.mode].t}`, by ? `${by.prenom} a lancé la partie.` : 'Tout le monde est là : à vous de jouer !', id, by ? by.id : null);
   return true;
 }
@@ -520,6 +523,26 @@ async function turn(req, res, u, id, b) {
   json(res, 200, await gameView(await loadGame(id), u));
 }
 
+/* ---------- jeux classiques (Morpion, Puissance 4, Pendu, Pierre-feuille-ciseaux) ---------- */
+async function boardMove(req, res, u, id, b) {
+  await limit('move:' + u.id, 300, 60);
+  const g = await loadGame(id);
+  if (MODE[g.mode].k !== 'board') fail(400, 'Ce jeu n\'a pas de plateau.');
+  const pl = await loadPlayers(id);
+  const p = pl.findIndex(x => x.id === u.id);
+  if (p < 0 || p > 1) fail(403, 'Tu ne fais pas partie de cette partie.');
+  if (b.action === 'end') { if (g.status === 'play') await finish(g, null); return json(res, 200, await gameView(await loadGame(id), u)); }
+  if (g.status !== 'play' || !g.state) fail(409, 'La partie n\'est pas en cours.');
+  const r = applyMove(g.state, p, b, g.secret);
+  if (r.error) fail(400, r.error);
+  // l'ordre des coups est garanti : si quelqu'un a joué entre-temps, on refuse et l'écran se met à jour
+  const ok = await one(`update nous_deux.games set state = $2::jsonb, secret = case when $4::boolean then $5 else secret end, updated_at = $6
+     where id = $1 and (state->>'seq')::int = $3 returning id`,
+    [id, JSON.stringify(r.state), g.state.seq, r.secret !== undefined, r.secret ?? null, now()]);
+  if (!ok) fail(409, 'L\'autre joueur vient de jouer : la page se met à jour.');
+  json(res, 200, await gameView(await loadGame(id), u));
+}
+
 async function setSecret(req, res, u, id, b) {
   const g = await needQ25(id, u);
   if (g.setter !== u.id) fail(403, 'C\'est l\'autre joueur qui choisit le mot.');
@@ -602,11 +625,13 @@ async function rematch(req, res, u, id) {
   const q25 = MODE[g.mode].k === 'q25';
   const duel = isDuel(g);
   // 25 questions : les rôles s'inversent ; à tour de rôle : c'est l'autre qui commence
-  const chooser = q25 ? (pl.find(p => p.id !== g.setter) || { id: u.id, name: u.prenom }) : duel && pl.length > 1 ? pl[1] : { id: u.id, name: u.prenom };
+  const board = MODE[g.mode].k === 'board';
+  const chooser = q25 ? (pl.find(p => p.id !== g.setter) || { id: u.id, name: u.prenom }) : (duel || board) && pl.length > 1 ? pl[1] : { id: u.id, name: u.prenom };
   await q(`insert into nous_deux.games (id, mode, qs, status, host, host_name, created_at, started_at, updated_at, max_players, custom) values ($1, $2, $3::jsonb, 'play', $4, $5, $6, $6, $6, $7, $8)`,
     [nid, g.mode, JSON.stringify(await buildQs(g.mode, pl.map(p => p.id))), chooser.id, chooser.name, now(), Math.max(2, pl.length), !!g.custom]);
   for (const p of pl) await q('insert into nous_deux.players (game_id, user_id, name, joined_at) values ($1, $2, $3, $4) on conflict do nothing', [nid, p.id, p.name, p.id === chooser.id ? now() - 1 : now()]);
   if (duel) await newRound(await loadGame(nid), 0);
+  if (board) await q('update nous_deux.games set state = $2::jsonb where id = $1', [nid, JSON.stringify(initBoard(MODE[g.mode].v, 0))]);
   for (const p of pl) if (p.id !== u.id) await notify(p.id, 'invite', `${u.prenom} propose une revanche`, MODE[g.mode].t, nid, u.id);
   json(res, 201, { id: nid });
 }
@@ -713,15 +738,15 @@ async function chooseGame(req, res, u, id, b) {
   if (!(await one('select 1 from nous_deux.players where game_id = $1 and user_id = $2', [id, u.id]))) fail(403, 'Tu ne fais pas partie de cette partie.');
   if (MODE[g.mode].k !== 'open' || g.status !== 'lobby') fail(409, 'Le jeu est déjà choisi.');
   const m = MODE[b.mode];
-  if (!m || m.k === 'open') fail(400, 'Jeu inconnu.');
+  if (!m || m.k === 'open' || m.retired) fail(400, 'Jeu inconnu.');
   needAdult(u, m.id);
-  if (m.k === 'q25' && (await one('select count(*)::int as n from nous_deux.players where game_id = $1', [id])).n > 2) fail(409, '25 questions se joue à 2 seulement.');
+  if (twoOnly(m.id) && (await one('select count(*)::int as n from nous_deux.players where game_id = $1', [id])).n > 2) fail(409, m.t + ' se joue à 2 seulement.');
   const r = await one(`update nous_deux.games set mode = $2, qs = $3::jsonb, updated_at = $4 where id = $1 and mode = 'open' and status = 'lobby' returning id`,
     [id, m.id, JSON.stringify(await buildQs(m.id, (await loadPlayers(id)).map(p => p.id))), now()]);
   if (!r) fail(409, 'Le jeu vient d\'être choisi par l\'autre joueur.');
   // tout le monde est là : la partie commence sans attendre
   const { n: cnt } = await one('select count(*)::int as n from nous_deux.players where game_id = $1', [id]);
-  if (cnt >= Math.max(2, m.k === 'q25' ? 2 : g.maxPlayers)) await startNow(id, u);
+  if (cnt >= seatsOf({ mode: m.id, maxPlayers: g.maxPlayers })) await startNow(id, u);
   json(res, 200, await gameView(await loadGame(id), u));
 }
 
@@ -854,7 +879,7 @@ async function adminGame(req, res, gid) {
 async function preview(req, res, id) {
   const g = await loadGame(id);
   const { count } = await one('select count(*)::int as count from nous_deux.players where game_id = $1', [id]);
-  json(res, 200, { id: g.id, title: MODE[g.mode].t, desc: MODE[g.mode].s, hostName: g.hostName, players: count, max: MODE[g.mode].k === 'q25' ? 2 : g.maxPlayers, status: g.status, adult: isAdult(g.mode) });
+  json(res, 200, { id: g.id, title: MODE[g.mode].t, desc: MODE[g.mode].s, hostName: g.hostName, players: count, max: seatsOf(g), status: g.status, adult: isAdult(g.mode) });
 }
 
 async function joinGame(req, res, u, id) {
@@ -866,7 +891,7 @@ async function joinGame(req, res, u, id) {
   const exists = await one('select 1 from nous_deux.players where game_id = $1 and user_id = $2', [id, u.id]);
   if (!exists) {
     if (g.status === 'done') fail(409, 'Cette partie est terminée.', 'finished');
-    const max = MODE[g.mode].k === 'q25' ? 2 : Math.min(8, Math.max(2, g.maxPlayers));
+    const max = seatsOf(g);
     if (g.status !== 'lobby') fail(409, 'Cette partie a déjà commencé sans toi.', 'started');
     // insertion conditionnelle : deux arrivées simultanées ne peuvent pas dépasser la limite
     const r = await one(
@@ -1103,6 +1128,7 @@ export default async function handler(req, res) {
       if (method === 'POST' && action === '/setter') return await setSetter(req, res, u, id, b);
       if (method === 'POST' && action === '/settings') return await gameSettings(req, res, u, id, b);
       if (method === 'POST' && action === '/turn') return await turn(req, res, u, id, b);
+      if (method === 'POST' && action === '/move') return await boardMove(req, res, u, id, b);
       if (method === 'POST' && action === '/ask') return await ask(req, res, u, id, b);
       if (method === 'POST' && action === '/reply') return await reply(req, res, u, id, b);
       if (method === 'POST' && action === '/give-up') return await giveUp(req, res, u, id);

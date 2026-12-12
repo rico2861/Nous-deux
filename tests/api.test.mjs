@@ -331,3 +331,40 @@ test('25 questions : « tu chauffes » et score entre vous', async () => {
   const v = (await call('A', `/games/${id}`)).d.q25;
   assert.equal(v.result, 'guesser'); assert.ok(v.series.find(s => s.name === 'Sarah').wins >= 1);
 });
+
+test('jeux classiques : morpion, tour par tour, victoire, manche suivante, triche refusée', async () => {
+  const id = (await call('A', '/games', { mode: 'ttt', maxPlayers: 5 })).d.game.id;
+  await call('B', `/games/${id}/join`, {});
+  assert.equal((await call('C', `/games/${id}/join`, {})).s, 409, 'deux joueurs seulement');
+  let d = (await call('A', `/games/${id}`)).d;
+  assert.equal(d.game.status, 'play'); assert.equal(d.board.turn, 0);
+  const P = d.players[0].id === (await call('A', '/auth/me')).d.user.id ? ['A', 'B'] : ['B', 'A'];
+  assert.equal((await call(P[1], `/games/${id}/move`, { cell: 0 })).s, 400, 'pas son tour');
+  for (const [w, c] of [[0, 0], [1, 3], [0, 1], [1, 4]]) await call(P[w], `/games/${id}/move`, { cell: c });
+  assert.equal((await call(P[0], `/games/${id}/move`, { cell: 3 })).s, 400, 'case déjà prise');
+  d = (await call(P[0], `/games/${id}/move`, { cell: 2 })).d;
+  assert.equal(d.board.winner, 0); assert.deepEqual(d.board.scores, [1, 0]);
+  d = (await call(P[1], `/games/${id}/move`, { action: 'next' })).d;
+  assert.equal(d.board.round, 2); assert.equal(d.board.turn, 1, 'l\'autre commence'); assert.deepEqual(d.board.scores, [1, 0]);
+});
+
+test('pendu : mot caché pour celui qui devine ; pierre-feuille-ciseaux : choix secret', async () => {
+  const id = (await call('A', '/games', { mode: 'hang' })).d.game.id;
+  await call('B', `/games/${id}/join`, {});
+  let d = (await call('A', `/games/${id}`)).d;
+  const P = d.players[0].id === (await call('A', '/auth/me')).d.user.id ? ['A', 'B'] : ['B', 'A'];
+  await call(P[0], `/games/${id}/move`, { action: 'word', word: 'Mangue' });
+  d = (await call(P[1], `/games/${id}`)).d;
+  assert.equal(d.board.word, null, 'mot caché'); assert.equal(d.board.mask, '______');
+  d = (await call(P[1], `/games/${id}/move`, { letter: 'a' })).d;
+  assert.equal(d.board.mask, '_A____');
+  d = (await call(P[1], `/games/${id}/move`, { guess: 'mangue' })).d;
+  assert.equal(d.board.winner, 1); assert.equal(d.board.word, 'Mangue', 'révélé à la fin');
+  const r = (await call('A', '/games', { mode: 'rps' })).d.game.id;
+  await call('B', `/games/${r}/join`, {});
+  await call('A', `/games/${r}/move`, { pick: 'pierre' });
+  assert.equal((await call('B', `/games/${r}`)).d.board.picks.includes('pierre'), false, 'choix de l\'autre caché');
+  d = (await call('B', `/games/${r}/move`, { pick: 'feuille' })).d;
+  assert.equal(d.board.history.length, 1);
+  assert.equal((await call('A', '/games', { mode: 'emoji' })).s, 400, 'jeu retiré');
+});

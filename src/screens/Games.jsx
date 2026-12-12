@@ -8,7 +8,7 @@ import Modal from '../components/Modal.jsx';
 import InviteFlow from '../components/Invite.jsx';
 import { Launch } from './Find.jsx';
 
-const CATS = ['Tous', 'Tendance', ...new Set(Object.values(META).map(m => m.cat).filter(c => c !== 'Tendance'))];
+const CATS = ['Tous', 'Tendance', ...new Set(MODES.map(m => META[m.id]?.cat).filter(c => c && c !== 'Tendance'))];
 
 /* L'accroche de chaque jeu : une phrase qui donne envie */
 const HOOK = {
@@ -35,24 +35,30 @@ const HOOK = {
   compli: 'Un compliment précis et sincère. Interdit d\'être banal.',
   emoji: 'Raconte vos souvenirs… uniquement en emojis.',
   riddle: 'Énigmes, calculs, anagrammes : qui a l\'esprit le plus vif ?',
+  ttt: 'Le morpion en direct. Trois en ligne et la manche est à toi.',
+  c4: 'Quatre jetons alignés avant l\'autre. Facile ? Essaie.',
+  hang: 'Un mot secret, 7 cœurs. Chaque mauvaise lettre fait mal.',
+  rps: 'Pierre, feuille, ciseaux… Premier à 3, et on recommence !',
 };
 const COLLECTIONS = [
-  ['Les plus joués', 'Ceux que tout le monde lance en ce moment', ['q25', 'truth', 'wyl', 'tot', 'sync', 'flag']],
+  ['Les plus joués', 'Ceux que tout le monde lance en ce moment', ['q25', 'truth', 'ttt', 'wyl', 'c4', 'tot', 'flag']],
+  ['Jeux classiques', 'Les jeux que tout le monde connaît, à deux en direct', ['ttt', 'c4', 'hang', 'rps', 'q25']],
   ['Chacun son tour', 'Vous écrivez les défis et les questions vous-mêmes', ['truth', 'photo', 'askme', 'avhot']],
   ['Testez votre complicité', 'Vous connaissez-vous vraiment ?', ['know', 'sync', 'guessnum', 'who', 'fid', 'mash']],
-  ['Pour rire ensemble', 'Fous rires garantis', ['wyl', 'never', 'riddle', 'emoji', 'tot', 'blind']],
-  ['Pour se rapprocher', 'Des moments plus tendres', ['q36', 'compli', 'f54321', 'askme', 'blind']],
+  ['Pour rire ensemble', 'Fous rires garantis', ['wyl', 'never', 'riddle', 'tot', 'rps', 'who']],
+  ['Pour se rapprocher', 'Des moments plus tendres', ['askme', 'q36', 'truth', 'know']],
   ['Coquin 18+', 'Entre adultes consentants, jamais vulgaire', ['avhot', 'wyrhot', 'flirt']],
 ];
 // un avant-goût : une vraie question tirée au hasard pour ce jeu
 function teaser(mode) {
   const m = MODE[mode];
   if (m.k === 'q25') return 'Est-ce que ça se mange ? … Tu chauffes !';
+  if (m.k === 'board') return { ttt: 'X · O · X … à toi de jouer !', c4: 'Rouge, jaune, rouge… plus qu\'un jeton pour gagner !', hang: '_ A _ _ _ E  ·  il te reste 4 cœurs', rps: 'Pierre… feuille… ciseaux !' }[m.v];
   if (m.k === 'duel') return m.v === 'av' ? suggestion(Math.random() < .5 ? 'verite' : 'action', { hot: !!m.spicy }) : suggestion(m.v);
   if (m.order) return m.items[Math.floor(Math.random() * Math.min(6, m.items.length))]?.q;
   return generate(mode, m.items, 1)[0]?.q;
 }
-const dayPick = () => { const d = new Date(), seed = d.getFullYear() * 400 + d.getMonth() * 32 + d.getDate(); const pool = ['q25', 'truth', 'wyl', 'flag', 'tot', 'sync', 'know', 'photo', 'askme', 'never', 'who', 'riddle']; return pool[seed % pool.length]; };
+const dayPick = () => { const d = new Date(), seed = d.getFullYear() * 400 + d.getMonth() * 32 + d.getDate(); const pool = ['q25', 'truth', 'ttt', 'wyl', 'flag', 'c4', 'tot', 'sync', 'hang', 'know', 'photo', 'askme', 'never', 'who', 'riddle']; return pool[seed % pool.length]; };
 
 // Catalogue : jeu du jour, collections, puis tous les jeux avec recherche et catégories.
 export default function Games({ me, setMe, onOpen, canPlay = true }) {
@@ -142,7 +148,7 @@ export default function Games({ me, setMe, onOpen, canPlay = true }) {
 }
 
 function Badges({ m }) {
-  return <>{m.adult ? <em>18+</em> : m.k === 'duel' ? <em>Chacun son tour</em> : m.trend ? <em>Tendance</em> : m.hot ? <em>Populaire</em> : null}</>;
+  return <>{m.adult ? <em>18+</em> : m.k === 'board' ? <em>Classique</em> : m.k === 'duel' ? <em>Chacun son tour</em> : m.trend ? <em>Tendance</em> : m.hot ? <em>Populaire</em> : null}</>;
 }
 
 /* carte d'une collection : grande, colorée, avec un avant-goût */
@@ -153,7 +159,7 @@ function MiniCard({ id, locked, onPlay, onRules, busy, canPlay }) {
     <article className="mcard" role="listitem" style={{ '--g': artOf(id) }}>
       <button type="button" className="mcard-art" onClick={onRules} aria-label={'Règles de ' + m.t}>
         <GameIcon mode={id} className="lg" /><span className="mcard-badge"><Badges m={m} /></span>
-        <span className="mcard-meta">{meta.min} min · {m.k === 'q25' ? '2 joueurs' : m.k === 'duel' ? 'à tour de rôle' : `${meta.q} questions`}</span>
+        <span className="mcard-meta">{meta.min} min · {m.k === 'q25' || m.k === 'board' ? '2 joueurs' : m.k === 'duel' ? 'à tour de rôle' : `${meta.q} questions`}</span>
       </button>
       <div className="mcard-b">
         <h3>{m.t}</h3>
@@ -177,7 +183,7 @@ function Tile({ m, locked, busy, canPlay, onPlay, onRules }) {
         <h2 className="h3">{m.t}</h2>
         <p className="tile-hook">{HOOK[m.id] || meta.how}</p>
         {t && <button type="button" className="teaser" onClick={() => setT(teaser(m.id))} title="Une autre question"><span>« {t} »</span><small><Icon.dice />Une autre</small></button>}
-        <ul className="facts"><li><Icon.clock />{meta.min} min</li><li><Icon.users />{m.k === 'q25' ? '2 joueurs' : '2 à 8'}</li><li><Icon.list />{m.k === 'duel' ? 'Sans fin' : m.k === 'q25' ? '25 questions' : `${meta.q} questions`}</li></ul>
+        <ul className="facts"><li><Icon.clock />{meta.min} min</li><li><Icon.users />{m.k === 'q25' || m.k === 'board' ? '2 joueurs' : '2 à 8'}</li><li><Icon.list />{m.k === 'duel' || m.k === 'board' ? 'Sans fin' : m.k === 'q25' ? '25 questions' : `${meta.q} questions`}</li></ul>
         <div className="tile-actions">
           <button className="btn ghost sm" onClick={onRules}><Icon.book />Règles</button>
           {canPlay && <button className="btn sm grow" disabled={busy} onClick={onPlay}>{busy ? 'Création…' : 'Jouer'}</button>}

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { MODE, MODES, range, itemOf, pickQs, labelOf as labelRaw, compute, titleFor, isAdult, isDuel, canCustom } from '../../shared/content.js';
+import { MODE, MODES, range, itemOf, pickQs, labelOf as labelRaw, compute, titleFor, isAdult, isDuel, canCustom, twoOnly, seatsOf } from '../../shared/content.js';
 import { api, store, burst, useToast, Avatar, Icon, copyText, artOf, META, GameIcon } from '../lib.jsx';
 import { PseudoField } from '../components/Invite.jsx';
 import Rules from '../components/Rules.jsx';
 import Q25 from './Q25.jsx';
 import Duel from './Duel.jsx';
+import Board from './Board.jsx';
 import AgeGate from '../components/AgeGate.jsx';
 import { Seats } from './Find.jsx';
 import { PhotoPicker, Photo } from '../components/Photo.jsx';
@@ -36,7 +37,7 @@ export default function GameRoom({ id, me, setMe, onExit, onOpen, bell }) {
   const apply = useCallback(d => {
     if (!d.member || d.same) return;
     ver.current = d.game.updatedAt || 0;
-    fast.current = MODE[d.game.mode]?.k === 'q25' || isDuel(d.game);
+    fast.current = MODE[d.game.mode]?.k === 'q25' || MODE[d.game.mode]?.k === 'board' || isDuel(d.game);
     finished.current = d.game.status === 'done' && !d.game.nextId;
     setView(d);
     setPending(p => { const mine = d.players.find(x => x.id === me.id); const q = { ...p }; for (const k of Object.keys(q)) if (mine?.answered.includes(+k)) delete q[k]; return q; });
@@ -129,6 +130,7 @@ export default function GameRoom({ id, me, setMe, onExit, onOpen, bell }) {
   if (m.k === 'q25') return <Q25 id={id} view={view} me={me} apply={apply} top={top} onOpen={onOpen} onExit={onExit} />;
 
   /* ----- à tour de rôle : action ou vérité, défi photo, questions libres ou écrites par vous ----- */
+  if (m.k === 'board') return <Board id={id} view={view} me={me} apply={apply} top={top} onOpen={onOpen} onExit={onExit} />;
   if (isDuel(G) && view.duel) return <Duel id={id} view={view} me={me} apply={apply} top={top} onOpen={onOpen} onExit={onExit} />;
 
   /* ----- résultats ----- */
@@ -256,7 +258,7 @@ function Lobby({ G, players, me, mail, onStart, onChoose, onSettings }) {
   const msg = `Je t'invite à jouer à « ${MODE[G.mode].t} » avec moi sur Nous deux.\nCode de la partie : ${G.id}\nOuvre ce lien, tu entreras directement dans la partie : ${link}`;
   const host = G.host === me.id;
   const open = MODE[G.mode].k === 'open';
-  const max = MODE[G.mode].k === 'q25' ? 2 : (G.maxPlayers || 2);
+  const max = seatsOf(G);
   const [who, setWho] = useState(null);
   async function inviteUser() {
     if (!who) return;
@@ -266,7 +268,7 @@ function Lobby({ G, players, me, mail, onStart, onChoose, onSettings }) {
     <section className="card picker">
       <h2 className="h3">Choisissez le jeu</h2>
       <p className="muted">{players.length > 1 ? 'Le premier qui choisit décide : discutez-en si besoin !' : 'Tu peux choisir maintenant, ou attendre ton invité(e) pour choisir ensemble.'}</p>
-      <div className="mini-games">{MODES.filter(m => !(m.k === 'q25' && players.length > 2)).map(m => (
+      <div className="mini-games">{MODES.filter(m => !(twoOnly(m.id) && players.length > 2)).map(m => (
         <button key={m.id} className="mini" onClick={() => onChoose(m.id)}>
           <span className="mini-ic" style={{ background: artOf(m.id) }}><GameIcon mode={m.id} /></span>
           <span><b>{m.t}</b><small>{META[m.id].cat}{m.adult ? ' · 18+' : ''}</small></span>
@@ -283,7 +285,7 @@ function Lobby({ G, players, me, mail, onStart, onChoose, onSettings }) {
     <div style={{ textAlign: 'center' }} className="fade">
       <div className="match"><div className="pair">{players.slice(0, 3).map(p => <Avatar key={p.id} id={p.id} name={p.name} />)}</div></div>
       <h1 className="title">Tu as rejoint la partie de {G.hostName}</h1>
-      <p className="muted">« {open ? 'Jeu à choisir' : MODE[G.mode].t} » · code {G.id} · {players.length}/{MODE[G.mode].k === 'q25' ? 2 : (G.maxPlayers || 2)} joueurs</p>
+      <p className="muted">« {open ? 'Jeu à choisir' : MODE[G.mode].t} » · code {G.id} · {players.length}/{seatsOf(G)} joueurs</p>
       {picker}
       {!open && <div className="card" style={{ marginTop: 18 }}><p className="pulse" style={{ fontWeight: 800 }}>{G.hostName} va lancer la partie…</p><p className="muted" style={{ marginTop: 6 }}>Pendant ce temps, lis les règles avec le bouton en haut à droite.</p></div>}
     </div>
@@ -301,7 +303,7 @@ function Lobby({ G, players, me, mail, onStart, onChoose, onSettings }) {
       <section className="room-settings card">
         <div className="rs-row">
           <div className="rs-txt"><b>Places</b><span>{players.length}/{max} joueurs{players.length >= max ? ' · complet' : ''}</span></div>
-          {MODE[G.mode].k === 'q25' || open ? <span className="small">{MODE[G.mode].k === 'q25' ? 'Se joue à 2' : ''}</span>
+          {twoOnly(G.mode) || open ? <span className="small">{twoOnly(G.mode) ? 'Se joue à 2' : ''}</span>
             : <Seats value={max} min={Math.max(2, players.length)} onChange={v => onSettings({ maxPlayers: v })} />}
         </div>
         {canCustom(G.mode) && (
