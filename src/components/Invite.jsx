@@ -1,36 +1,56 @@
 import { useEffect, useRef, useState } from 'react';
 import { MODES, pickQs, isAdult } from '../../shared/content.js';
-import { api, artOf, META, useToast, Icon, GameIcon } from '../lib.jsx';
+import { api, artOf, META, useToast, Icon, GameIcon, Avatar } from '../lib.jsx';
 import Modal from './Modal.jsx';
 import AgeGate from './AgeGate.jsx';
 
 // Champ « pseudo » avec suggestions : on tape @sar… et on choisit dans la liste.
-export function PseudoField({ value, onPick, autoFocus }) {
-  const [q, setQ] = useState(value ? '@' + value.pseudo : '');
-  const [list, setList] = useState([]);
-  const [open, setOpen] = useState(false);
+export function PseudoField({ value, onPick, autoFocus, placeholder = 'Pseudo ou prénom' }) {
+  const [q, setQ] = useState('');
+  const [list, setList] = useState(null); // null = rien cherché encore
+  const [busy, setBusy] = useState(false);
   const t = useRef(null);
+  const seq = useRef(0);
   useEffect(() => {
     clearTimeout(t.current);
     const s = q.replace(/^@/, '').trim();
-    if (value && s === value.pseudo) return;
-    if (s.length < 2) { setList([]); return; }
-    t.current = setTimeout(() => api('/users/search?q=' + encodeURIComponent(s)).then(d => { setList(d.users); setOpen(true); }).catch(() => {}), 220);
+    if (s.length < 2) { setList(null); setBusy(false); return; }
+    setBusy(true);
+    const n = ++seq.current;
+    t.current = setTimeout(() => api('/users/search?q=' + encodeURIComponent(s))
+      .then(d => { if (n === seq.current) setList(d.users); })
+      .catch(() => { if (n === seq.current) setList([]); })
+      .finally(() => { if (n === seq.current) setBusy(false); }), 200);
     return () => clearTimeout(t.current);
-  }, [q, value]);
+  }, [q]);
+  if (value) return (
+    <div className="picked-user fade">
+      <Avatar id={value.pseudo} name={value.prenom} />
+      <span><b>{value.prenom}</b><small>@{value.pseudo}</small></span>
+      <button type="button" className="link sm" onClick={() => { onPick(null); setQ(''); }}>Changer</button>
+    </div>
+  );
+  const s = q.replace(/^@/, '').trim();
   return (
     <div className="pseudo-field">
-      <div className="at-field"><span>@</span>
-        <input className="field" value={q.replace(/^@/, '')} autoFocus={autoFocus} placeholder="pseudo de la personne" autoComplete="off" aria-label="Pseudo de la personne à inviter"
-          onChange={e => { setQ(e.target.value.toLowerCase().replace(/[^a-z0-9_.]/g, '')); onPick(null); }} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)} />
+      <div className="at-field"><Icon.search />
+        <input className="field" type="search" value={q} autoFocus={autoFocus} placeholder={placeholder} autoComplete="off" autoCapitalize="off" spellCheck={false} enterKeyHint="search"
+          aria-label="Rechercher un joueur par pseudo ou prénom" onChange={e => setQ(e.target.value.slice(0, 40))}
+          onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); if (list?.length) onPick(list[0]); } }} />
+        {busy && <span className="spin" aria-hidden="true" />}
       </div>
-      {open && list.length > 0 && (
-        <ul className="suggest" role="listbox">{list.map(u => (
-          <li key={u.pseudo}><button type="button" role="option" aria-selected={value?.pseudo === u.pseudo} onMouseDown={e => e.preventDefault()} onClick={() => { onPick(u); setQ('@' + u.pseudo); setOpen(false); }}>
-            <b>{u.prenom}</b><span>@{u.pseudo}</span></button></li>
+      {s.length > 0 && s.length < 2 && <p className="small hint-line">Tape au moins 2 lettres.</p>}
+      {list && list.length > 0 && (
+        <ul className="results" role="listbox" aria-label="Joueurs trouvés">{list.map(u => (
+          <li key={u.pseudo}><button type="button" role="option" aria-selected="false" onClick={() => onPick(u)}>
+            <Avatar id={u.pseudo} name={u.prenom} />
+            <span className="r-txt"><b>{u.prenom}</b><small>@{u.pseudo}</small></span>
+            {u.known && <span className="badge soft">Déjà joué ensemble</span>}
+            <span className="r-go">Choisir</span>
+          </button></li>
         ))}</ul>
       )}
-      {value && <p className="picked"><Icon.check /> {value.prenom} (@{value.pseudo}) recevra l'invitation dans l'application.</p>}
+      {list && list.length === 0 && !busy && <p className="no-res">Aucun joueur trouvé pour « {s} ». Vérifie l'orthographe, ou envoie-lui plutôt le lien de la partie.</p>}
     </div>
   );
 }

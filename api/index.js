@@ -6,7 +6,8 @@ import { q, one, all, hit, db } from '../lib/db.js';
 import { currentUser, setSession, clearSession, publicUser, roleOf, adminEmail, adminConfigured, toUser } from '../lib/auth.js';
 import { sendMail, templates, mailReady } from '../lib/mail.js';
 import { analyze, aiReady } from '../lib/ai.js';
-import { MODE, compute, titleFor, validAnswer, pickQs, isAdult } from '../shared/content.js';
+import { MODE, compute, titleFor, validAnswer, pickQs, isAdult, isDuel, duelVariant, canCustom } from '../shared/content.js';
+import { generate, itemKey, COUNT } from '../shared/gen.js';
 import { putObject, deleteObject, signedUrl, localObject, sniff, PREFIX, storageReady } from '../lib/storage.js';
 import { pushReady, publicKey, saveSub, removeSub, sendPush } from '../lib/push.js';
 
@@ -173,7 +174,7 @@ async function verify(req, res, params) {
 }
 
 /* ---------- parties ---------- */
-const toGame = r => r && { id: r.id, mode: r.mode, qs: r.qs, status: r.status, host: r.host, hostName: r.host_name, setter: r.setter || r.host, isPublic: !!r.public, maxPlayers: r.max_players || 2, createdAt: r.created_at, startedAt: r.started_at, doneAt: r.done_at, secret: r.secret, result: r.result, nextId: r.next_id, updatedAt: r.updated_at };
+const toGame = r => r && { id: r.id, mode: r.mode, qs: r.qs, status: r.status, host: r.host, hostName: r.host_name, setter: r.setter || r.host, isPublic: !!r.public, maxPlayers: r.max_players || 2, custom: !!r.custom, createdAt: r.created_at, startedAt: r.started_at, doneAt: r.done_at, secret: r.secret, result: r.result, nextId: r.next_id, updatedAt: r.updated_at };
 async function loadGame(id) {
   if (!GID_RE.test(id)) fail(404, 'Partie introuvable.');
   const g = toGame(await one('select * from nous_deux.games where id = $1', [id]));
@@ -194,9 +195,8 @@ async function createGame(req, res, u, b) {
   await limit('create:' + u.id, 40, 3600);
   const m = MODE[b.mode]; if (!m) fail(400, 'Jeu inconnu.');
   needAdult(u, m.id);
-  const n = m.items.length;
-  const qs = (m.k === 'q25' || m.k === 'open') ? [] : Array.isArray(b.qs) ? b.qs.filter(i => Number.isInteger(i) && i >= 0 && i < n) : [];
-  if (m.k !== 'q25' && m.k !== 'open' && (!qs.length || qs.length > 12 || new Set(qs).size !== qs.length)) fail(400, 'Questions invalides.');
+  // questions tirées au hasard côté serveur, parmi des milliers, sans reprendre celles déjà vues
+  const qs = await buildQs(m.id, [u.id], Array.isArray(b.qs) ? b.qs.length : 0);
   const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let g = null;
   for (let t = 0; t < 8 && !g; t++) {
@@ -232,12 +232,13 @@ async function gameView(g, u) {
   return {
     game: pub, players, analysis: an && { by: an.by_user, at: an.created_at, data: an.data }, member: true, ai: aiReady(), mail: mailReady(),
     ...(MODE[g.mode].k === 'q25' ? { q25: await q25View(g, u, isAdmin) } : {}),
+    ...(isDuel(g) ? { duel: await duelView(g, u, isAdmin, pl) } : {}),
   };
 }
 
 /* ---------- jeu « 25 questions » ---------- */
 const Q25_MAX = 25;
-const QA = ['oui', 'non', 'parfois', 'sais-pas'], GA = ['correct', 'faux'];
+const QA = ['oui', 'non', 'parfois', 'chaud', 'sais-pas'], GA = ['correct', 'faux'];
 const normWord = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
   .replace(/[^a-z0-9]+/g, ' ').trim().replace(/^(le|la|les|un|une|l|des|du|de la|d) /, '').replace(/s$/, '');
 async function loadMoves(id) {
@@ -247,7 +248,19 @@ async function loadMoves(id) {
 async function q25View(g, u, isAdmin) {
   const moves = await loadMoves(g.id);
   const show = g.setter === u.id || g.status === 'done' || isAdmin;
-  return { secretSet: !!g.secret, secret: show ? g.secret : null, moves, used: moves.length, max: Q25_MAX, result: g.result, nextId: g.nextId };
+  // le score entre ces deux joueurs, toutes parties de 25 questions confondues
+  const pl = await loadPlayers(g.id);
+  let series = null;
+  if (pl.length === 2) {
+    const rows = await all(`select g.result, coalesce(g.setter, g.host) as setter from nous_deux.games g
+       where g.mode = 'q25' and g.status = 'done' and g.result is not null
+         and exists (select 1 from nous_deux.players p where p.game_id = g.id and p.user_id = $1)
+         and exists (select 1 from nous_deux.players p where p.game_id = g.id and p.user_id = $2)`, [pl[0].id, pl[1].id]);
+    const w = { [pl[0].id]: 0, [pl[1].id]: 0 };
+    for (const r of rows) { const win = r.result === 'chooser' ? r.setter : pl.find(p => p.id !== r.setter)?.id; if (win in w) w[win]++; }
+    series = pl.map(p => ({ id: p.id, name: p.name, wins: w[p.id] }));
+  }
+  return { secretSet: !!g.secret, secret: show ? g.secret : null, moves, used: moves.length, max: Q25_MAX, result: g.result, nextId: g.nextId, series };
 }
 async function needQ25(id, u) {
   const g = await loadGame(id);
@@ -302,7 +315,9 @@ async function gameSettings(req, res, u, id, b) {
     if (seats < count) fail(409, `Il y a déjà ${count} joueurs dans la partie.`);
   }
   const pub = b.public == null ? g.isPublic : !!b.public;
-  await q('update nous_deux.games set max_players = $2, public = $3, updated_at = $4 where id = $1', [id, seats, pub, now()]);
+  let custom = g.custom;
+  if (b.custom != null) { if (b.custom && !canCustom(g.mode)) fail(400, 'Ce jeu ne propose pas de questions personnalisées.'); custom = !!b.custom; }
+  await q('update nous_deux.games set max_players = $2, public = $3, custom = $5, updated_at = $4 where id = $1', [id, seats, pub, now(), custom]);
   json(res, 200, await gameView(await loadGame(id), u));
 }
 
@@ -358,6 +373,151 @@ async function myPlayers(req, res, u) {
      group by o.id, o.prenom, o.pseudo order by count(distinct p1.game_id) desc, max(g.created_at) desc limit 60`, [u.id]);
   const t = now();
   json(res, 200, { players: rows.map(r => ({ id: r.id, prenom: r.prenom, pseudo: r.pseudo, games: r.games, last: Number(r.last), online: !!r.seen && t - Number(r.seen) < 25000 })) });
+}
+
+
+/* ---------- questions générées ---------- */
+async function seenKeys(ids) {
+  if (!ids.length) return new Set();
+  return new Set((await all('select k from nous_deux.seen_q where user_id = any($1::text[])', [ids])).map(r => r.k));
+}
+async function markSeen(ids, items) {
+  const keys = items.filter(x => x && typeof x === 'object').map(itemKey);
+  if (!keys.length) return;
+  for (const uid of ids) {
+    await q('insert into nous_deux.seen_q (user_id, k, at) select $1, unnest($2::text[]), $3 on conflict do nothing', [uid, keys, now()]);
+    if (Math.random() < 0.05) await q(`delete from nous_deux.seen_q where user_id = $1 and at < coalesce((select at from nous_deux.seen_q where user_id = $1 order by at desc offset 3000 limit 1), 0)`, [uid]);
+  }
+}
+async function buildQs(mode, ids, wanted) {
+  const m = MODE[mode];
+  if (!m || m.k === 'q25' || m.k === 'open' || m.k === 'duel') return [];
+  if (m.order) return m.items.map((_, i) => i); // 36 questions, 5-4-3-2-1 : un ordre qui a du sens
+  const n = Math.min(12, Math.max(3, wanted || COUNT[mode] || (m.k === 'text' ? 8 : 10)));
+  const items = generate(mode, m.items, n, await seenKeys(ids));
+  await markSeen(ids, items);
+  return items;
+}
+
+/* ---------- départ d'une partie (bouton, ou automatiquement quand toutes les places sont prises) ---------- */
+async function startNow(id, by) {
+  const s = await one(`update nous_deux.games set status = 'play', started_at = $2, updated_at = $2 where id = $1 and status = 'lobby' and mode <> 'open' returning id`, [id, now()]);
+  if (!s) return false;
+  const g = await loadGame(id);
+  if (isDuel(g)) await newRound(g, 0);
+  for (const p of await loadPlayers(id)) if (!by || p.id !== by.id) await notify(p.id, 'start', `La partie commence : ${MODE[g.mode].t}`, by ? `${by.prenom} a lancé la partie.` : 'Tout le monde est là : à vous de jouer !', id, by ? by.id : null);
+  return true;
+}
+
+/* ---------- jeux à tour de rôle ----------
+   av    : la cible choisit action/vérité → l'autre écrit → la cible répond (texte, ou photo pour une action) → réaction
+   photo : l'un écrit un défi photo → l'autre envoie la photo → réaction
+   ask   : l'un écrit une question → l'autre répond → réaction
+   match : l'un écrit une question à choix → tout le monde répond en secret → révélation
+   Puis on passe au tour suivant, en inversant les rôles. */
+const REACTIONS = ['love', 'fire', 'laugh', 'wow', 'clap'];
+async function newRound(g, n) {
+  const pl = await loadPlayers(g.id);
+  if (pl.length < 2) return;
+  const target = pl[n % pl.length], asker = pl[(n + 1) % pl.length];
+  const v = duelVariant(g);
+  await q(`insert into nous_deux.rounds (game_id, n, asker, target, status, created_at, updated_at) values ($1, $2, $3, $4, $5, $6, $6) on conflict do nothing`,
+    [g.id, n, asker.id, target.id, v === 'av' ? 'choose' : 'prompt', now()]);
+}
+async function duelView(g, u, isAdmin, pl) {
+  const v = duelVariant(g);
+  const rows = await all('select * from nous_deux.rounds where game_id = $1 order by n', [g.id]);
+  const stats = Object.fromEntries(pl.map(p => [p.id, { done: 0, passes: 0, love: 0, matches: 0 }]));
+  let rounds = 0, matched = 0;
+  const list = rows.map(r => {
+    const answers = r.answers || {};
+    const hide = v === 'match' && r.status !== 'done' && !isAdmin;
+    if (r.status === 'done') {
+      rounds++;
+      if (v === 'match') { const vals = Object.values(answers); if (vals.length > 1 && vals.every(x => x === vals[0])) matched++; }
+      else if (r.answer?.pass) stats[r.target] && stats[r.target].passes++;
+      else if (stats[r.target]) { stats[r.target].done++; if (r.reaction) stats[r.target].love++; }
+    }
+    return {
+      n: r.n, asker: r.asker, target: r.target, status: r.status, choice: r.choice, prompt: r.prompt, options: r.options,
+      answer: r.answer, reaction: r.reaction, at: Number(r.updated_at),
+      answers: hide ? (answers[u.id] != null ? { [u.id]: answers[u.id] } : {}) : answers,
+      answered: Object.keys(answers),
+    };
+  });
+  return { variant: v, rounds: list.slice(-80), count: rounds, matched, stats };
+}
+async function turn(req, res, u, id, b) {
+  await limit('turn:' + u.id, 240, 60);
+  const g = await loadGame(id);
+  if (!isDuel(g)) fail(400, 'Ce jeu ne se joue pas à tour de rôle.');
+  const pl = await loadPlayers(id);
+  if (!pl.some(p => p.id === u.id)) fail(403, 'Tu ne fais pas partie de cette partie.');
+  if (g.status !== 'play') fail(409, 'La partie n\'est pas en cours.');
+  const v = duelVariant(g);
+  if (b.action === 'end') { await finish(g, null); return json(res, 200, await gameView(await loadGame(id), u)); }
+  const r = await one('select * from nous_deux.rounds where game_id = $1 order by n desc limit 1', [id]);
+  if (!r) fail(409, 'La partie n\'a pas encore commencé.');
+  const t = now();
+  const other = id2 => pl.find(p => p.id === id2);
+  const next = async () => newRound(g, r.n + 1);
+  const set = async (sql, args, msg) => { const ok = await one(`update nous_deux.rounds set ${sql}, updated_at = $3 where id = $1 and status = $2 returning id`, [r.id, r.status, t, ...args]); if (!ok) fail(409, msg || 'Quelqu\'un vient de jouer : la page se met à jour.'); };
+
+  if (b.action === 'choose') {
+    if (v !== 'av') fail(400, 'Action invalide.');
+    if (r.target !== u.id) fail(403, 'C\'est à l\'autre joueur de choisir.');
+    if (r.status !== 'choose') fail(409, 'Le choix est déjà fait.');
+    const c = b.choice === 'action' ? 'action' : b.choice === 'verite' ? 'verite' : null;
+    if (!c) fail(400, 'Choisis action ou vérité.');
+    await set(`choice = $4, status = 'prompt'`, [c]);
+    await notify(r.asker, 'turn', `${u.prenom} a choisi ${c === 'action' ? 'Action' : 'Vérité'}`, c === 'action' ? 'À toi de lui donner un défi à relever en photo.' : 'À toi de lui poser une question.', id, u.id);
+  } else if (b.action === 'prompt') {
+    if (r.asker !== u.id) fail(403, 'C\'est à l\'autre joueur d\'écrire.');
+    if (r.status !== 'prompt') fail(409, 'Ce n\'est pas le moment d\'écrire.');
+    const text = str(b.text, 300, v === 'photo' ? 'Le défi photo' : v === 'match' ? 'La question' : 'Le texte');
+    let options = null;
+    if (v === 'match') {
+      if (MODE[g.mode].k === 'who') options = pl.map(p => p.name);
+      else {
+        options = (Array.isArray(b.options) ? b.options : []).map(o => String(o || '').trim().slice(0, 80)).filter(Boolean);
+        if (options.length < 2 || options.length > 4 || new Set(options.map(o => o.toLowerCase())).size !== options.length) fail(400, 'Donne entre 2 et 4 réponses différentes.');
+      }
+    }
+    await set(`prompt = $4, options = $5::jsonb, status = 'answer'`, [text, JSON.stringify(options)]);
+    const what = v === 'photo' ? 'te lance un défi photo' : v === 'match' ? 'pose une question' : r.choice === 'action' ? 'te donne un défi' : 'te pose une question';
+    for (const p of pl) if (p.id !== u.id && (v === 'match' || p.id === r.target)) await notify(p.id, 'turn', `${u.prenom} ${what}`, text.slice(0, 120), id, u.id);
+  } else if (b.action === 'answer') {
+    if (r.status !== 'answer') fail(409, 'Ce n\'est pas le moment de répondre.');
+    if (v === 'match') {
+      const k = Number(b.option);
+      if (!Number.isInteger(k) || k < 0 || k >= (r.options || []).length) fail(400, 'Choisis une réponse.');
+      const up = await one(`update nous_deux.rounds set answers = answers || jsonb_build_object($2::text, $3::int), updated_at = $4
+         where id = $1 and status = 'answer' and not (answers ? $2::text) returning answers`, [r.id, u.id, k, t]);
+      if (!up) fail(409, 'Tu as déjà répondu.');
+      if (pl.every(p => up.answers[p.id] != null) && await one(`update nous_deux.rounds set status = 'done', updated_at = $2 where id = $1 and status = 'answer' returning id`, [r.id, t])) await next();
+    } else {
+      if (r.target !== u.id) fail(403, 'C\'est à l\'autre joueur de répondre.');
+      let answer;
+      if (b.pass) answer = { pass: true };
+      else {
+        if (v === 'photo' || r.choice === 'action') fail(400, 'Envoie une photo pour relever le défi.');
+        answer = { text: str(b.text, 600, 'Ta réponse') };
+      }
+      await set(`answer = $4::jsonb, status = 'react'`, [JSON.stringify(answer)]);
+      await notify(r.asker, 'turn', answer.pass ? `${u.prenom} a passé son tour` : `${u.prenom} a répondu`, answer.pass ? 'Réagis, puis c\'est à toi.' : answer.text.slice(0, 120), id, u.id);
+    }
+  } else if (b.action === 'react') {
+    if (v === 'match') fail(400, 'Action invalide.');
+    if (r.asker !== u.id) fail(403, 'C\'est à l\'autre joueur de réagir.');
+    if (r.status !== 'react') fail(409, 'Rien à quoi réagir pour l\'instant.');
+    const re = REACTIONS.includes(b.reaction) ? b.reaction : null;
+    await set(`reaction = $4, status = 'done'`, [re]);
+    await next();
+    const nt = other(pl[(r.n + 1) % pl.length].id);
+    if (nt && nt.id !== u.id) await notify(nt.id, 'turn', 'C\'est ton tour !', v === 'av' ? 'Choisis : action ou vérité ?' : 'À toi de répondre au prochain défi.', id, u.id);
+  } else fail(400, 'Action inconnue.');
+  await touch(id);
+  json(res, 200, await gameView(await loadGame(id), u));
 }
 
 async function setSecret(req, res, u, id, b) {
@@ -440,19 +600,53 @@ async function rematch(req, res, u, id) {
   if (!claimed) return json(res, 200, { id: (await loadGame(id)).nextId });
   const pl = await loadPlayers(id);
   const q25 = MODE[g.mode].k === 'q25';
-  const chooser = q25 ? (pl.find(p => p.id !== g.setter) || { id: u.id, name: u.prenom }) : { id: u.id, name: u.prenom };
-  await q(`insert into nous_deux.games (id, mode, qs, status, host, host_name, created_at, started_at, updated_at) values ($1, $2, $3::jsonb, 'play', $4, $5, $6, $6, $6)`,
-    [nid, g.mode, JSON.stringify(q25 ? [] : pickQs(g.mode)), chooser.id, chooser.name, now()]);
+  const duel = isDuel(g);
+  // 25 questions : les rôles s'inversent ; à tour de rôle : c'est l'autre qui commence
+  const chooser = q25 ? (pl.find(p => p.id !== g.setter) || { id: u.id, name: u.prenom }) : duel && pl.length > 1 ? pl[1] : { id: u.id, name: u.prenom };
+  await q(`insert into nous_deux.games (id, mode, qs, status, host, host_name, created_at, started_at, updated_at, max_players, custom) values ($1, $2, $3::jsonb, 'play', $4, $5, $6, $6, $6, $7, $8)`,
+    [nid, g.mode, JSON.stringify(await buildQs(g.mode, pl.map(p => p.id))), chooser.id, chooser.name, now(), Math.max(2, pl.length), !!g.custom]);
   for (const p of pl) await q('insert into nous_deux.players (game_id, user_id, name, joined_at) values ($1, $2, $3, $4) on conflict do nothing', [nid, p.id, p.name, p.id === chooser.id ? now() - 1 : now()]);
+  if (duel) await newRound(await loadGame(nid), 0);
   for (const p of pl) if (p.id !== u.id) await notify(p.id, 'invite', `${u.prenom} propose une revanche`, MODE[g.mode].t, nid, u.id);
   json(res, 201, { id: nid });
 }
 
 /* ---------- photos (défi photo) ---------- */
 // Envoi + réponse en une seule requête (moins d'allers-retours). L'image est vérifiée, rangée sous une clé unique.
+
+async function readImage(b) {
+  const m = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(String(b.data || ''));
+  if (!m) fail(400, 'Image invalide.');
+  const bytes = Buffer.from(m[2], 'base64');
+  if (bytes.length < 200 || bytes.length > 2_500_000) fail(413, 'Image trop lourde (2,5 Mo maximum).');
+  const mime = sniff(bytes);
+  if (!mime) fail(400, 'Seules les images JPEG, PNG ou WebP sont acceptées.');
+  return { bytes, mime };
+}
+async function duelPhoto(req, res, u, g, b) {
+  const id = g.id;
+  if (g.status !== 'play') fail(409, 'La partie n\'est pas en cours.');
+  const r = await one('select * from nous_deux.rounds where game_id = $1 order by n desc limit 1', [id]);
+  const v = duelVariant(g);
+  if (!r || r.status !== 'answer' || r.target !== u.id || !(v === 'photo' || r.choice === 'action')) fail(409, 'Ce n\'est pas le moment d\'envoyer une photo.');
+  const { bytes, mime } = await readImage(b);
+  const caption = typeof b.caption === 'string' ? b.caption.trim().slice(0, 140) : '';
+  const mid = 'm_' + crypto.randomBytes(12).toString('base64url');
+  const key = `${PREFIX}media/${id}/${u.id}/${mid}.${mime.split('/')[1]}`;
+  await putObject(key, bytes, mime);
+  await q('insert into nous_deux.media (id, game_id, user_id, q, key, mime, size, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8)', [mid, id, u.id, r.n, key, mime, bytes.length, now()]);
+  const answer = caption ? { media: mid, caption } : { media: mid };
+  const ok = await one(`update nous_deux.rounds set answer = $2::jsonb, status = 'react', updated_at = $3 where id = $1 and status = 'answer' returning id`, [r.id, JSON.stringify(answer), now()]);
+  if (!ok) { await deleteObject(key); await q('delete from nous_deux.media where id = $1', [mid]); fail(409, 'Tu as déjà répondu.'); }
+  await notify(r.asker, 'turn', `${u.prenom} a relevé ton défi`, 'Sa photo est arrivée : viens la découvrir.', id, u.id);
+  await touch(id);
+  json(res, 200, await gameView(await loadGame(id), u));
+}
+
 async function uploadPhoto(req, res, u, id, b) {
   await limit('upload:' + u.id, 40, 3600, 'Trop de photos envoyées. Réessaie plus tard.');
   const g = await loadGame(id);
+  if (isDuel(g)) return await duelPhoto(req, res, u, g, b);
   if (MODE[g.mode].k !== 'photo') fail(400, 'Ce jeu ne demande pas de photo.');
   if (g.status !== 'play') fail(409, 'La partie n\'est pas en cours.');
   const me = await one('select ans from nous_deux.players where game_id = $1 and user_id = $2', [id, u.id]);
@@ -523,18 +717,31 @@ async function chooseGame(req, res, u, id, b) {
   needAdult(u, m.id);
   if (m.k === 'q25' && (await one('select count(*)::int as n from nous_deux.players where game_id = $1', [id])).n > 2) fail(409, '25 questions se joue à 2 seulement.');
   const r = await one(`update nous_deux.games set mode = $2, qs = $3::jsonb, updated_at = $4 where id = $1 and mode = 'open' and status = 'lobby' returning id`,
-    [id, m.id, JSON.stringify(m.k === 'q25' ? [] : pickQs(m.id)), now()]);
+    [id, m.id, JSON.stringify(await buildQs(m.id, (await loadPlayers(id)).map(p => p.id))), now()]);
   if (!r) fail(409, 'Le jeu vient d\'être choisi par l\'autre joueur.');
+  // tout le monde est là : la partie commence sans attendre
+  const { n: cnt } = await one('select count(*)::int as n from nous_deux.players where game_id = $1', [id]);
+  if (cnt >= Math.max(2, m.k === 'q25' ? 2 : g.maxPlayers)) await startNow(id, u);
   json(res, 200, await gameView(await loadGame(id), u));
 }
 
 async function searchUsers(req, res, u, qtext) {
-  await limit('search:' + u.id, 60, 60);
-  const t = String(qtext || '').trim().replace(/^@/, '').toLowerCase();
+  await limit('search:' + u.id, 120, 60);
+  // pseudo OU prénom, sans tenir compte des majuscules ni des accents ; d'abord les personnes avec qui on a déjà joué
+  const raw = String(qtext || '').trim().replace(/^@/, '').slice(0, 40);
+  const t = raw.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   if (t.length < 2) return json(res, 200, { users: [] });
-  const rows = await all(`select id, pseudo, prenom from nous_deux.users where role <> 'admin' and banned_at is null and id <> $1 and lower(pseudo) like $2 order by length(pseudo) limit 8`,
-    [u.id, t.replace(/[%_\\]/g, m => '\\' + m) + '%']);
-  json(res, 200, { users: rows.map(r => ({ pseudo: r.pseudo, prenom: r.prenom })) }); // ni email ni identifiant interne
+  const like = t.replace(/[%_\\]/g, m => '\\' + m) + '%';
+  const rows = await all(
+    `select u.pseudo, u.prenom,
+            exists (select 1 from nous_deux.players a join nous_deux.players b on b.game_id = a.game_id where a.user_id = $1 and b.user_id = u.id) as known
+     from nous_deux.users u
+     where u.role <> 'admin' and u.banned_at is null and u.id <> $1
+       and (lower(u.pseudo) like $2 or translate(lower(u.prenom), 'àâäáãéèêëíìîïóòôöõúùûüçñ', 'aaaaaeeeeiiiiooooouuuucn') like $2
+            or lower(u.pseudo) like $3)
+     order by (lower(u.pseudo) = $4) desc, known desc, (lower(u.pseudo) like $2) desc, length(u.pseudo) limit 10`,
+    [u.id, like, '%' + like, t]);
+  json(res, 200, { users: rows.map(r => ({ pseudo: r.pseudo, prenom: r.prenom, known: !!r.known })) }); // ni email ni identifiant interne
 }
 
 async function inviteUser(req, res, u, id, b) {
@@ -630,6 +837,7 @@ async function adminGame(req, res, gid) {
   const moves = await all('select user_id, kind, text, answer, created_at from nous_deux.moves where game_id = $1 order by id', [gid]);
   const media = await all('select id, user_id, q, size, created_at, reported_at, deleted_at from nous_deux.media where game_id = $1 order by created_at', [gid]);
   const an = await one('select data from nous_deux.analyses where game_id = $1', [gid]);
+  const rounds = await all('select n, asker, target, status, choice, prompt, options, answer, answers, reaction, updated_at from nous_deux.rounds where game_id = $1 order by n', [gid]);
   const invites = await all(`select i.status, i.created_at, f.pseudo as from_pseudo, t.pseudo as to_pseudo from nous_deux.invites i
      join nous_deux.users f on f.id = i.from_user join nous_deux.users t on t.id = i.to_user where i.game_id = $1 order by i.created_at`, [gid]);
   json(res, 200, {
@@ -638,6 +846,7 @@ async function adminGame(req, res, gid) {
     moves: moves.map(m => ({ by: m.user_id, kind: m.kind, text: m.text, answer: m.answer, at: m.created_at })),
     media: media.map(m => ({ id: m.id, by: m.user_id, q: m.q, size: m.size, at: m.created_at, reported: !!m.reported_at, deleted: !!m.deleted_at })),
     an: an && { data: an.data },
+    rounds: rounds.map(r => ({ ...r, at: Number(r.updated_at) })),
     invites: invites.map(i => ({ status: i.status, at: i.created_at, from: i.from_pseudo, to: i.to_pseudo })),
   });
 }
@@ -667,7 +876,11 @@ async function joinGame(req, res, u, id) {
     if (!r) fail(409, `Cette partie est déjà complète (${max} joueurs).`, 'full');
     await q(`update nous_deux.invites set status = 'accepted', answered_at = $3 where game_id = $1 and to_user = $2 and status = 'pending'`, [id, u.id, now()]);
     await touch(id);
-    await notify(g.host, 'joined', `${u.prenom} a rejoint ta partie`, `${MODE[g.mode].t} · tu peux lancer quand vous êtes prêts.`, id, u.id);
+    const { n: cnt } = await one('select count(*)::int as n from nous_deux.players where game_id = $1', [id]);
+    const full = cnt >= max && MODE[g.mode].k !== 'open';
+    await notify(g.host, 'joined', `${u.prenom} a rejoint ta partie`, full ? `${MODE[g.mode].t} · la partie commence !` : `${MODE[g.mode].t} · tu peux lancer quand vous êtes prêts.`, id, u.id);
+    // lien d'invitation : dès que toutes les places sont prises, la partie démarre toute seule
+    if (full && await startNow(id, null)) return json(res, 200, await gameView(await loadGame(id), u));
   }
   json(res, 200, await gameView(g, u));
 }
@@ -705,8 +918,7 @@ async function startGame(req, res, u, id) {
   if (MODE[g.mode].k === 'open') fail(409, 'Choisissez d\'abord le jeu.');
   const { count } = await one('select count(*)::int as count from nous_deux.players where game_id = $1', [id]);
   if (count < 2) fail(409, 'Attends qu\'au moins une autre personne rejoigne.');
-  const started = await one(`update nous_deux.games set status = 'play', started_at = $2, updated_at = $2 where id = $1 and status = 'lobby' returning mode`, [id, now()]);
-  if (started) for (const p of await loadPlayers(id)) if (p.id !== u.id) await notify(p.id, 'start', `La partie commence : ${MODE[started.mode].t}`, `${u.prenom} a lancé la partie.`, id, u.id);
+  await startNow(id, u);
   json(res, 200, await gameView(await loadGame(id), u));
 }
 
@@ -890,6 +1102,7 @@ export default async function handler(req, res) {
       if (method === 'POST' && action === '/secret') return await setSecret(req, res, u, id, b);
       if (method === 'POST' && action === '/setter') return await setSetter(req, res, u, id, b);
       if (method === 'POST' && action === '/settings') return await gameSettings(req, res, u, id, b);
+      if (method === 'POST' && action === '/turn') return await turn(req, res, u, id, b);
       if (method === 'POST' && action === '/ask') return await ask(req, res, u, id, b);
       if (method === 'POST' && action === '/reply') return await reply(req, res, u, id, b);
       if (method === 'POST' && action === '/give-up') return await giveUp(req, res, u, id);

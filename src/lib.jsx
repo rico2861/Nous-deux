@@ -97,6 +97,21 @@ export const META = {
     rules: ['Chaque devinette a une seule bonne réponse parmi quatre.', 'Réponds en secret.', 'La bonne réponse s\'affiche à la révélation.'],
     score: 'Un point par bonne réponse. Le meilleur score gagne.' },
 };
+// Jeux à tour de rôle : règles réécrites, et le nouveau « Pose-moi une question ».
+Object.assign(META, {
+  truth: { cat: 'À tour de rôle', min: 15, q: '∞', how: 'Chacun son tour, tu choisis : action ou vérité. L\'autre t\'écrit un défi à relever en photo, ou une question à laquelle répondre.',
+    rules: ['À ton tour, choisis Action ou Vérité.', 'Vérité : l\'autre t\'écrit une question (ou en tire une au hasard). Tu réponds par écrit, honnêtement.', 'Action : l\'autre te donne un défi. Tu le relèves et tu envoies la photo comme preuve.', 'L\'autre réagit à ta réponse, puis c\'est son tour de choisir.', 'Tu peux passer ton tour, mais ça se voit dans le score.', 'Jouez autant de tours que vous voulez, puis touchez « Terminer ».'],
+    score: 'Pas de gagnant : chaque tour compte. À la fin, le bilan montre les défis relevés, les vérités dites et les tours passés.' },
+  avhot: { cat: 'Coquin 18+', min: 15, q: '∞', how: 'Action ou vérité, version épicée et à tour de rôle : confidences qui chauffent ou défis séduisants en photo.',
+    rules: ['Réservé aux adultes (18 ans et plus), entre personnes consentantes.', 'À ton tour, choisis Action ou Vérité. L\'autre t\'écrit le défi ou la question.', 'Les photos restent habillées : jamais de nudité. Une photo déplacée peut être signalée et le compte banni.', 'Tu peux toujours passer ton tour, sans te justifier.'],
+    score: 'Pas de score : seulement de la complicité.' },
+  photo: { cat: 'Photo', min: 10, q: '∞', how: 'Chacun son tour, tu demandes une photo précise à l\'autre. Il ou elle la prend, tu la découvres, puis c\'est à toi.',
+    rules: ['À ton tour, écris le défi photo de ton choix (« ton plus beau sourire », « ta vue maintenant »…), ou tire-en un au hasard.', 'L\'autre prend la photo ou la choisit dans sa galerie, puis l\'envoie.', 'Tu réagis, puis c\'est l\'autre qui te lance un défi.', 'Interdit : nudité, contenu choquant, photos d\'autres personnes sans leur accord. Chaque photo peut être signalée.'],
+    score: 'Pas de score : le plaisir est de découvrir l\'autre en images.' },
+  askme: { cat: 'À tour de rôle', min: 10, q: '∞', how: 'Chacun son tour, pose la question que tu veux à l\'autre, ou tire-en une au hasard. Pour tout savoir l\'un de l\'autre.',
+    rules: ['À ton tour, écris ta question, ou touche « Au hasard » pour une idée.', 'L\'autre répond par écrit.', 'Tu réagis à sa réponse, puis c\'est à lui ou elle de te poser une question.', 'Jouez autant que vous voulez, puis touchez « Terminer ».'],
+    score: 'Pas de score : seulement des réponses sincères.' },
+});
 export const CATS = ['Tous', ...new Set(Object.values(META).map(m => m.cat))];
 const COLORS = ['#ff5a6e', '#2f7a57', '#c98a00', '#4a6fa5', '#a0527a', '#3a8f8a', '#8a6d3b', '#6b5ca5'];
 export const colorOf = id => COLORS[[...String(id)].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length];
@@ -111,7 +126,7 @@ export const ART = {
   q25: ['#7f5af0', '#ff4f6d'],
   fid: ['#ff416c', '#ff4b2b'], know: ['#f857a6', '#ff5858'], q36: ['#f7971e', '#ffd200'], truth: ['#11998e', '#38ef7d'],
   never: ['#8e2de2', '#f15f79'], sync: ['#ff5a6e', '#ff8a5b'], who: ['#2193b0', '#6dd5ed'], blind: ['#cc2b5e', '#753a88'],
-  compli: ['#ee9ca7', '#f6a35b'], emoji: ['#56ab2f', '#a8e063'], riddle: ['#4568dc', '#b06ab3'],
+  askme: ['#6d5dfc', '#c084fc'], compli: ['#ee9ca7', '#f6a35b'], emoji: ['#56ab2f', '#a8e063'], riddle: ['#4568dc', '#b06ab3'],
 };
 export const artOf = id => `linear-gradient(150deg, ${(ART[id] || ART.sync)[0]}, ${(ART[id] || ART.sync)[1]})`;
 
@@ -179,6 +194,11 @@ export const Icon = {
   heart: () => <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 21s-7.5-4.6-9.6-9.3C.9 8.2 3 4.5 6.6 4.5c2.1 0 3.6 1.2 4.4 2.6.8-1.4 2.3-2.6 4.4-2.6 3.6 0 5.7 3.7 4.2 7.2C19.5 16.4 12 21 12 21z" /></svg>,
   prev: () => <I><path d="M9 14l-5-5 5-5" /><path d="M4 9h11a5 5 0 0 1 0 10h-3" /></I>,
   chev: () => <I><path d="M9 5l7 7-7 7" /></I>,
+  smile: () => <I><circle cx="12" cy="12" r="9" /><path d="M8.5 14.5s1.3 2 3.5 2 3.5-2 3.5-2" /><path d="M9 9.5h.01M15 9.5h.01" /></I>,
+  star: () => <I><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" /></I>,
+  dice: () => <I><rect x="4" y="4" width="16" height="16" rx="4" /><path d="M9 9h.01M15 9h.01M12 12h.01M9 15h.01M15 15h.01" /></I>,
+  trophy: () => <I><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z" /><path d="M7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4" /></I>,
+  plus: () => <I><path d="M12 5v14M5 12h14" /></I>,
   bell: () => <I><path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8" /><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0" /></I>,
   send: () => <I><path d="M22 2L11 13" /><path d="M22 2l-7 20-4-9-9-4 20-7z" /></I>,
   home: () => <I><path d="M3 11l9-7 9 7" /><path d="M5 10v10h14V10" /><path d="M10 20v-6h4v6" /></I>,
@@ -229,7 +249,7 @@ export async function copyText(text) {
 }
 
 /* ---------- icône d'un jeu (à la place des lettres) ---------- */
-const CAT_ICON = { Devinette: 'chat', Tendance: 'spark', Confiance: 'shield', Connaissance: 'users', Intime: 'heart', Soirée: 'flame', Complicité: 'heart', Souvenirs: 'music', Tendresse: 'heart', Texto: 'chat', Réflexion: 'bulb', Photo: 'camera', 'Coquin 18+': 'flame' };
+const CAT_ICON = { Devinette: 'chat', Tendance: 'spark', Confiance: 'shield', Connaissance: 'users', Intime: 'heart', Soirée: 'flame', Complicité: 'heart', Souvenirs: 'music', Tendresse: 'heart', Texto: 'chat', Réflexion: 'bulb', Photo: 'camera', 'Coquin 18+': 'flame', 'À tour de rôle': 'spark' };
 export function GameIcon({ mode, className }) {
   const Ic = Icon[CAT_ICON[META[mode]?.cat] || 'heart'] || Icon.heart;
   return <span className={'game-ic ' + (className || '')} aria-hidden="true"><Ic /></span>;

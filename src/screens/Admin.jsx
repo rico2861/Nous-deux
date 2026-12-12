@@ -326,6 +326,20 @@ function GamePage({ id, onBack, onUser }) {
         ))}</div>
       </>}
       {m.k === 'open' && <div className="card" style={{ marginTop: 14 }}><p className="muted">Le jeu n'a pas encore été choisi.</p></div>}
+      {x.rounds?.length > 0 && <>
+        <h3 className="sect">Tours joués ({x.rounds.length})</h3>
+        <div className="rows">{x.rounds.map(r => (
+          <div key={r.n} className="card admin-round">
+            <p className="small"><b>Tour {r.n + 1}</b> · {name(r.asker)} → {name(r.target)}{r.choice ? ` · ${r.choice === 'action' ? 'Action' : 'Vérité'}` : ''} · {r.status === 'done' ? 'terminé' : 'en cours'} · {fmt(r.at)}</p>
+            {r.prompt && <p><b>{r.options ? 'Question' : 'Demande'} :</b> {r.prompt}</p>}
+            {r.options && <p className="small">Réponses : {r.options.map((o, k) => `${o} (${Object.entries(r.answers || {}).filter(([, v]) => v === k).map(([u]) => name(u)).join(', ') || '—'})`).join(' · ')}</p>}
+            {r.answer?.pass && <p className="muted">A passé son tour</p>}
+            {r.answer?.text && <p><b>Réponse :</b> {r.answer.text}</p>}
+            {r.answer?.media && <Photo mid={r.answer.media} caption={r.answer.caption} own name={name(r.target)} />}
+            {r.reaction && <p className="small">Réaction : {r.reaction}</p>}
+          </div>
+        ))}</div>
+      </>}
 
       {x.an?.data && <div className="ai"><h3>{x.an.data.titre || 'Analyse'}</h3><p>{x.an.data.resume}</p></div>}
       {x.invites.length > 0 && <>

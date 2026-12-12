@@ -17,7 +17,8 @@ export default function Players({ me, setMe, onOpen }) {
       <header className="page-head">
         <div><p className="eyebrow">Joueurs</p><h1 className="h1">Joueurs</h1><p className="lead">Trouve un partenaire en ligne, ou rejoue avec les personnes que tu connais.</p></div>
       </header>
-      <div className="seg-tabs" role="tablist" aria-label="Joueurs" style={{ marginBottom: 18 }}>
+      <SearchCard me={me} setMe={setMe} onOpen={onOpen} />
+      <div className="seg-tabs" role="tablist" aria-label="Joueurs" style={{ margin: '16px 0 18px' }}>
         <button role="tab" aria-selected={tab === 'find'} onClick={() => pick('find')}>Trouver un partenaire</button>
         <button role="tab" aria-selected={tab === 'mine'} onClick={() => pick('mine')}>Mes joueurs</button>
       </div>
@@ -26,10 +27,27 @@ export default function Players({ me, setMe, onOpen }) {
   );
 }
 
+function SearchCard({ me, setMe, onOpen }) {
+  const [found, setFound] = useState(null);
+  const [sendTo, setSendTo] = useState(null);
+  return (
+    <>
+      <section className="card find-card">
+        <h2 className="h3"><Icon.search /> Rechercher un joueur</h2>
+        <p className="muted">Tape son pseudo ou son prénom, choisis la personne, puis envoie-lui un jeu.</p>
+        <div className="find-row">
+          <PseudoField value={found} onPick={setFound} />
+          <button className="btn" disabled={!found} onClick={() => setSendTo(found)}><Icon.send />Envoyer un jeu</button>
+        </div>
+      </section>
+      {sendTo && <InviteFlow me={me} setMe={setMe} to={{ pseudo: sendTo.pseudo, prenom: sendTo.prenom }} onClose={() => setSendTo(null)} onOpen={id => { setSendTo(null); onOpen(id); }} />}
+    </>
+  );
+}
+
 function MyPlayers({ me, setMe, onOpen }) {
   const [list, setList] = useState(null);
   const [err, setErr] = useState('');
-  const [found, setFound] = useState(null);   // joueur trouvé par pseudo
   const [filter, setFilter] = useState('');
   const [sendTo, setSendTo] = useState(null); // ouvre l'assistant d'invitation pour cette personne
   const load = () => api('/players').then(d => { setList(d.players); setErr(''); }).catch(x => setErr(x.message));
@@ -42,14 +60,6 @@ function MyPlayers({ me, setMe, onOpen }) {
   return (
     <>
 
-      <section className="card find-card">
-        <h2 className="h3"><Icon.search /> Trouver quelqu'un par son pseudo</h2>
-        <p className="muted">Tu connais son pseudo ? Tape les premières lettres, puis envoie-lui un jeu.</p>
-        <div className="find-row">
-          <PseudoField value={found} onPick={setFound} />
-          <button className="btn" disabled={!found} onClick={() => setSendTo(found)}><Icon.send />Envoyer un jeu</button>
-        </div>
-      </section>
 
       <div className="section-head">
         <h2 className="sect">Avec qui tu joues {list && list.length > 0 && <span className="count-pill">{list.length}</span>}</h2>

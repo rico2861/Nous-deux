@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { MODE, MODES, range, itemOf, pickQs, labelOf as labelRaw, compute, titleFor, isAdult } from '../../shared/content.js';
+import { MODE, MODES, range, itemOf, pickQs, labelOf as labelRaw, compute, titleFor, isAdult, isDuel, canCustom } from '../../shared/content.js';
 import { api, store, burst, useToast, Avatar, Icon, copyText, artOf, META, GameIcon } from '../lib.jsx';
 import { PseudoField } from '../components/Invite.jsx';
 import Rules from '../components/Rules.jsx';
 import Q25 from './Q25.jsx';
+import Duel from './Duel.jsx';
 import AgeGate from '../components/AgeGate.jsx';
 import { Seats } from './Find.jsx';
 import { PhotoPicker, Photo } from '../components/Photo.jsx';
@@ -35,7 +36,7 @@ export default function GameRoom({ id, me, setMe, onExit, onOpen, bell }) {
   const apply = useCallback(d => {
     if (!d.member || d.same) return;
     ver.current = d.game.updatedAt || 0;
-    fast.current = MODE[d.game.mode]?.k === 'q25';
+    fast.current = MODE[d.game.mode]?.k === 'q25' || isDuel(d.game);
     finished.current = d.game.status === 'done' && !d.game.nextId;
     setView(d);
     setPending(p => { const mine = d.players.find(x => x.id === me.id); const q = { ...p }; for (const k of Object.keys(q)) if (mine?.answered.includes(+k)) delete q[k]; return q; });
@@ -127,6 +128,9 @@ export default function GameRoom({ id, me, setMe, onExit, onOpen, bell }) {
   /* ----- 25 questions ----- */
   if (m.k === 'q25') return <Q25 id={id} view={view} me={me} apply={apply} top={top} onOpen={onOpen} onExit={onExit} />;
 
+  /* ----- à tour de rôle : action ou vérité, défi photo, questions libres ou écrites par vous ----- */
+  if (isDuel(G) && view.duel) return <Duel id={id} view={view} me={me} apply={apply} top={top} onOpen={onOpen} onExit={onExit} />;
+
   /* ----- résultats ----- */
   if (idx >= N) return (
     <div className="room">{top}
@@ -142,7 +146,13 @@ export default function GameRoom({ id, me, setMe, onExit, onOpen, bell }) {
   /* ----- question ----- */
   const i = idx, it = itemOf(G, i);
   const progress = <div className="progress" aria-label={`Question ${i + 1} sur ${N}`}><i style={{ width: (i / N * 100) + '%' }} /></div>;
-  const qcard = <div className="qcard fade" key={'q' + i}><span className="tag">{it.tag || `Question ${i + 1} / ${N}`}</span><h2>{it.q}</h2>
+  // série d'accords d'affilée jusqu'à la question en cours
+  let streak = 0;
+  if (m.k !== 'text' && m.sc !== 'quiz' && m.sc !== 'fid' && players.length > 1) for (let k = i - (players.every(p => has(p, i)) ? 0 : 1); k >= 0; k--) {
+    const vs = players.map(p => valOf(p, k)); if (vs.some(x => x == null)) break;
+    const a = vs.map(x => (m.k === 'know' ? x.s : x)); if (a.every(x => x === a[0])) streak++; else break;
+  }
+  const qcard = <div className="qcard fade" key={'q' + i}><span className="tag">{it.tag || `Question ${i + 1} / ${N}`}</span>{streak >= 2 && <span className="streak"><Icon.flame />{streak} accords d'affilée</span>}<h2>{it.q}</h2>
     {m.timer && !has(mine, i) && <div className="timer" aria-hidden="true"><i style={{ animationDuration: m.timer + 's' }} /></div>}</div>;
   const waiting = <People players={players} me={me} done={p => has(p, i)} />;
 
@@ -168,7 +178,7 @@ export default function GameRoom({ id, me, setMe, onExit, onOpen, bell }) {
       const opts = m.k === 'who' ? players.map(p => ({ v: p.id, t: p.name })) : it.o.map((t, k) => ({ v: k, t }));
       body = <div className="opts">{opts.map(o => <button key={o.v} className="opt" onClick={() => answer(o.v)}>{o.t}</button>)}</div>;
     }
-    return <div className="room">{top}{progress}{qcard}{body}{waiting}</div>;
+    return <div className="room">{top}{progress}{i === 0 && <HowTo mode={G.mode} />}{qcard}{body}{waiting}</div>;
   }
 
   const all = players.length > 1 && players.every(p => has(p, i));
@@ -183,8 +193,36 @@ export default function GameRoom({ id, me, setMe, onExit, onOpen, bell }) {
 
   return (
     <div className="room">{top}{progress}{qcard}
-      <Reveal G={G} m={m} i={i} it={it} players={players} valOf={valOf} label={label} targetOf={targetOf} cheered={cheered} me={me} />
-      <div className="row" style={{ marginTop: 16 }}><button className="btn" onClick={() => setIdx(i + 1)}>{i + 1 < N ? 'Question suivante' : 'Voir les résultats'}</button></div>
+      <Suspense3 k={G.id + i}>
+        <Reveal G={G} m={m} i={i} it={it} players={players} valOf={valOf} label={label} targetOf={targetOf} cheered={cheered} me={me} />
+        <div className="row" style={{ marginTop: 16 }}><button className="btn" onClick={() => setIdx(i + 1)}>{i + 1 < N ? 'Question suivante' : 'Voir les résultats'}</button></div>
+      </Suspense3>
+    </div>
+  );
+}
+
+// Avant de dévoiler les réponses : 3, 2, 1… (une seule fois par question)
+const revealed = new Set();
+function Suspense3({ k, children }) {
+  const [n, setN] = useState(() => (revealed.has(k) ? 0 : 3));
+  useEffect(() => {
+    if (n <= 0) { revealed.add(k); return; }
+    const t = setTimeout(() => setN(x => x - 1), 380);
+    return () => clearTimeout(t);
+  }, [n, k]);
+  if (n > 0) return <div className="count3" aria-live="polite"><span key={n}>{n}</span><p>On découvre vos réponses…</p></div>;
+  return children;
+}
+
+// Les règles en bref, au début de la partie
+function HowTo({ mode }) {
+  const [open, setOpen] = useState(true);
+  const rules = (META[mode]?.rules || []).slice(0, 3);
+  if (!rules.length) return null;
+  return (
+    <div className={'howto' + (open ? '' : ' closed')}>
+      <button type="button" className="howto-t" aria-expanded={open} onClick={() => setOpen(o => !o)}><Icon.book />Comment on joue<span>{open ? 'Masquer' : 'Voir'}</span></button>
+      {open && <ol>{rules.map((r, k) => <li key={k}>{r}</li>)}</ol>}
     </div>
   );
 }
@@ -266,6 +304,15 @@ function Lobby({ G, players, me, mail, onStart, onChoose, onSettings }) {
           {MODE[G.mode].k === 'q25' || open ? <span className="small">{MODE[G.mode].k === 'q25' ? 'Se joue à 2' : ''}</span>
             : <Seats value={max} min={Math.max(2, players.length)} onChange={v => onSettings({ maxPlayers: v })} />}
         </div>
+        {canCustom(G.mode) && (
+          <div className="rs-row">
+            <div className="rs-txt"><b>Les questions</b><span>{G.custom ? 'Chacun son tour, vous écrivez vos propres questions' : 'Tirées au hasard, jamais les mêmes'}</span></div>
+            <div className="seg mini-seg" role="group" aria-label="Les questions">
+              <button type="button" aria-pressed={!G.custom} onClick={() => onSettings({ custom: false })}>Au hasard</button>
+              <button type="button" aria-pressed={!!G.custom} onClick={() => onSettings({ custom: true })}>On les écrit</button>
+            </div>
+          </div>
+        )}
         <label className="rs-row switch-row">
           <div className="rs-txt"><b>Trouver un partenaire</b><span>{G.isPublic ? 'Visible par les joueurs en ligne sur Nous Deux' : 'Privée : seulement sur invitation'}</span></div>
           <input type="checkbox" className="switch" checked={!!G.isPublic} onChange={e => onSettings({ public: e.target.checked })} />
@@ -318,9 +365,9 @@ function Reveal({ G, m, i, it, players, valOf, label, targetOf, cheered, me }) {
   }
   if (m.sc === 'quiz') verdict = 'Bonne réponse : ' + it.o[it.ok];
   else if (m.sc === 'fid') { const mn = Math.min(...vals.map(v => it.p[v])); verdict = mn >= 3 ? 'Réponses très fidèles' : mn >= 2 ? 'Plutôt rassurant' : 'À en parler ensemble'; color = mn >= 2 ? 'var(--leaf)' : 'var(--rose)'; }
-  else if (m.sc === 'same') { const n = vals.map(v => String(v).toLowerCase().replace(/[^a-z0-9à-ÿ]/g, '')); same = n.every(x => x && x === n[0]); verdict = same ? 'Même chanson !' : 'Chacun sa chanson'; }
-  else if (m.k !== 'text') { same = vals.every(v => v === vals[0]); verdict = same ? "C'est un match !" : 'Pas pareil'; color = same ? 'var(--rose)' : 'var(--mute)'; }
-  if (same && cheered.current !== G.id + i) { cheered.current = G.id + i; setTimeout(() => burst(40), 50); }
+  else if (m.sc === 'same') { const n = vals.map(v => String(v).toLowerCase().replace(/[^a-z0-9à-ÿ]/g, '')); same = n.every(x => x && x === n[0]); verdict = same ? 'Même chanson\u00a0!' : 'Chacun sa chanson'; }
+  else if (m.k !== 'text') { same = vals.every(v => v === vals[0]); verdict = same ? "C'est un match\u00a0!" : 'Pas pareil'; color = same ? 'var(--rose)' : 'var(--mute)'; }
+  if (same && cheered.current !== G.id + i) { cheered.current = G.id + i; setTimeout(() => burst(40), 50); try { navigator.vibrate?.([30, 40, 30]); } catch { /* ignore */ } }
   return (
     <div className="card fade">
       {same && <div className="match"><div className="pair">{players.slice(0, 3).map(p => <Avatar key={p.id} id={p.id} name={p.name} />)}</div></div>}

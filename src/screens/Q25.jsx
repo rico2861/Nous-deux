@@ -3,15 +3,31 @@ import { api, burst, useToast, Avatar } from '../lib.jsx';
 
 // « 25 questions », façon messagerie : l'un choisit un mot, l'autre le devine en 25 questions oui/non.
 const WORDS = {
-  Animaux: ['girafe', 'pingouin', 'dauphin', 'papillon', 'chat', 'éléphant', 'perroquet', 'tortue'],
-  Objets: ['parapluie', 'guitare', 'miroir', 'bougie', 'téléphone', 'valise', 'lunettes', 'oreiller'],
-  Nourriture: ['mangue', 'pizza', 'chocolat', 'griot', 'ananas', 'crêpe', 'café', 'glace'],
-  Lieux: ['plage', 'cinéma', 'aéroport', 'montagne', 'Paris', 'cuisine', 'bibliothèque', 'église'],
-  'À deux': ['premier baiser', 'bague', 'lune de miel', 'slow', 'lettre d\'amour', 'rendez-vous', 'câlin', 'bouquet'],
-  Métiers: ['pilote', 'médecin', 'chanteur', 'boulanger', 'pompier', 'professeur', 'astronaute', 'photographe'],
+  Animaux: ['girafe', 'pingouin', 'dauphin', 'papillon', 'chat', 'éléphant', 'perroquet', 'tortue', 'kangourou', 'abeille', 'requin', 'hibou', 'cheval', 'coq', 'escargot', 'lion'],
+  Objets: ['parapluie', 'guitare', 'miroir', 'bougie', 'téléphone', 'valise', 'lunettes', 'oreiller', 'clé', 'montre', 'brosse à dents', 'ventilateur', 'casque', 'bague', 'parfum', 'chaise'],
+  Nourriture: ['mangue', 'pizza', 'chocolat', 'griot', 'ananas', 'crêpe', 'café', 'glace', 'banane pesée', 'pikliz', 'popcorn', 'avocat', 'pain', 'soupe joumou', 'fromage', 'noix de coco'],
+  Lieux: ['plage', 'cinéma', 'aéroport', 'montagne', 'Paris', 'cuisine', 'bibliothèque', 'église', 'hôpital', 'Labadee', 'école', 'marché', 'piscine', 'Lune', 'stade', 'boulangerie'],
+  'À deux': ['premier baiser', 'bague', 'lune de miel', 'slow', 'lettre d\'amour', 'rendez-vous', 'câlin', 'bouquet', 'Saint-Valentin', 'mariage', 'selfie', 'jalousie', 'pique-nique', 'surnom', 'clin d\'œil', 'coup de foudre'],
+  Métiers: ['pilote', 'médecin', 'chanteur', 'boulanger', 'pompier', 'professeur', 'astronaute', 'photographe', 'coiffeur', 'policier', 'cuisinier', 'footballeur', 'avocat', 'DJ', 'infirmier', 'mécanicien'],
+  Nature: ['soleil', 'arc-en-ciel', 'volcan', 'cocotier', 'pluie', 'étoile', 'cascade', 'neige', 'rose', 'océan', 'orage', 'désert', 'vent', 'nuage', 'forêt', 'lune'],
 };
-const STARTERS = ['Est-ce vivant ?', 'Est-ce un objet ?', 'Peut-on le manger ?', 'Est-ce plus grand qu\'une voiture ?', 'Est-ce qu\'on en a chez nous ?'];
-const ANS = { oui: ['Oui', 'yes'], non: ['Non', 'no'], parfois: ['Parfois', 'maybe'], 'sais-pas': ['Je ne sais pas', 'unk'], correct: ['C\'est ça !', 'yes'], faux: ['Raté', 'no'] };
+// Suggestions de questions qui s'adaptent à ce qu'on sait déjà
+const TREE = {
+  start: ['Est-ce vivant ?', 'Est-ce un objet ?', 'Est-ce qu\'on peut le manger ?', 'Est-ce un lieu ?', 'Est-ce plus grand qu\'une voiture ?'],
+  vivant: ['Est-ce un animal ?', 'Est-ce une personne ou un métier ?', 'Est-ce que ça vit dans l\'eau ?', 'Est-ce que ça peut voler ?', 'Est-ce plus grand qu\'un chien ?', 'Peut-on l\'avoir à la maison ?', 'Est-ce une plante ?'],
+  manger: ['Est-ce sucré ?', 'Est-ce un fruit ?', 'Est-ce un plat haïtien ?', 'Est-ce que ça se mange chaud ?', 'Est-ce qu\'on en mange au petit-déjeuner ?', 'Est-ce que ça se boit ?'],
+  objet: ['Est-ce électronique ?', 'Est-ce plus petit qu\'une main ?', 'Est-ce qu\'on l\'utilise tous les jours ?', 'Est-ce qu\'on le porte sur soi ?', 'Est-ce dans la cuisine ?', 'Est-ce que ça fait du bruit ?'],
+  lieu: ['Est-ce en Haïti ?', 'Est-ce à l\'extérieur ?', 'Est-ce une ville ?', 'Est-ce qu\'on y va en vacances ?', 'Est-ce romantique ?', 'Est-ce qu\'on y travaille ?'],
+  general: ['Est-ce que j\'en ai chez moi ?', 'Est-ce lié à nous deux ?', 'Est-ce que ça coûte cher ?', 'Est-ce de couleur vive ?', 'Est-ce que tout le monde connaît ?', 'Est-ce qu\'on le voit tous les jours ?'],
+};
+const nrm = t => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z ]/g, '');
+function smartSuggestions(moves) {
+  const asked = new Set(moves.map(m => nrm(m.text)));
+  const yes = k => moves.some(m => m.kind === 'question' && ['oui', 'chaud'].includes(m.answer) && nrm(m.text).includes(k));
+  const branch = yes('vivant') ? TREE.vivant : yes('manger') || yes('boit') ? TREE.manger : yes('objet') ? TREE.objet : yes('lieu') ? TREE.lieu : moves.length >= 4 ? TREE.general : TREE.start;
+  return [...branch, ...TREE.general].filter(q => !asked.has(nrm(q))).slice(0, 4);
+}
+const ANS = { oui: ['Oui', 'yes'], non: ['Non', 'no'], parfois: ['Parfois', 'maybe'], chaud: ['Tu chauffes !', 'hot'], 'sais-pas': ['Je ne sais pas', 'unk'], correct: ['C\'est ça !', 'yes'], faux: ['Raté', 'no'] };
 
 export default function Q25({ id, view, me, apply, top, onOpen, onExit }) {
   const toast = useToast();
@@ -95,14 +111,18 @@ export default function Q25({ id, view, me, apply, top, onOpen, onExit }) {
   return (
     <div className="room chat-room">{top}
       <div className="q25-head">
-        <div className="counter" style={{ '--p': (q25.used / q25.max) * 100 }}><span><b>{left}</b>restantes</span></div>
+        <div className={'counter' + (left <= 5 && !done ? ' low' : '')} style={{ '--p': (q25.used / q25.max) * 100 }}><span><b>{left}</b>restantes</span></div>
         <div className="q25-info">
           {chooser
             ? <><span className="muted">Ton mot secret</span><button className="secret" onClick={() => setHide(h => !h)} aria-label={hide ? 'Afficher le mot' : 'Cacher le mot'}>{hide ? '••••••' : q25.secret}</button></>
             : <><span className="muted">Le mot de {host?.name}</span><b className="h3">{done ? q25.secret : 'À toi de deviner'}</b></>}
           <div className="qdots" aria-hidden="true">{dots.map((d, k) => <i key={k} className={d} />)}</div>
         </div>
+        {q25.series && q25.series.some(x => x.wins) && (
+          <div className="series" title="Vos victoires à 25 questions">{q25.series.map((x, k) => <span key={x.id}>{k > 0 && <em>–</em>}<b>{x.wins}</b><small>{x.id === me.id ? 'Toi' : x.name}</small></span>)}</div>
+        )}
       </div>
+      {!done && left <= 5 && left > 0 && <p className={'low-warn' + (left <= 2 ? ' crit' : '')}>{left === 1 ? 'Dernière question ! Propose le mot.' : `Plus que ${left} questions !`}</p>}
 
       <div className="thread" aria-live="polite">
         <div className="sys">{chooser ? `${other?.name || 'L\'autre'} va poser ses questions. Réponds honnêtement !` : `${host?.name} a choisi un mot. Pose ta première question !`}</div>
@@ -136,7 +156,7 @@ export default function Q25({ id, view, me, apply, top, onOpen, onExit }) {
           {pending ? <>
             <p className="ask-preview"><b>{other?.name} {pending.kind === 'guess' ? 'propose' : 'demande'} :</b> {pending.text}</p>
             <div className={'answer-bar' + (pending.kind === 'guess' ? ' two' : '')}>
-              {(pending.kind === 'guess' ? ['correct', 'faux'] : ['oui', 'non', 'parfois', 'sais-pas']).map(a => (
+              {(pending.kind === 'guess' ? ['correct', 'faux'] : ['oui', 'non', 'chaud', 'parfois', 'sais-pas']).map(a => (
                 <button key={a} className={'ans-btn ' + ANS[a][1]} disabled={busy} onClick={() => call('reply', { moveId: pending.id, answer: a })}>{ANS[a][0]}</button>
               ))}
             </div>
@@ -144,7 +164,8 @@ export default function Q25({ id, view, me, apply, top, onOpen, onExit }) {
         </div>
       ) : (
         <div className="composer">
-          {!q25.moves.length && <div className="chips starters">{STARTERS.map(s => <button key={s} className="chip" onClick={() => setText(s)}>{s}</button>)}</div>}
+          {!pending && !guessMode && <div className="chips starters" aria-label="Idées de questions">{smartSuggestions(q25.moves).map(s => <button key={s} type="button" className="chip" onClick={() => setText(s)}>{s}</button>)}</div>}
+          {q25.moves.some(m => m.answer && m.kind === 'question') && <Known moves={q25.moves} />}
           <div className="mode-switch" role="group" aria-label="Type de message">
             <button aria-pressed={!guessMode} onClick={() => setGuessMode(false)}>Poser une question</button>
             <button aria-pressed={guessMode} onClick={() => setGuessMode(true)}>Proposer le mot</button>
@@ -158,6 +179,22 @@ export default function Q25({ id, view, me, apply, top, onOpen, onExit }) {
           <button className="link sm giveup" onClick={() => { if (confirmGiveUp()) call('give-up', {}); }}>Je donne ma langue au chat</button>
         </div>
       ))}
+    </div>
+  );
+}
+
+// « Ce que tu sais » : les réponses oui / non, rangées pour réfléchir
+function Known({ moves }) {
+  const [open, setOpen] = useState(false);
+  const yes = moves.filter(m => m.kind === 'question' && ['oui', 'chaud', 'parfois'].includes(m.answer));
+  const no = moves.filter(m => m.kind === 'question' && m.answer === 'non');
+  return (
+    <div className="known">
+      <button type="button" className="known-t" aria-expanded={open} onClick={() => setOpen(o => !o)}>Ce que tu sais <span>{yes.length} oui · {no.length} non</span></button>
+      {open && <div className="known-b fade">
+        <div><b className="k-yes">Oui</b>{yes.length ? yes.map(m => <span key={m.id}>{m.text}{m.answer === 'chaud' ? ' (tu chauffes)' : m.answer === 'parfois' ? ' (parfois)' : ''}</span>) : <i>Rien encore</i>}</div>
+        <div><b className="k-no">Non</b>{no.length ? no.map(m => <span key={m.id}>{m.text}</span>) : <i>Rien encore</i>}</div>
+      </div>}
     </div>
   );
 }

@@ -40,9 +40,16 @@ test('l\'admin se connecte avec ses identifiants dédiés', async () => {
   assert.equal((await call('ADM', '/auth/login', { email: 'admin@test.local', password: 'MotDePasseAdmin2026' })).d.user.role, 'admin');
   assert.equal((await call('ADM', '/admin/overview')).s, 200);
 });
-test('jeu inconnu et questions en double refusés', async () => {
-  assert.equal((await call('A', '/games', { mode: 'hack', qs: [0] })).s, 400);
-  assert.equal((await call('A', '/games', { mode: 'sync', qs: [0, 0] })).s, 400);
+test('jeu inconnu refusé ; questions générées par le serveur, uniques, jamais revues', async () => {
+  assert.equal((await call('A', '/games', { mode: 'hack' })).s, 400);
+  const seen = new Set();
+  for (let k = 0; k < 6; k++) {
+    const g = (await call('A', '/games', { mode: 'tot' })).d.game;
+    assert.equal(g.qs.length, 12);
+    for (const it of g.qs) { assert.ok(typeof it === 'object' && it.q && it.o.length === 2, 'question complète'); assert.ok(!seen.has(it.q), 'jamais la même question deux fois : ' + it.q); seen.add(it.q); }
+  }
+  const q36 = (await call('A', '/games', { mode: 'q36' })).d.game;
+  assert.equal(q36.qs[0], 0, 'les 36 questions gardent leur ordre');
 });
 
 test('partie : réponses cachées, uniques et valides', async () => {
@@ -108,18 +115,29 @@ test('jeux 18+ : confirmation de majorité exigée par le serveur', async () => 
 });
 
 test('photos : vraies images seulement, privées, supprimables par leur auteur', async () => {
-  const id = (await call('A', '/games', { mode: 'photo', qs: [0, 1] })).d.game.id;
-  await call('B', `/games/${id}/join`, {}); await call('A', `/games/${id}/start`, {});
+  const id = (await call('A', '/games', { mode: 'photo' })).d.game.id;
+  await call('B', `/games/${id}/join`, {}); // complet : la partie démarre seule
+  let d = (await call('A', `/games/${id}`)).d;
+  assert.equal(d.game.status, 'play', 'départ automatique');
+  const r0 = d.duel.rounds[0];
+  const asker = r0.asker === d.players[0].id ? 'A' : 'B', target = asker === 'A' ? 'B' : 'A';
+  assert.equal((await call(target, `/games/${id}/turn`, { action: 'prompt', text: 'Ta vue' })).s, 403, 'seul celui qui demande écrit le défi');
+  await call(asker, `/games/${id}/turn`, { action: 'prompt', text: 'Ta vue maintenant' });
+  assert.equal((await call(target, `/games/${id}/turn`, { action: 'answer', text: 'non' })).s, 400, 'un défi photo demande une photo');
   const fake = 'data:image/png;base64,' + Buffer.from('<script>alert(1)</script>'.repeat(20)).toString('base64');
-  assert.equal((await call('A', `/games/${id}/photo`, { i: 0, data: fake })).s, 400, 'faux fichier refusé');
+  assert.equal((await call(target, `/games/${id}/photo`, { data: fake })).s, 400, 'faux fichier refusé');
   const png = 'data:image/png;base64,' + Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(400, 1)]).toString('base64');
-  const v = (await call('A', `/games/${id}/photo`, { i: 0, data: png, caption: 'Ma vue' })).d;
-  const mid = v.players.find(p => p.answered.includes(0)).ans[0].media;
-  assert.deepEqual((await call('B', `/games/${id}`)).d.players.map(p => p.ans), [{}, {}], 'photo cachée avant d\'avoir répondu');
+  assert.equal((await call(asker, `/games/${id}/photo`, { data: png })).s, 409, 'pas la photo de celui qui demande');
+  const v = (await call(target, `/games/${id}/photo`, { data: png, caption: 'Ma vue' })).d;
+  const mid = v.duel.rounds[0].answer.media;
+  assert.ok(mid);
+  await call(asker, `/games/${id}/turn`, { action: 'react', reaction: 'love' });
+  d = (await call('A', `/games/${id}`)).d;
+  assert.equal(d.duel.rounds.length, 2); assert.equal(d.duel.rounds[1].target, r0.asker, 'les rôles s\'inversent');
   assert.equal((await call('C', `/media/${mid}`)).s, 403, 'un inconnu ne voit pas la photo');
-  assert.equal((await call('B', `/media/${mid}/delete`, {})).s, 403, 'on ne supprime pas la photo d\'un autre');
-  assert.equal((await call('A', `/media/${mid}/delete`, {})).s, 200);
-  assert.equal((await call('B', `/media/${mid}`)).s, 410, 'photo supprimée');
+  assert.equal((await call(asker, `/media/${mid}/delete`, {})).s, 403, 'on ne supprime pas la photo d\'un autre');
+  assert.equal((await call(target, `/media/${mid}/delete`, {})).s, 200);
+  assert.equal((await call(asker, `/media/${mid}`)).s, 410, 'photo supprimée');
 });
 
 test('rafraîchissement léger quand rien n\'a changé', async () => {
@@ -141,9 +159,10 @@ test('invitation par pseudo, jeu choisi ensuite par l\'invité', async () => {
   assert.equal((await call('B', `/invites/${inv.id}/accept`, {})).d.gameId, id);
   await call('B', `/games/${id}/join`, {});
   assert.equal((await call('C', `/games/${id}/choose`, { mode: 'sync' })).s, 403, 'un non-membre ne choisit pas');
-  assert.equal((await call('B', `/games/${id}/choose`, { mode: 'sync' })).d.game.mode, 'sync', 'l\'invitée choisit le jeu');
+  const ch = (await call('B', `/games/${id}/choose`, { mode: 'sync' })).d.game;
+  assert.equal(ch.mode, 'sync', 'l\'invitée choisit le jeu');
+  assert.equal(ch.status, 'play', 'tout le monde est là : la partie démarre seule');
   assert.equal((await call('A', `/games/${id}/choose`, { mode: 'fid' })).s, 409, 'une seule fois');
-  assert.equal((await call('A', `/games/${id}/start`, {})).d.game.status, 'play');
 });
 
 test('admin : fiche complète d\'un utilisateur et test du stockage', async () => {
@@ -236,15 +255,18 @@ test('trouver un partenaire : partie publique, places limitées, recommandations
   assert.ok((await call('P1', '/lobby')).d.mine.some(x => x.id === g.id), 'l\'hôte voit sa partie à part');
   assert.equal((await call('P2', `/games/${g.id}/join`, {})).s, 200);
   assert.ok((await call('P1', '/notifications')).d.notifications.some(n => n.kind === 'joined'), 'l\'hôte est prévenu');
-  const full = await call('P3', `/games/${g.id}/join`, {});
-  assert.equal(full.s, 409); assert.equal(full.d.code, 'full', 'complet : personne d\'autre');
-  assert.ok(!(await call('P3', '/lobby')).d.open.some(x => x.id === g.id), 'disparaît du salon une fois complète');
-  // l'hôte peut ouvrir plus de places avant de lancer
-  assert.equal((await call('P2', `/games/${g.id}/settings`, { maxPlayers: 3 })).s, 403);
-  assert.equal((await call('P1', `/games/${g.id}/settings`, { maxPlayers: 3 })).d.game.maxPlayers, 3);
-  assert.equal((await call('P3', `/games/${g.id}/join`, {})).s, 200);
-  await call('P1', `/games/${g.id}/start`, {});
-  for (const w of ['P1', 'P2', 'P3']) for (const i of [0, 1, 2]) await call(w, `/games/${g.id}/answer`, { i, value: 0 });
+  assert.equal((await call('P1', `/games/${g.id}`)).d.game.status, 'play', 'complet : la partie démarre seule');
+  const late = await call('P3', `/games/${g.id}/join`, {});
+  assert.equal(late.s, 409); assert.equal(late.d.code, 'started', 'personne d\'autre ne peut entrer');
+  assert.ok(!(await call('P3', '/lobby')).d.open.some(x => x.id === g.id), 'disparaît du salon');
+  // 3 places : on attend la 3e personne avant de commencer
+  const g3 = (await call('P1', '/games', { mode: 'sync', qs: [0, 1], public: true, maxPlayers: 3 })).d.game;
+  assert.equal((await call('P2', `/games/${g3.id}/settings`, { maxPlayers: 2 })).s, 403, 'seul l\'hôte règle les places');
+  await call('P2', `/games/${g3.id}/join`, {});
+  assert.equal((await call('P1', `/games/${g3.id}`)).d.game.status, 'lobby', '2/3 : on attend');
+  await call('P3', `/games/${g3.id}/join`, {});
+  assert.equal((await call('P1', `/games/${g3.id}`)).d.game.status, 'play', '3/3 : c\'est parti');
+  for (const w of ['P1', 'P2']) for (const i of [0, 1, 2]) await call(w, `/games/${g.id}/answer`, { i, value: 0 });
   const done = await call('X', `/games/${g.id}/join`, {});
   assert.equal(done.s, 401);
   await call('P4', '/auth/register', { prenom: 'Zoé', email: 'p4@test.local', password: 'motdepasse1', consent: true });
@@ -254,4 +276,58 @@ test('trouver un partenaire : partie publique, places limitées, recommandations
   // partie privée : jamais dans le salon
   const priv = (await call('P1', '/games', { mode: 'sync', qs: [0, 1] })).d.game;
   assert.ok(!(await call('P2', '/lobby')).d.open.some(x => x.id === priv.id));
+});
+
+test('Action ou vérité : choix, question écrite, réponse, réaction, tour suivant, et fin', async () => {
+  const id = (await call('A', '/games', { mode: 'truth' })).d.game.id;
+  await call('B', `/games/${id}/join`, {});
+  let d = (await call('A', `/games/${id}`)).d;
+  const r0 = d.duel.rounds[0], names = { [d.players[0].id]: 'A', [d.players[1].id]: 'B' };
+  const T = names[r0.target], K = names[r0.asker];
+  assert.equal(r0.status, 'choose');
+  assert.equal((await call(K, `/games/${id}/turn`, { action: 'choose', choice: 'verite' })).s, 403, 'seule la personne dont c\'est le tour choisit');
+  await call(T, `/games/${id}/turn`, { action: 'choose', choice: 'verite' });
+  await call(K, `/games/${id}/turn`, { action: 'prompt', text: 'Ton plus grand rêve ?' });
+  await call(T, `/games/${id}/turn`, { action: 'answer', text: 'Voyager avec toi' });
+  d = (await call(K, `/games/${id}/turn`, { action: 'react', reaction: 'love' })).d;
+  assert.equal(d.duel.rounds[0].answer.text, 'Voyager avec toi');
+  const r1 = d.duel.rounds[1];
+  assert.equal(names[r1.target], K, 'à l\'autre de choisir');
+  await call(K, `/games/${id}/turn`, { action: 'choose', choice: 'action' });
+  await call(T, `/games/${id}/turn`, { action: 'prompt', text: 'Ta plus belle grimace' });
+  assert.equal((await call(K, `/games/${id}/turn`, { action: 'answer', text: 'fait' })).s, 400, 'une action se prouve en photo');
+  await call(K, `/games/${id}/turn`, { action: 'answer', pass: true });
+  d = (await call(T, `/games/${id}/turn`, { action: 'react' })).d;
+  assert.equal(d.duel.stats[d.players.find(p => names[p.id] === K).id].passes, 1, 'le tour passé se voit');
+  assert.equal((await call('A', `/games/${id}/turn`, { action: 'end' })).d.game.status, 'done');
+});
+
+test('questions écrites par les joueurs : réponses cachées puis révélation', async () => {
+  const id = (await call('A', '/games', { mode: 'tot' })).d.game.id;
+  assert.equal((await call('A', `/games/${id}/settings`, { custom: true })).d.game.custom, true);
+  await call('B', `/games/${id}/join`, {});
+  let d = (await call('A', `/games/${id}`)).d;
+  const names = { [d.players[0].id]: 'A', [d.players[1].id]: 'B' }, K = names[d.duel.rounds[0].asker], T = K === 'A' ? 'B' : 'A';
+  assert.equal((await call(K, `/games/${id}/turn`, { action: 'prompt', text: 'Plage ou montagne ?', options: ['Plage'] })).s, 400, 'au moins 2 réponses');
+  await call(K, `/games/${id}/turn`, { action: 'prompt', text: 'Plage ou montagne ?', options: ['Plage', 'Montagne'] });
+  await call(K, `/games/${id}/turn`, { action: 'answer', option: 0 });
+  d = (await call(T, `/games/${id}`)).d;
+  assert.deepEqual(d.duel.rounds[0].answers, {}, 'réponse de l\'autre cachée');
+  d = (await call(T, `/games/${id}/turn`, { action: 'answer', option: 0 })).d;
+  assert.equal(d.duel.rounds[0].status, 'done'); assert.equal(d.duel.matched, 1, 'match !');
+  assert.equal(d.duel.rounds.length, 2, 'question suivante');
+  const r = await call('A', '/games', { mode: 'riddle' });
+  assert.equal((await call('A', `/games/${r.d.game.id}/settings`, { custom: true })).s, 400, 'pas pour les énigmes');
+});
+
+test('25 questions : « tu chauffes » et score entre vous', async () => {
+  const id = (await call('A', '/games', { mode: 'q25' })).d.game.id;
+  await call('B', `/games/${id}/join`, {});
+  assert.equal((await call('A', `/games/${id}`)).d.game.status, 'play', 'départ automatique');
+  await call('A', `/games/${id}/secret`, { word: 'soleil' });
+  const mv = (await call('B', `/games/${id}/ask`, { text: 'Est-ce chaud ?' })).d.q25.moves[0];
+  assert.equal((await call('A', `/games/${id}/reply`, { moveId: mv.id, answer: 'chaud' })).s, 200);
+  await call('B', `/games/${id}/ask`, { text: 'soleil', guess: true });
+  const v = (await call('A', `/games/${id}`)).d.q25;
+  assert.equal(v.result, 'guesser'); assert.ok(v.series.find(s => s.name === 'Sarah').wins >= 1);
 });
