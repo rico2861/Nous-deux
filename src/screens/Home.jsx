@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { MODES, pickQs, isAdult } from '../../shared/content.js';
 import AgeGate from '../components/AgeGate.jsx';
+import InviteFlow, { InvitesInbox } from '../components/Invite.jsx';
 import { api, ART, META, normId, greet, store, useToast, Icon, GameIcon } from '../lib.jsx';
 
 // Accueil du joueur : guide en 3 étapes, cartes de jeux à faire glisser, rejoindre avec un code.
@@ -15,6 +16,7 @@ export default function Home({ me, setMe, onOpen, goGames }) {
   const [guide, setGuide] = useState(() => !store.get('nd-guide-closed', false));
   const start = useRef(null);
   const [gate, setGate] = useState(null);
+  const [inviting, setInviting] = useState(false);
   const n = MODES.length, m = MODES[i % n], next = MODES[(i + 1) % n];
 
   const move = d => { setDx(0); setI(x => (x + d + n) % n); };
@@ -48,6 +50,13 @@ export default function Home({ me, setMe, onOpen, goGames }) {
         <h1 className="h1">À quoi on joue ce soir ?</h1>
         <p className="lead">Choisis un jeu, invite ton amour, et répondez chacun de votre côté. Vos réponses se dévoilent quand vous avez tous les deux répondu.</p>
       </section>
+
+      <InvitesInbox onOpen={onOpen} />
+      <section className="invite-cta">
+        <div><h2 className="h3">Inviter quelqu'un à jouer</h2><p>Par son pseudo ou par un lien. Tu choisis le jeu, ou vous le choisissez ensemble.</p></div>
+        <button className="btn light" onClick={() => setInviting(true)}><Icon.users />Inviter à jouer</button>
+      </section>
+      {inviting && <InviteFlow me={me} setMe={setMe} onClose={() => setInviting(false)} onOpen={onOpen} />}
 
       {guide && (
         <section className="guide card" aria-label="Comment ça marche">

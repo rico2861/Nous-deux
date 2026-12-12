@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { MODE } from '../../shared/content.js';
 import { api, artOf, copyText, useToast, Icon, Avatar, usePages, Pager, GameIcon } from '../lib.jsx';
+import { InvitesInbox } from '../components/Invite.jsx';
 
 const STATUS = { lobby: ['En attente', 'wait'], play: ['En cours', 'live'], done: ['Terminée', 'done'] };
 const ROLES = [['all', 'Toutes'], ['mine', 'Lancées par moi'], ['invited', 'Reçues']];
@@ -31,6 +32,7 @@ export default function MyGames({ onOpen, goPlay }) {
         <button key={k} className="chip" aria-pressed={state === k} onClick={() => { setState(k); pg.setPage(0); }}>{l}</button>
       ))}</div>
 
+      {role !== 'mine' && <InvitesInbox onOpen={onOpen} />}
       {err && <p className="err">{err}</p>}
       {!games && !err && <div className="list">{[0, 1, 2].map(k => <div key={k} className="skeleton row" />)}</div>}
       {games && !list.length && (

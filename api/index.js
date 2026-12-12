@@ -7,7 +7,7 @@ import { currentUser, setSession, clearSession, publicUser, roleOf, adminEmail, 
 import { sendMail, templates, mailReady } from '../lib/mail.js';
 import { analyze, aiReady } from '../lib/ai.js';
 import { MODE, compute, titleFor, validAnswer, pickQs, isAdult } from '../shared/content.js';
-import { putObject, deleteObject, signedUrl, localObject, sniff, PREFIX } from '../lib/storage.js';
+import { putObject, deleteObject, signedUrl, localObject, sniff, PREFIX, storageReady } from '../lib/storage.js';
 
 class HttpError extends Error { constructor(status, msg, code) { super(msg); this.status = status; this.code = code; } }
 const fail = (s, m, code) => { throw new HttpError(s, m, code); };
@@ -193,8 +193,8 @@ async function createGame(req, res, u, b) {
   const m = MODE[b.mode]; if (!m) fail(400, 'Jeu inconnu.');
   needAdult(u, m.id);
   const n = m.items.length;
-  const qs = m.k === 'q25' ? [] : Array.isArray(b.qs) ? b.qs.filter(i => Number.isInteger(i) && i >= 0 && i < n) : [];
-  if (m.k !== 'q25' && (!qs.length || qs.length > 12 || new Set(qs).size !== qs.length)) fail(400, 'Questions invalides.');
+  const qs = (m.k === 'q25' || m.k === 'open') ? [] : Array.isArray(b.qs) ? b.qs.filter(i => Number.isInteger(i) && i >= 0 && i < n) : [];
+  if (m.k !== 'q25' && m.k !== 'open' && (!qs.length || qs.length > 12 || new Set(qs).size !== qs.length)) fail(400, 'Questions invalides.');
   const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let g = null;
   for (let t = 0; t < 8 && !g; t++) {
@@ -390,6 +390,101 @@ async function reportMedia(req, res, u, mid) {
   json(res, 200, { ok: true, game: row.game_id });
 }
 
+/* ---------- invitations et choix du jeu ---------- */
+// Dans une partie « jeu libre », n'importe quel joueur (hôte ou invité) choisit le jeu, tant qu'elle n'a pas commencé.
+async function chooseGame(req, res, u, id, b) {
+  const g = await loadGame(id);
+  if (!(await one('select 1 from nous_deux.players where game_id = $1 and user_id = $2', [id, u.id]))) fail(403, 'Tu ne fais pas partie de cette partie.');
+  if (MODE[g.mode].k !== 'open' || g.status !== 'lobby') fail(409, 'Le jeu est déjà choisi.');
+  const m = MODE[b.mode];
+  if (!m || m.k === 'open') fail(400, 'Jeu inconnu.');
+  needAdult(u, m.id);
+  if (m.k === 'q25' && (await one('select count(*)::int as n from nous_deux.players where game_id = $1', [id])).n > 2) fail(409, '25 questions se joue à 2 seulement.');
+  const r = await one(`update nous_deux.games set mode = $2, qs = $3::jsonb, updated_at = $4 where id = $1 and mode = 'open' and status = 'lobby' returning id`,
+    [id, m.id, JSON.stringify(m.k === 'q25' ? [] : pickQs(m.id)), now()]);
+  if (!r) fail(409, 'Le jeu vient d\'être choisi par l\'autre joueur.');
+  json(res, 200, await gameView(await loadGame(id), u));
+}
+
+async function searchUsers(req, res, u, qtext) {
+  await limit('search:' + u.id, 60, 60);
+  const t = String(qtext || '').trim().replace(/^@/, '').toLowerCase();
+  if (t.length < 2) return json(res, 200, { users: [] });
+  const rows = await all(`select id, pseudo, prenom from nous_deux.users where role <> 'admin' and id <> $1 and lower(pseudo) like $2 order by length(pseudo) limit 8`,
+    [u.id, t.replace(/[%_\\]/g, m => '\\' + m) + '%']);
+  json(res, 200, { users: rows.map(r => ({ pseudo: r.pseudo, prenom: r.prenom })) }); // ni email ni identifiant interne
+}
+
+async function inviteUser(req, res, u, id, b) {
+  const g = await loadGame(id);
+  if (!(await one('select 1 from nous_deux.players where game_id = $1 and user_id = $2', [id, u.id]))) fail(403, 'Tu ne fais pas partie de cette partie.');
+  if (g.status === 'done') fail(409, 'Cette partie est terminée.');
+  await limit('invite-user:' + u.id, 40, 24 * 3600, 'Limite d\'invitations atteinte pour aujourd\'hui.');
+  const pseudo = str(b.pseudo, 21, 'Le pseudo').replace(/^@/, '').toLowerCase();
+  const to = await one(`select id, prenom, pseudo from nous_deux.users where lower(pseudo) = $1 and role <> 'admin'`, [pseudo]);
+  if (!to) fail(404, 'Aucun joueur avec ce pseudo.');
+  if (to.id === u.id) fail(400, 'Tu ne peux pas t\'inviter toi-même.');
+  if (await one('select 1 from nous_deux.players where game_id = $1 and user_id = $2', [id, to.id])) fail(409, `@${to.pseudo} est déjà dans la partie.`);
+  await q(`insert into nous_deux.invites (id, game_id, from_user, to_user, status, created_at) values ($1, $2, $3, $4, 'pending', $5)
+           on conflict (game_id, to_user) do update set status = 'pending', created_at = excluded.created_at, answered_at = null`,
+    ['i_' + crypto.randomBytes(9).toString('base64url'), id, u.id, to.id, now()]);
+  json(res, 200, { ok: true, to: { pseudo: to.pseudo, prenom: to.prenom } });
+}
+
+async function myInvites(req, res, u) {
+  const rows = await all(
+    `select i.id, i.game_id, i.created_at, g.mode, g.status, f.prenom as from_prenom, f.pseudo as from_pseudo
+     from nous_deux.invites i join nous_deux.games g on g.id = i.game_id join nous_deux.users f on f.id = i.from_user
+     where i.to_user = $1 and i.status = 'pending' and g.status <> 'done' order by i.created_at desc limit 20`, [u.id]);
+  json(res, 200, { invites: rows.filter(r => MODE[r.mode]).map(r => ({ id: r.id, gameId: r.game_id, at: r.created_at, mode: r.mode, fromPrenom: r.from_prenom, fromPseudo: r.from_pseudo })) });
+}
+
+async function answerInvite(req, res, u, iid, accept) {
+  const inv = await one(`update nous_deux.invites set status = $3, answered_at = $4 where id = $1 and to_user = $2 and status = 'pending' returning game_id`,
+    [iid, u.id, accept ? 'accepted' : 'declined', now()]);
+  if (!inv) fail(404, 'Invitation introuvable ou déjà traitée.');
+  json(res, 200, { ok: true, gameId: inv.game_id });
+}
+
+/* ---------- admin : test du stockage et fiche complète d'un joueur ---------- */
+async function storageTest(req, res) {
+  const t0 = now();
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  const key = `${PREFIX}healthcheck/${crypto.randomBytes(8).toString('hex')}.png`;
+  const steps = { configured: storageReady() };
+  try {
+    await putObject(key, png, 'image/png'); steps.upload = true;
+    const url = await signedUrl(key, 60);
+    if (url) { const r = await fetch(url); steps.read = r.ok; steps.readStatus = r.status; } else steps.read = !!localObject(key);
+    await deleteObject(key); steps.delete = true;
+  } catch (e) { steps.error = e.message.slice(0, 200); }
+  // « ok » seulement avec un vrai R2 : en local sans R2, le test tourne en mémoire (simulé)
+  json(res, 200, { ok: !!(steps.configured && steps.upload && steps.read && steps.delete), simulated: !steps.configured, ms: now() - t0, ...steps });
+}
+
+async function adminUser(req, res, uid) {
+  const user = await one('select * from nous_deux.users where id = $1', [uid]);
+  if (!user) fail(404, 'Utilisateur introuvable.');
+  const games = (await all(`select g.* from nous_deux.games g join nous_deux.players p on p.game_id = g.id where p.user_id = $1 order by g.created_at desc limit 500`, [uid])).map(toGame).filter(g => MODE[g.mode]);
+  const ids = games.map(g => g.id);
+  const players = ids.length ? await all('select game_id, user_id, name, joined_at, ans from nous_deux.players where game_id = any($1::text[]) order by joined_at', [ids]) : [];
+  const moves = ids.length ? await all('select game_id, user_id, kind, text, answer from nous_deux.moves where game_id = any($1::text[]) order by id', [ids]) : [];
+  const media = ids.length ? await all('select id, game_id, user_id, q, size, created_at, reported_at, deleted_at from nous_deux.media where game_id = any($1::text[]) order by created_at', [ids]) : [];
+  const invites = await all(`select i.status, i.created_at, i.game_id, f.pseudo as from_pseudo, t.pseudo as to_pseudo, i.from_user = $1 as sent
+     from nous_deux.invites i join nous_deux.users f on f.id = i.from_user join nous_deux.users t on t.id = i.to_user
+     where i.from_user = $1 or i.to_user = $1 order by i.created_at desc limit 100`, [uid]);
+  json(res, 200, {
+    user: publicUser(toUser(user)),
+    games: games.map(g => ({
+      g,
+      pl: players.filter(p => p.game_id === g.id).map(p => ({ id: p.user_id, name: p.name, joinedAt: p.joined_at, ans: p.ans || {}, answered: Object.keys(p.ans || {}).map(Number) })),
+      moves: moves.filter(m => m.game_id === g.id).map(m => ({ by: m.user_id, kind: m.kind, text: m.text, answer: m.answer })),
+      media: media.filter(m => m.game_id === g.id).map(m => ({ id: m.id, by: m.user_id, q: m.q, reported: !!m.reported_at, deleted: !!m.deleted_at })),
+    })),
+    invites: invites.map(i => ({ status: i.status, at: i.created_at, gameId: i.game_id, from: i.from_pseudo, to: i.to_pseudo, sent: i.sent })),
+  });
+}
+
 async function preview(req, res, id) {
   const g = await loadGame(id);
   const { count } = await one('select count(*)::int as count from nous_deux.players where game_id = $1', [id]);
@@ -413,6 +508,7 @@ async function joinGame(req, res, u, id) {
        select $1, $2, $3, $4 where (select count(*) from nous_deux.players where game_id = $1) < $5
        on conflict do nothing returning user_id`, [id, u.id, u.prenom, now(), max]);
     if (!r) fail(409, max === 2 ? 'Cette partie est déjà complète (2 joueurs).' : 'Cette partie est complète (8 joueurs maximum).');
+    await q(`update nous_deux.invites set status = 'accepted', answered_at = $3 where game_id = $1 and to_user = $2 and status = 'pending'`, [id, u.id, now()]);
     await touch(id);
   }
   json(res, 200, await gameView(g, u));
@@ -448,6 +544,7 @@ async function answerQ(req, res, u, id, b) {
 async function startGame(req, res, u, id) {
   const g = await loadGame(id);
   if (g.host !== u.id) fail(403, 'Seule la personne qui a créé la partie peut la lancer.');
+  if (MODE[g.mode].k === 'open') fail(409, 'Choisissez d\'abord le jeu.');
   const { count } = await one('select count(*)::int as count from nous_deux.players where game_id = $1', [id]);
   if (count < 2) fail(409, 'Attends qu\'au moins une autre personne rejoigne.');
   await q(`update nous_deux.games set status = 'play', started_at = $2, updated_at = $2 where id = $1 and status = 'lobby'`, [id, now()]);
@@ -562,7 +659,7 @@ export default async function handler(req, res) {
       // toujours 200 : la page reste lisible pour diagnostiquer (aucun secret n'est affiché)
       if (error) console.error('[health]', code, error); // le détail reste dans les journaux Vercel
       const hint = !error ? undefined : /allow_list|EADDRNOTALLOWED/i.test(error) ? 'network_restrictions' : /DATABASE_URL/.test(error) ? 'missing_database_url' : /password|28P01/i.test(error) ? 'bad_credentials' : 'unreachable';
-      return json(res, 200, { ok: database, database, ms: Date.now() - t0, mail: mailReady(), ai: aiReady(), admin: adminConfigured(), jwt: (process.env.JWT_SECRET || '').length >= 32, app_url: !!process.env.APP_URL, ...(hint ? { hint } : {}) });
+      return json(res, 200, { ok: database, database, ms: Date.now() - t0, mail: mailReady(), storage: storageReady(), ai: aiReady(), admin: adminConfigured(), jwt: (process.env.JWT_SECRET || '').length >= 32, app_url: !!process.env.APP_URL, ...(hint ? { hint } : {}) });
     }
     if (method === 'POST' && path === '/auth/register') return await register(req, res, b);
     if (method === 'POST' && path === '/auth/login') return await login(req, res, b);
@@ -598,6 +695,9 @@ export default async function handler(req, res) {
       return json(res, 200, { user: publicUser(toUser(row)) });
     }
     if (method === 'GET' && path === '/games/mine') return await myGames(req, res, u);
+    if (method === 'GET' && path === '/users/search') return await searchUsers(req, res, u, url.searchParams.get('q'));
+    if (method === 'GET' && path === '/invites') return await myInvites(req, res, u);
+    if ((mm = path.match(/^\/invites\/(i_[A-Za-z0-9_-]{8,20})\/(accept|decline)$/)) && method === 'POST') return await answerInvite(req, res, u, mm[1], mm[2] === 'accept');
     if (method === 'POST' && path === '/games') return await createGame(req, res, u, b);
     if ((mm = path.match(/^\/games\/(ND-[A-Z0-9]{5})(\/[a-z-]+)?$/))) {
       const [, id, action = ''] = mm;
@@ -613,6 +713,8 @@ export default async function handler(req, res) {
         return json(res, 200, await gameView(await loadGame(id), u));
       }
       if (method === 'POST' && action === '/photo') return await uploadPhoto(req, res, u, id, b);
+      if (method === 'POST' && action === '/choose') return await chooseGame(req, res, u, id, b);
+      if (method === 'POST' && action === '/invite-user') return await inviteUser(req, res, u, id, b);
       if (method === 'POST' && action === '/join') return await joinGame(req, res, u, id);
       if (method === 'POST' && action === '/start') return await startGame(req, res, u, id);
       if (method === 'POST' && action === '/answer') return await answerQ(req, res, u, id, b);
@@ -630,6 +732,8 @@ export default async function handler(req, res) {
       if (method === 'POST' && mm[2] === '/delete') return await deleteMedia(req, res, u, mm[1]);
       if (method === 'POST' && mm[2] === '/report') return await reportMedia(req, res, u, mm[1]);
     }
+    if (method === 'POST' && path === '/admin/storage-test') { await needAdmin(req); return await storageTest(req, res); }
+    if (method === 'GET' && (mm = path.match(/^\/admin\/users\/(u_[A-Za-z0-9_-]{4,40})$/))) { await needAdmin(req); return await adminUser(req, res, mm[1]); }
     if (method === 'GET' && path === '/admin/overview') { await needAdmin(req); return await adminOverview(req, res); }
     fail(404, 'Route inconnue.');
   } catch (e) {

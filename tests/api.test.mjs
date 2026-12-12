@@ -127,3 +127,30 @@ test('rafraîchissement léger quand rien n\'a changé', async () => {
   const v = (await call('A', `/games/${id}`)).d.game.updatedAt;
   assert.equal((await call('A', `/games/${id}?v=${v}`)).d.same, true);
 });
+
+test('invitation par pseudo, jeu choisi ensuite par l\'invité', async () => {
+  const sarah = (await call('B', '/auth/me')).d.user;
+  const found = (await call('A', '/users/search?q=' + sarah.pseudo.slice(0, 5))).d.users;
+  assert.ok(found.some(x => x.pseudo === sarah.pseudo) && found.every(x => !('email' in x) && !('id' in x)), 'recherche sans email ni identifiant');
+  const id = (await call('A', '/games', { mode: 'open' })).d.game.id;
+  assert.equal((await call('A', `/games/${id}/start`, {})).s, 409, 'pas de lancement sans jeu');
+  assert.equal((await call('A', `/games/${id}/invite-user`, { pseudo: '@' + sarah.pseudo })).s, 200);
+  const inv = (await call('B', '/invites')).d.invites.find(i => i.gameId === id);
+  assert.ok(inv && inv.fromPrenom === 'Richo');
+  assert.equal((await call('C', `/invites/${inv.id}/accept`, {})).s, 404, 'on ne peut pas accepter l\'invitation d\'un autre');
+  assert.equal((await call('B', `/invites/${inv.id}/accept`, {})).d.gameId, id);
+  await call('B', `/games/${id}/join`, {});
+  assert.equal((await call('C', `/games/${id}/choose`, { mode: 'sync' })).s, 403, 'un non-membre ne choisit pas');
+  assert.equal((await call('B', `/games/${id}/choose`, { mode: 'sync' })).d.game.mode, 'sync', 'l\'invitée choisit le jeu');
+  assert.equal((await call('A', `/games/${id}/choose`, { mode: 'fid' })).s, 409, 'une seule fois');
+  assert.equal((await call('A', `/games/${id}/start`, {})).d.game.status, 'play');
+});
+
+test('admin : fiche complète d\'un utilisateur et test du stockage', async () => {
+  const sarah = (await call('B', '/auth/me')).d.user;
+  assert.equal((await call('A', `/admin/users/${sarah.id}`)).s, 403);
+  const d = (await call('ADM', `/admin/users/${sarah.id}`)).d;
+  assert.ok(d.games.length > 0 && Array.isArray(d.invites));
+  const st = (await call('ADM', '/admin/storage-test', {})).d;
+  assert.ok(st.upload && st.read && st.delete && st.simulated, 'test du stockage (simulé sans R2)');
+});

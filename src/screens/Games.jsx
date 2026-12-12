@@ -3,6 +3,7 @@ import { MODES, pickQs, isAdult } from '../../shared/content.js';
 import { api, artOf, META, useToast, Icon, usePages, Pager, GameIcon } from '../lib.jsx';
 import Rules from '../components/Rules.jsx';
 import AgeGate from '../components/AgeGate.jsx';
+import InviteFlow from '../components/Invite.jsx';
 
 const CATS = ['Tous', 'Tendance', ...new Set(Object.values(META).map(m => m.cat).filter(c => c !== 'Tendance'))];
 
@@ -14,6 +15,7 @@ export default function Games({ me, setMe, onOpen, canPlay = true }) {
   const [busy, setBusy] = useState(null);
   const [rules, setRules] = useState(null);
   const [gate, setGate] = useState(null);
+  const [inviting, setInviting] = useState(false);
   const s = q.trim().toLowerCase();
   const list = MODES.filter(m => (cat === 'Tous' || META[m.id].cat === cat) && (!s || (m.t + ' ' + m.s + ' ' + META[m.id].cat).toLowerCase().includes(s)));
   const pg = usePages(list, 9);
@@ -30,6 +32,7 @@ export default function Games({ me, setMe, onOpen, canPlay = true }) {
     <>
       <header className="page-head">
         <div><h1 className="h1">Les jeux</h1><p className="lead">{MODES.length} jeux pour rire, vous confier et tester votre complicité, dont les tendances du moment. Chaque partie se joue à distance, chacun sur son téléphone.</p></div>
+        {canPlay && <button className="btn" onClick={() => setInviting(true)}><Icon.users />Inviter à jouer</button>}
       </header>
       <div className="toolbar">
         <div className="search"><Icon.search /><label htmlFor="gq" className="sr">Rechercher un jeu</label><input id="gq" className="field" placeholder="Rechercher un jeu" value={q} onChange={e => { setQ(e.target.value); pg.setPage(0); }} /></div>
@@ -57,6 +60,7 @@ export default function Games({ me, setMe, onOpen, canPlay = true }) {
         );
       })}</div>
       <Pager {...pg} label="jeux" />
+      {inviting && <InviteFlow me={me} setMe={setMe} onClose={() => setInviting(false)} onOpen={onOpen} />}
       {gate && <AgeGate onCancel={() => setGate(null)} onDone={u => { setMe(u); const g = gate; setGate(null); setTimeout(() => play(g, true), 0); }} />}
       {rules && <Rules mode={rules} onClose={() => setRules(null)} onPlay={canPlay ? () => play(rules) : null} />}
     </>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { MODE, range, itemOf, pickQs, labelOf as labelRaw, compute, titleFor } from '../../shared/content.js';
-import { api, store, burst, useToast, Avatar, Icon, copyText } from '../lib.jsx';
+import { MODE, MODES, range, itemOf, pickQs, labelOf as labelRaw, compute, titleFor, isAdult } from '../../shared/content.js';
+import { api, store, burst, useToast, Avatar, Icon, copyText, artOf, META, GameIcon } from '../lib.jsx';
+import { PseudoField } from '../components/Invite.jsx';
 import Rules from '../components/Rules.jsx';
 import Q25 from './Q25.jsx';
 import AgeGate from '../components/AgeGate.jsx';
@@ -22,6 +23,7 @@ export default function GameRoom({ id, me, setMe, onExit, onOpen }) {
   const [needAdult, setNeedAdult] = useState(false);
   const [joinKey, setJoinKey] = useState(0);
   const [sending, setSending] = useState(false);
+  const [chooseGate, setChooseGate] = useState(null); // jeu 18+ choisi avant confirmation d'âge
   const ver = useRef(0); // version de la partie déjà affichée
   const cheered = useRef('');
   const exitRef = useRef(onExit); exitRef.current = onExit;
@@ -102,8 +104,15 @@ export default function GameRoom({ id, me, setMe, onExit, onOpen }) {
   </>;
 
   /* ----- salle d'attente ----- */
+  async function choose(mode, adultOk) {
+    if (isAdult(mode) && !me.adult && !adultOk) return setChooseGate(mode);
+    try { apply(await api(`/games/${id}/choose`, { mode })); toast('Jeu choisi : ' + MODE[mode].t); } catch (x) { toast(x.message, false); }
+  }
   if (G.status === 'lobby') return (
-    <div className="room">{top}<Lobby G={G} players={players} me={me} mail={view.mail} onStart={async () => { try { apply(await api(`/games/${id}/start`, {})); } catch (x) { toast(x.message, false); } }} /></div>
+    <div className="room">{top}
+      <Lobby G={G} players={players} me={me} mail={view.mail} onChoose={choose} onStart={async () => { try { apply(await api(`/games/${id}/start`, {})); } catch (x) { toast(x.message, false); } }} />
+      {chooseGate && <AgeGate onCancel={() => setChooseGate(null)} onDone={u => { setMe?.(u); const g = chooseGate; setChooseGate(null); setTimeout(() => choose(g, true), 0); }} />}
+    </div>
   );
 
   /* ----- 25 questions ----- */
@@ -191,13 +200,31 @@ function People({ players, me, done }) {
   );
 }
 
-function Lobby({ G, players, me, mail, onStart }) {
+function Lobby({ G, players, me, mail, onStart, onChoose }) {
   const toast = useToast();
   const [email, setEmail] = useState('');
   const [sending, setSending] = useState(false);
   const link = `${location.origin}/?game=${G.id}`;
   const msg = `Je t'invite à jouer à « ${MODE[G.mode].t} » avec moi sur Nous deux.\nCode de la partie : ${G.id}\nOuvre ce lien, tu entreras directement dans la partie : ${link}`;
   const host = G.host === me.id;
+  const open = MODE[G.mode].k === 'open';
+  const [who, setWho] = useState(null);
+  async function inviteUser() {
+    if (!who) return;
+    try { await api(`/games/${G.id}/invite-user`, { pseudo: who.pseudo }); toast(`Invitation envoyée à ${who.prenom}`); setWho(null); } catch (x) { toast(x.message, false); }
+  }
+  const picker = open && (
+    <section className="card picker">
+      <h2 className="h3">Choisissez le jeu</h2>
+      <p className="muted">{players.length > 1 ? 'Le premier qui choisit décide : discutez-en si besoin !' : 'Tu peux choisir maintenant, ou attendre ton invité(e) pour choisir ensemble.'}</p>
+      <div className="mini-games">{MODES.filter(m => !(m.k === 'q25' && players.length > 2)).map(m => (
+        <button key={m.id} className="mini" onClick={() => onChoose(m.id)}>
+          <span className="mini-ic" style={{ background: artOf(m.id) }}><GameIcon mode={m.id} /></span>
+          <span><b>{m.t}</b><small>{META[m.id].cat}{m.adult ? ' · 18+' : ''}</small></span>
+        </button>
+      ))}</div>
+    </section>
+  );
   async function share() {
     if (navigator.share) { try { await navigator.share({ title: 'Nous deux', text: msg }); return; } catch { /* annulé */ } }
     toast(await copyText(msg) ? 'Invitation copiée : colle-la dans WhatsApp, SMS…' : 'Copie impossible, sélectionne le texte', true);
@@ -207,8 +234,9 @@ function Lobby({ G, players, me, mail, onStart }) {
     <div style={{ textAlign: 'center' }} className="fade">
       <div className="match"><div className="pair">{players.slice(0, 3).map(p => <Avatar key={p.id} id={p.id} name={p.name} />)}</div></div>
       <h1 className="title">Tu as rejoint la partie de {G.hostName}</h1>
-      <p className="muted">« {MODE[G.mode].t} » · code {G.id}</p>
-      <div className="card" style={{ marginTop: 18 }}><p className="pulse" style={{ fontWeight: 800 }}>{G.hostName} va lancer la partie…</p><p className="muted" style={{ marginTop: 6 }}>Pendant ce temps, lis les règles avec le bouton en haut à droite.</p></div>
+      <p className="muted">« {open ? 'Jeu à choisir' : MODE[G.mode].t} » · code {G.id}</p>
+      {picker}
+      {!open && <div className="card" style={{ marginTop: 18 }}><p className="pulse" style={{ fontWeight: 800 }}>{G.hostName} va lancer la partie…</p><p className="muted" style={{ marginTop: 6 }}>Pendant ce temps, lis les règles avec le bouton en haut à droite.</p></div>}
     </div>
   );
   async function invite(e) {
@@ -231,6 +259,11 @@ function Lobby({ G, players, me, mail, onStart }) {
         <button className="btn ghost" onClick={share}>Partager l'invitation</button>
       </div>
       <div className="linkbox"><span>{link}</span></div>
+      <div className="invite-pseudo">
+        <p className="lbl" style={{ textAlign: 'left' }}>Ou invite un joueur de Nous deux par son pseudo</p>
+        <div className="join" style={{ marginTop: 0 }}><PseudoField value={who} onPick={setWho} /><button className="btn dark" disabled={!who} onClick={inviteUser}>Inviter</button></div>
+      </div>
+      {picker}
       {mail && <form className="join" style={{ marginTop: 12 }} onSubmit={invite} noValidate>
         <label htmlFor="inv" style={{ position: 'absolute', left: -9999 }}>Email de la personne à inviter</label>
         <input id="inv" className="field" type="email" placeholder="Ou par email : son adresse" value={email} onChange={e => setEmail(e.target.value)} maxLength={200} />
@@ -241,7 +274,7 @@ function Lobby({ G, players, me, mail, onStart }) {
         {players.map(p => <div key={p.id} className="person"><Avatar id={p.id} name={p.name} />{p.name}{p.id === G.host ? ' · crée la partie' : ''}<span className="st ok">connecté(e)</span></div>)}
         {players.length < 2 && <div className="person pulse" style={{ color: 'var(--mute)' }}>En attente de ton invité(e)…</div>}
       </div>
-      {host ? <button className="btn full" disabled={players.length < 2} onClick={onStart}>Lancer la partie</button>
+      {host ? <button className="btn full" disabled={players.length < 2 || open} onClick={onStart}>{open ? 'Choisissez d\'abord le jeu' : players.length < 2 ? 'En attente de ton invité(e)…' : 'Lancer la partie'}</button>
         : <p className="pulse" style={{ fontWeight: 800 }}>{G.hostName} va lancer la partie…</p>}
     </div>
   );

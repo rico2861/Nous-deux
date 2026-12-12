@@ -88,7 +88,9 @@ export const MODES=[
  ].map(([q,o,c])=>C(q,o,{ok:c}))}
 ];
 export const isAdult=mode=>!!(MODE[mode]&&MODE[mode].adult);
-export const MODE=Object.fromEntries(MODES.map(m=>[m.id,m]));
+// Partie « jeu libre » : on invite d'abord, le jeu est choisi ensuite (par l'hôte ou par l'invité).
+export const OPEN={id:'open',t:'Invitation à jouer',s:'Le jeu sera choisi ensemble dans la salle d\'attente.',k:'open',items:[]};
+export const MODE=Object.fromEntries([...MODES,OPEN].map(m=>[m.id,m]));
 export const range=n=>Array.from({length:n},(_,i)=>i);
 export const itemOf=(g,i)=>MODE[g.mode].items[g.qs[i]];
 export function pickQs(mode){const m=MODE[mode],n=Math.min(m.k==='text'?8:10,m.items.length),idx=range(m.items.length);if(m.order)return idx;for(let i=idx.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[idx[i],idx[j]]=[idx[j],idx[i]]}return idx.slice(0,n)}
@@ -106,7 +108,7 @@ const norm=s=>String(s).toLowerCase().replace(/[^a-z0-9à-ÿ]/g,'');
 export function compute(g,pl){
  const m=MODE[g.mode],N=g.qs.length,it=i=>itemOf(g,i);const out={pairs:[],per:[],headline:null,label:''};
  const H=(p,i)=>p.ans&&p.ans[i]!=null;
- if(pl.length<2||m.k==='q25'||m.k==='photo')return out;
+ if(pl.length<2||m.k==='q25'||m.k==='photo'||m.k==='open')return out;
  for(let a=0;a<pl.length;a++)for(let b=a+1;b<pl.length;b++){
   let both=0,same=0;for(let i=0;i<N;i++)if(H(pl[a],i)&&H(pl[b],i)){both++;let x=pl[a].ans[i],y=pl[b].ans[i];
    if(m.k==='know'){x=x.s;y=y.s}if(m.k==='text'){x=norm(x);y=norm(y)}if(x===y)same++}
@@ -114,7 +116,7 @@ export function compute(g,pl){
  if(m.sc==='fid'){out.per=pl.map(p=>{let s=0,n=0;for(let i=0;i<N;i++)if(H(p,i)){s+=it(i).p[p.ans[i]];n++}return{n:p.name,v:n?Math.round(s/(n*3)*100):0}});out.headline=Math.round(out.per.reduce((s,x)=>s+x.v,0)/out.per.length);out.label='de confiance'}
  else if(m.sc==='know'){out.per=pl.map((p,k)=>{const tg=pl[(k+1)%pl.length];let ok=0,n=0;for(let i=0;i<N;i++)if(H(p,i)&&H(tg,i)){n++;if(p.ans[i].g===tg.ans[i].s)ok++}return{n:`${p.name} connaît ${tg.name}`,v:n?Math.round(ok/n*100):0}});out.headline=Math.round(out.per.reduce((s,x)=>s+x.v,0)/out.per.length);out.label='de connaissance'}
  else if(m.sc==='quiz'){out.per=pl.map(p=>{let ok=0,n=0;for(let i=0;i<N;i++)if(H(p,i)){n++;if(p.ans[i]===it(i).ok)ok++}return{n:p.name,v:n?Math.round(ok/n*100):0}});out.headline=Math.max(...out.per.map(x=>x.v));out.label='meilleur score'}
- else if(m.k!=='text'||m.sc==='same'){out.headline=Math.round(out.pairs.reduce((s,x)=>s+x.pct,0)/out.pairs.length);out.label='de complicité'}
+ else if((m.k!=='text'||m.sc==='same')&&out.pairs.some(x=>x.both>0)){const ps=out.pairs.filter(x=>x.both>0);out.headline=Math.round(ps.reduce((s,x)=>s+x.pct,0)/ps.length);out.label='de complicité'}
  return out;
 }
 export function titleFor(m,v){if(v==null)return'Vos réponses sont là';

@@ -71,6 +71,13 @@ Sans `DATABASE_URL`, une vraie base Postgres tourne en mémoire (PGlite) : prati
 
 Vérification rapide : `https://ton-site/api/health` indique si la base, l'email, l'IA et l'admin sont prêts.
 
+## Tester l'envoi de photos
+
+1. Mets les variables `R2_…` dans Vercel puis redéploie.
+2. Ouvre `https://ton-site/api/health` : `"storage": true` doit s'afficher.
+3. Connecte-toi en admin, carte **Tester l'envoi de photos** > **Lancer le test** : envoi, lecture par lien privé et suppression doivent être cochés.
+4. Test réel : lance un **Défi photo** avec un autre compte (deuxième navigateur ou téléphone), envoyez chacun une photo ; elles s'affichent quand les deux ont répondu.
+
 ## Sécurité
 
 Voir le document complet : [SECURITY.md](SECURITY.md).
