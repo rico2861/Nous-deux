@@ -290,6 +290,46 @@ RULES.know = {
   },
 };
 
+/* Pierre, feuille, ciseaux — Le duel des réflexes. Choix secret en 3 secondes, révélation simultanée.
+   Premier à 3 points. Égalité ou personne n'a joué : on rejoue. Un « coup inversé » (le plus faible gagne)
+   tombe au hasard entre le 3e et le 6e coup. Sans choix à temps, on perd le coup. 15 coups au plus. */
+const RPS_MOVES = ['pierre', 'feuille', 'ciseaux'];
+const beats = (a, b) => (a - b + 3) % 3 === 1; // feuille bat pierre, ciseaux bat feuille, pierre bat ciseaux
+RULES.rps = {
+  rounds: 15,
+  items: n => Array.from({ length: n }, () => ({ q: 'Pierre, feuille, ciseaux', o: ['Pierre', 'Feuille', 'Ciseaux'] })),
+  duration: () => 3000,
+  options: () => 3,
+  setup: (st, { rand }) => ({ flip: 2 + Math.floor(rand() * 4), target: 3 }), // coup inversé : 3e à 6e coup
+  special: (r, st) => r === st.flip,
+  over: st => st.players.some(p => (st.score.per?.[p] || 0) >= st.target),
+  score({ choices, st, r }) {
+    const per = Object.fromEntries(st.players.map(p => [p, 0]));
+    const [a, b] = choices, [pa, pb] = st.players, flip = r === st.flip;
+    let win = null;
+    if (a != null && b == null) win = pa;
+    else if (b != null && a == null) win = pb;
+    else if (a != null && b != null && a !== b) win = (flip ? beats(b, a) : beats(a, b)) ? pa : pb;
+    if (win) per[win] = 1;
+    return { points: win ? 1 : 0, match: false, per, win, flip, tie: !win };
+  },
+  revealMs: () => 2200,
+  duel: true,
+  title: (total, st) => (duelWinner(st) ? 'Réflexes de champion' : 'Égalité parfaite'),
+  extra(st) {
+    const out = {};
+    for (const p of st.players) {
+      const mv = st.results.map(x => x.a[p]).filter(c => c != null);
+      const count = [0, 1, 2].map(k => mv.filter(c => c === k).length);
+      const fav = Math.max(...count);
+      out[p] = { wins: st.results.filter(x => x.win === p).length, played: mv.length, fav: fav ? RPS_MOVES[count.indexOf(fav)] : null, count };
+    }
+    out.winner = duelWinner(st);
+    return out;
+  },
+  legacy: (st, c) => RPS_MOVES[c],
+};
+
 const NEVER_BLUFFS = 3;
 const flipTruth = t => (t === 'done' ? 'never' : 'done');
 // le joueur que l'on juge : le suivant dans l'ordre (à deux : l'autre)
@@ -393,7 +433,8 @@ function closeRound(st, now) {
 }
 
 function afterReveal(st, now) {
-  if (st.round + 1 < st.n) return openRound(st, st.round + 1, now);
+  const R = RULES[st.game];
+  if (st.round + 1 < st.n && !(R.over && R.over(st))) return openRound(st, st.round + 1, now);
   return { ...st, phase: 'results', phase_until: null, deadline_at: null, opened_at: null };
 }
 
@@ -521,7 +562,7 @@ export function view(st, uid) {
     opened_at: st.opened_at, deadline_at: st.deadline_at, reveal_at: st.reveal_at, phase_until: st.phase_until, paused_at: st.paused_at,
     answered, mine: st.phase === 'open' || st.phase === 'paused' ? mine : null,
     results: st.results, reactions: st.reactions, score: st.score, ver: st.ver,
-    cards: st.cards || {}, says: st.says || {}, next: st.phase === 'reveal' ? st.players.filter(p => st.next?.[key(r, p)]) : [],
+    cards: st.cards || {}, flip: st.flip ?? null, target: st.target ?? null, says: st.says || {}, next: st.phase === 'reveal' ? st.players.filter(p => st.next?.[key(r, p)]) : [],
     step: cur(st), waiting: opened ? pending(st) : [], needs: opened ? needs(st, uid) : false,
     pub: R.pub && opened ? R.pub(st, uid, (s, p) => st.ans[akey(r, s, p)] || null) : null,
   };

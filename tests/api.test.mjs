@@ -361,12 +361,18 @@ test('pendu : mot caché pour celui qui devine ; pierre-feuille-ciseaux : choix 
   assert.equal(d.board.mask, '_A____');
   d = (await call(P[1], `/games/${id}/move`, { guess: 'mangue' })).d;
   assert.equal(d.board.winner, 1); assert.equal(d.board.word, 'Mangue', 'révélé à la fin');
+  // pierre-feuille-ciseaux passe par le moteur en direct
   const r = (await call('A', '/games', { mode: 'rps' })).d.game.id;
-  await call('B', `/games/${r}/join`, {});
-  await call('A', `/games/${r}/move`, { pick: 'pierre' });
-  assert.equal((await call('B', `/games/${r}`)).d.board.picks.includes('pierre'), false, 'choix de l\'autre caché');
-  d = (await call('B', `/games/${r}/move`, { pick: 'feuille' })).d;
-  assert.equal(d.board.history.length, 1);
+  const jr = (await call('B', `/games/${r}/join`, {})).d;
+  assert.equal(jr.live.game, 'rps'); assert.equal(jr.game.qs.length, 15);
+  assert.equal((await call('A', `/games/${r}/move`, { pick: 'pierre' })).s, 409, 'l\'ancienne route ne contourne pas le moteur');
+  const act = (w, type, payload) => call(w, `/games/${r}/action`, { action_id: crypto.randomUUID(), type, payload });
+  await act('A', 'ready'); const go = (await act('B', 'ready')).d;
+  await new Promise(ok => setTimeout(ok, go.live.opened_at - go.serverNow + 50));
+  await act('A', 'answer', { round: 0, choice: 0 });
+  assert.equal(JSON.stringify((await call('B', `/games/${r}`)).d.live.results), '[]', 'choix de l\'autre caché');
+  d = (await act('B', 'answer', { round: 0, choice: 1 })).d;
+  assert.equal(d.live.results[0].win, d.live.players[1], 'la feuille bat la pierre');
   assert.equal((await call('A', '/games', { mode: 'emoji' })).s, 400, 'jeu retiré');
 });
 

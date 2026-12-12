@@ -436,6 +436,7 @@ async function buildQs(mode, ids, wanted, rel = 'couple') {
   const m = MODE[mode];
   if (!m || m.k === 'q25' || m.k === 'open' || m.k === 'duel') return [];
   if (m.order) return m.items.map((_, i) => i); // 36 questions, 5-4-3-2-1 : un ordre qui a du sens
+  if (LIVE_RULES[mode] && LIVE_RULES[mode].items) return LIVE_RULES[mode].items(LIVE_RULES[mode].rounds); // ex. pierre-feuille-ciseaux : pas de questions
   if (LIVE_RULES[mode]) { // jeux du moteur « en direct » : nombre de manches fixé par leurs règles
     const seen = await seenKeys(ids);
     const items = generate(mode, m.items, LIVE_RULES[mode].rounds - 1, seen, rel).concat([LIVE_FINAL[mode](seen, rel)]);
@@ -653,6 +654,7 @@ async function turn(req, res, u, id, b) {
 async function boardMove(req, res, u, id, b) {
   await limit('move:' + u.id, 300, 60);
   const g = await loadGame(id);
+  if (g.state && g.state.engine === 'live') fail(409, 'Cette partie se joue avec le moteur en direct.', 'LIVE');
   if (MODE[g.mode].k !== 'board') fail(400, 'Ce jeu n\'a pas de plateau.');
   const pl = await loadPlayers(id);
   const p = pl.findIndex(x => x.id === u.id);

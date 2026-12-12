@@ -252,3 +252,31 @@ test('Tu me connais ? : rôles alternés, valeur croissante, indice, série, fin
   const ex = RULES.know.extra(st);
   assert.equal(ex.winner, 'n'); assert.deepEqual(ex.r, { right: 2, tries: 3, hints: 1, final: 'close' }); assert.deepEqual(ex.n, { right: 3, tries: 3, hints: 0, final: 'yes' });
 });
+
+/* ---------------- Pierre, feuille, ciseaux — Le duel des réflexes ---------------- */
+test('Pierre, feuille, ciseaux : premier à 3, égalités rejouées, coup inversé, absence = coup perdu', () => {
+  const items = RULES.rps.items(15);
+  let st = init('rps', P, { live: true, now: 0, rand: () => 0, items }); // coup inversé au 3e coup (index 2)
+  assert.equal(st.flip, 2);
+  st = advance(st, T.INTRO_MS, {});
+  // 0 pierre, 1 feuille, 2 ciseaux : [Richo, Nadia]
+  const plan = [[1, 0], [0, 0], [0, 1], [2, null], [2, 0], [1, 2], [0, 2]];
+  const winners = [];
+  for (const [a, b] of plan) {
+    if (st.phase === 'results') break;
+    const r = st.round, t = st.opened_at + 400;
+    st = act(st, 'r', 'answer', { round: r, choice: a }, t, items).state;
+    if (b != null) st = act(st, 'n', 'answer', { round: r, choice: b }, t, items).state;
+    st = advance(st, b == null ? st.deadline_at + T.GRACE_MS + 1 : t, {});
+    winners.push(st.results.at(-1).win);
+    st = advance(st, st.phase_until, {});
+  }
+  // feuille>pierre : R ; égalité ; coup inversé, pierre contre feuille : la pierre gagne : R ; Nadia absente : R → 3-0
+  assert.deepEqual(winners.slice(0, 4), ['r', null, 'r', 'r']);
+  assert.equal(st.phase, 'results', 'Richo atteint 3 points : fin du match sans jouer la suite');
+  assert.equal(st.results.length, 4);
+  assert.deepEqual(st.score.per, { r: 3, n: 0 });
+  const ex = RULES.rps.extra(st);
+  assert.equal(ex.winner, 'r'); assert.equal(ex.r.fav, 'pierre'); assert.equal(ex.n.played, 3);
+  assert.equal(RULES.rps.legacy(st, 2), 'ciseaux');
+});

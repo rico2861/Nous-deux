@@ -93,6 +93,21 @@ CFG.know = {
   stats: (st, p) => [[<>{st.right ?? 0}<small> / {st.tries ?? 0}</small></>, 'bonnes devinettes'], [st.hints ?? 0, 'indices utilisés'], [st.final === 'yes' ? 'Exact' : st.final === 'close' ? 'Presque' : st.final === 'no' ? 'Raté' : '—', 'finale']],
 };
 CFG.never.stats = (st) => [[<>{st.fooled ?? 0}<small> / {st.bluffs ?? 0}</small></>, 'bluffs réussis'], [st.right ?? 0, 'bons verdicts'], [st.done ?? 0, '« déjà fait »']];
+const HANDS = ['✊', '✋', '✌️'], HAND_NAMES = ['Pierre', 'Feuille', 'Ciseaux'];
+CFG.rps = {
+  kicker: 'Pierre, feuille, ciseaux · le duel des réflexes',
+  h2: 'Premier à 3 points.',
+  rules: L => [<>{L.rhythm === 'live' ? <><b>3 secondes</b> pour choisir, en secret. Sans choix, tu perds le coup.</> : <>Choisis en secret, quand tu veux.</>}</>,
+    <>Pierre bat ciseaux, ciseaux bat feuille, feuille bat pierre. <b>Égalité : on rejoue.</b></>,
+    <>Attention au <b>coup inversé</b> : une fois par match, le plus faible gagne.</>],
+  question: () => ['', 'Pierre, feuille, ciseaux'],
+  options: () => HAND_NAMES.map(t => ({ label: t })),
+  tag: (r, L) => (r === L.flip ? `Coup ${r + 1} · inversé` : `Coup ${r + 1}`),
+  banner: (r, L) => (r === L.flip ? { cls: 'flash', title: <><Icon.spark /> Coup inversé</>, sub: 'Le plus faible gagne : la pierre bat la feuille !' } : null),
+  pick: (it, c) => HAND_NAMES[c],
+  duel: true,
+  stats: st => [[st.wins ?? 0, 'coups gagnés'], [st.fav ? HAND_NAMES[['pierre', 'feuille', 'ciseaux'].indexOf(st.fav)] : '—', 'main préférée'], [st.played ?? 0, 'coups joués']],
+};
 const VERDICT = { yes: 'Exact', close: 'Presque', no: 'Raté' };
 
 const TRUTH = { done: 'Je l\'ai déjà fait', never: 'Jamais' };
@@ -248,6 +263,7 @@ export default function Live({ id, view, me, apply, top, onOpen, onExit }) {
     );
   }
   if (L.game === 'never') return <NeverOpen {...{ G, L, C, it, r, players, me, others, act, busy, now, top, scoreBar, final }} />;
+  if (L.game === 'rps') return <RpsOpen {...{ L, C, r, players, me, others, act, busy, now, top, scoreBar }} />;
   if (L.game === 'know') return <KnowOpen {...{ G, L, C, it, r, players, me, others, act, busy, now, top, scoreBar, final }} />;
   const mine = L.mine ? L.mine.c : picked;
   const [theme, q] = C.question(it, r, L);
@@ -395,7 +411,7 @@ function RevealCard({ C, G, L, players, me, nameOf, act, busy, res, talkOpen }) 
       <span className="tag">{C.tag(res.r, L)}{theme ? ' · ' + theme : ''}</span>
       <h2>{q}</h2>
       <div className={'lv-opts' + (opts[0]?.player ? ' who n' + opts.length : '')}>
-        {L.game !== 'know' && opts.map((o, k) => {
+        {L.game !== 'know' && L.game !== 'rps' && opts.map((o, k) => {
           const who = players.filter(p => res.a[p.id] === k);
           return (
             <div key={k} className={'lv-opt shown' + (o.player ? ' lv-person' : '') + (who.length ? ' sel' : ' off')}>
@@ -406,7 +422,7 @@ function RevealCard({ C, G, L, players, me, nameOf, act, busy, res, talkOpen }) 
           );
         })}
       </div>
-      {L.game === 'never' ? <NeverReveal res={res} players={players} me={me} nameOf={nameOf} /> : L.game === 'know' ? <KnowReveal res={res} it={it} players={players} me={me} nameOf={nameOf} /> : (
+      {L.game === 'never' ? <NeverReveal res={res} players={players} me={me} nameOf={nameOf} /> : L.game === 'know' ? <KnowReveal res={res} it={it} players={players} me={me} nameOf={nameOf} /> : L.game === 'rps' ? <RpsReveal res={res} players={players} me={me} /> : (
       <p className="lv-verdict" role="status">
         {res.match ? C.good(res, players, me) : late.length ? <><b>Trop tard…</b> {lateText(late, players.length, me.id, nameOf)}</> : C.bad(res, players, me)}
       </p>)}
@@ -505,8 +521,8 @@ function DuelResults({ C, G, L, players, me, nameOf, top, onOpen, onExit, rematc
         </div>
       </div>
       <div className="card lv-log">
-        <h3 className="h3">{L.game === 'never' ? `Les ${L.n} confessions` : `Les ${L.n} manches`}</h3>
-        <ol>{L.results.map(x => { const [, q] = C.question(itemOf(G, x.r)); return (
+        <h3 className="h3">{L.game === 'never' ? `Les ${L.n} confessions` : L.game === 'rps' ? `Les ${L.results.length} coups` : `Les ${L.n} manches`}</h3>
+        <ol>{L.results.map(x => { const q = L.game === 'rps' ? `Coup ${x.r + 1}${x.flip ? ' (inversé)' : ''}` : C.question(itemOf(G, x.r))[1]; return (
           <li key={x.r}><span>{q}</span><span className="small">{logLine(L.game, x, G, players, nameOf)}{Object.keys(L.says).some(k => k.startsWith(x.r + ':')) ? ' · anecdote' : ''}</span><b>{players.map(p => '+' + (x.per?.[p.id] || 0)).join(' / ')}</b></li>
         ); })}</ol>
       </div>
@@ -516,6 +532,7 @@ function DuelResults({ C, G, L, players, me, nameOf, top, onOpen, onExit, rematc
 
 // une ligne de l'historique d'un duel
 function logLine(game, x, G, players, nameOf) {
+  if (game === 'rps') return players.map(p => `${nameOf(p.id)} ${x.a[p.id] != null ? HANDS[x.a[p.id]] : '—'}`).join(' · ') + (x.flip ? ' · inversé' : '') + ' → ' + (x.win ? nameOf(x.win) : 'égalité');
   if (game === 'never') return players.map(p => { const c = x.claims?.[p.id]; return `${nameOf(p.id)} : ${c ? TRUTH[c.truth].toLowerCase() + (c.bluff ? ' (bluff)' : '') : '—'}`; }).join(' · ');
   if (x.open) return players.map(p => { const o = x.open[p.id]; return o && o.guess ? `${nameOf(p.id)} pensait « ${o.guess} » (${VERDICT[o.verdict] || 'sans verdict'})` : `${nameOf(p.id)} : —`; }).join(' · ');
   const it = itemOf(G, x.r);
@@ -634,5 +651,53 @@ function KnowReveal({ res, it, players, me, nameOf }) {
           ); })}
       </p>
     </>
+  );
+}
+
+/* Pierre, feuille, ciseaux : trois mains, trois secondes */
+function RpsOpen({ L, C, r, players, me, others, act, busy, now, top, scoreBar }) {
+  const [sent, setSent] = useState(null);
+  useEffect(() => setSent(null), [r]);
+  const mine = L.mine ? L.mine.c : sent;
+  const left = L.deadline_at ? Math.max(0, L.deadline_at - now) : null;
+  const late = L.deadline_at && now > L.deadline_at + GRACE;
+  const beat = left == null ? null : left > 2000 ? 'Pierre…' : left > 1000 ? 'Feuille…' : 'Ciseaux !';
+  const me1 = L.score.per?.[me.id] || 0, other = others[0], ot = L.score.per?.[other?.id] || 0;
+  async function play(k) { setSent(k); try { navigator.vibrate?.(15); } catch { /* ignore */ } if (!(await act('answer', { round: r, choice: k }))) setSent(null); }
+  return (
+    <div className={'room lv lv-rps' + (r === L.flip ? ' flip' : '')}>{top}{scoreBar}
+      <div className="lv-rps-board">
+        <span><small>Toi</small><b>{me1}</b></span>
+        <em>{C.tag(r, L)}<small>premier à 3</small></em>
+        <span><small>{other?.name}</small><b>{ot}</b></span>
+      </div>
+      <p className={'lv-rps-beat' + (left != null && left < 1000 ? ' hot' : '')} aria-live="polite">{mine != null ? `Tu joues ${HAND_NAMES[mine].toLowerCase()}…` : late ? 'Trop tard !' : beat || 'À toi de jouer'}</p>
+      <div className="lv-hands">
+        {HANDS.map((h, k) => (
+          <button key={k} className={'lv-hand' + (mine === k ? ' sel' : mine != null ? ' off' : '')} disabled={mine != null || busy || late} onClick={() => play(k)} aria-label={HAND_NAMES[k]}>
+            <span>{h}</span><small>{HAND_NAMES[k]}</small>
+          </button>
+        ))}
+      </div>
+      {r === L.flip && <p className="lv-center small"><b>Coup inversé</b> : la pierre bat la feuille, la feuille bat les ciseaux, les ciseaux battent la pierre.</p>}
+      <div className="lv-who">{others.map(p => <span key={p.id} className={'lv-chip' + (L.answered.includes(p.id) ? ' on' : '')}><Avatar id={p.id} name={p.name} />{L.answered.includes(p.id) ? `${p.name} a joué` : p.name}{L.answered.includes(p.id) && <Icon.check />}</span>)}</div>
+    </div>
+  );
+}
+
+function RpsReveal({ res, players, me }) {
+  const [a, b] = [players.find(p => p.id === me.id) || players[0], players.find(p => p.id !== me.id) || players[1]];
+  const hand = p => (res.a[p.id] != null ? HANDS[res.a[p.id]] : '…');
+  const missing = players.filter(p => res.a[p.id] == null);
+  const text = res.win ? (res.win === me.id ? 'Tu gagnes le coup !' : `${players.find(p => p.id === res.win)?.name} gagne le coup`) : 'Égalité : on rejoue !';
+  return (
+    <div className="lv-rps-reveal" role="status">
+      <div className="lv-duel-hands">
+        <span className={res.win === a.id ? 'win' : res.win ? 'lose' : ''}><b className="l">{hand(a)}</b><small>Toi · {res.a[a.id] != null ? HAND_NAMES[res.a[a.id]] : 'rien'}</small></span>
+        <em>contre</em>
+        <span className={res.win === b.id ? 'win' : res.win ? 'lose' : ''}><b className="r">{hand(b)}</b><small>{b.name} · {res.a[b.id] != null ? HAND_NAMES[res.a[b.id]] : 'rien'}</small></span>
+      </div>
+      <p className="lv-verdict"><b>{text}</b>{missing.length && res.win ? <span className="small"> ({missing.map(p => (p.id === me.id ? 'tu n\'as' : `${p.name} n'a`)).join(', ')} pas joué à temps)</span> : null}{res.flip ? <span className="small"> · coup inversé</span> : null}</p>
+    </div>
   );
 }

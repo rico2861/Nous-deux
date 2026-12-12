@@ -38,7 +38,7 @@ const HOOK = {
   ttt: 'Le morpion en direct. Trois en ligne et la manche est à toi.',
   c4: 'Quatre jetons alignés avant l\'autre. Facile ? Essaie.',
   hang: 'Un mot secret, 7 cœurs. Chaque mauvaise lettre fait mal.',
-  rps: 'Pierre, feuille, ciseaux… Premier à 3, et on recommence !',
+  rps: '3 secondes pour choisir. Premier à 3. Gare au coup inversé.',
 };
 const COLLECTIONS = [
   ['Les plus joués', 'Ceux que tout le monde lance en ce moment', ['q25', 'truth', 'ttt', 'wyl', 'c4', 'tot', 'flag']],
