@@ -154,3 +154,26 @@ test('admin : fiche complète d\'un utilisateur et test du stockage', async () =
   const st = (await call('ADM', '/admin/storage-test', {})).d;
   assert.ok(st.upload && st.read && st.delete && st.simulated, 'test du stockage (simulé sans R2)');
 });
+
+test('admin : bannir un compte coupe ses sessions et la connexion', async () => {
+  for (const [w, e] of [['D', 'd@test.local']]) await call(w, '/auth/register', { prenom: 'Dylan', email: e, password: 'motdepasse1', consent: true });
+  const d = (await call('D', '/auth/me')).d.user;
+  assert.equal((await call('A', `/admin/users/${d.id}/ban`, { reason: 'test' })).s, 403, 'un joueur ne bannit pas');
+  assert.equal((await call('ADM', `/admin/users/${d.id}/ban`, { reason: 'Comportement abusif' })).s, 200);
+  assert.equal((await call('D', '/auth/me')).d.user, null, 'session coupée');
+  assert.equal((await call('D2', '/auth/login', { email: 'd@test.local', password: 'motdepasse1' })).d.code, 'banned', 'connexion refusée');
+  assert.equal((await call('A', '/users/search?q=' + d.pseudo)).d.users.length, 0, 'invisible dans la recherche');
+  const adm = (await call('ADM', '/auth/me')).d.user;
+  assert.equal((await call('ADM', `/admin/users/${adm.id}/ban`, {})).s, 400, 'l\'admin ne peut pas être banni');
+  assert.equal((await call('ADM', `/admin/users/${d.id}/unban`, {})).s, 200);
+  assert.equal((await call('D3', '/auth/login', { email: 'd@test.local', password: 'motdepasse1' })).s, 200, 'réactivé');
+});
+
+test('admin : page d\'une partie avec participants et échanges', async () => {
+  const id = (await call('A', '/games', { mode: 'q25' })).d.game.id;
+  await call('B', `/games/${id}/join`, {}); await call('A', `/games/${id}/start`, {}); await call('A', `/games/${id}/secret`, { word: 'lune' });
+  await call('B', `/games/${id}/ask`, { text: 'Dans le ciel ?' });
+  assert.equal((await call('A', `/admin/games/${id}`)).s, 403, 'réservé à l\'admin');
+  const d = (await call('ADM', `/admin/games/${id}`)).d;
+  assert.equal(d.pl.length, 2); assert.ok(d.pl.every(p => p.pseudo && p.email)); assert.equal(d.moves[0].text, 'Dans le ciel ?'); assert.equal(d.g.secret, 'lune');
+});

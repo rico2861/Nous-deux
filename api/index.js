@@ -113,6 +113,7 @@ async function login(req, res, b) {
   const u = toUser(await one('select * from nous_deux.users where email = $1', [email]));
   const ok = await bcrypt.compare(password, u ? u.hash : await dummyHash());
   if (!u || !ok) fail(401, 'Email ou mot de passe incorrect.');
+  if (u.bannedAt) fail(403, 'Ce compte a été suspendu par l\'administrateur.', 'banned');
   await setSession(req, res, u.id, !!b.remember);
   json(res, 200, { user: publicUser(u) });
 }
@@ -410,7 +411,7 @@ async function searchUsers(req, res, u, qtext) {
   await limit('search:' + u.id, 60, 60);
   const t = String(qtext || '').trim().replace(/^@/, '').toLowerCase();
   if (t.length < 2) return json(res, 200, { users: [] });
-  const rows = await all(`select id, pseudo, prenom from nous_deux.users where role <> 'admin' and id <> $1 and lower(pseudo) like $2 order by length(pseudo) limit 8`,
+  const rows = await all(`select id, pseudo, prenom from nous_deux.users where role <> 'admin' and banned_at is null and id <> $1 and lower(pseudo) like $2 order by length(pseudo) limit 8`,
     [u.id, t.replace(/[%_\\]/g, m => '\\' + m) + '%']);
   json(res, 200, { users: rows.map(r => ({ pseudo: r.pseudo, prenom: r.prenom })) }); // ni email ni identifiant interne
 }
@@ -421,7 +422,7 @@ async function inviteUser(req, res, u, id, b) {
   if (g.status === 'done') fail(409, 'Cette partie est terminée.');
   await limit('invite-user:' + u.id, 40, 24 * 3600, 'Limite d\'invitations atteinte pour aujourd\'hui.');
   const pseudo = str(b.pseudo, 21, 'Le pseudo').replace(/^@/, '').toLowerCase();
-  const to = await one(`select id, prenom, pseudo from nous_deux.users where lower(pseudo) = $1 and role <> 'admin'`, [pseudo]);
+  const to = await one(`select id, prenom, pseudo from nous_deux.users where lower(pseudo) = $1 and role <> 'admin' and banned_at is null`, [pseudo]);
   if (!to) fail(404, 'Aucun joueur avec ce pseudo.');
   if (to.id === u.id) fail(400, 'Tu ne peux pas t\'inviter toi-même.');
   if (await one('select 1 from nous_deux.players where game_id = $1 and user_id = $2', [id, to.id])) fail(409, `@${to.pseudo} est déjà dans la partie.`);
@@ -474,7 +475,7 @@ async function adminUser(req, res, uid) {
      from nous_deux.invites i join nous_deux.users f on f.id = i.from_user join nous_deux.users t on t.id = i.to_user
      where i.from_user = $1 or i.to_user = $1 order by i.created_at desc limit 100`, [uid]);
   json(res, 200, {
-    user: publicUser(toUser(user)),
+    user: { ...publicUser(toUser(user)), banned: !!user.banned_at, bannedAt: user.banned_at, banReason: user.ban_reason },
     games: games.map(g => ({
       g,
       pl: players.filter(p => p.game_id === g.id).map(p => ({ id: p.user_id, name: p.name, joinedAt: p.joined_at, ans: p.ans || {}, answered: Object.keys(p.ans || {}).map(Number) })),
@@ -482,6 +483,37 @@ async function adminUser(req, res, uid) {
       media: media.filter(m => m.game_id === g.id).map(m => ({ id: m.id, by: m.user_id, q: m.q, reported: !!m.reported_at, deleted: !!m.deleted_at })),
     })),
     invites: invites.map(i => ({ status: i.status, at: i.created_at, gameId: i.game_id, from: i.from_pseudo, to: i.to_pseudo, sent: i.sent })),
+  });
+}
+
+// Bannir / réactiver un compte (jamais l'administrateur).
+async function banUser(req, res, uid, ban, b) {
+  const target = await one('select id, role from nous_deux.users where id = $1', [uid]);
+  if (!target) fail(404, 'Utilisateur introuvable.');
+  if (target.role === 'admin') fail(400, 'Le compte administrateur ne peut pas être banni.');
+  const reason = ban ? str(b.reason, 200, 'La raison', false) : null;
+  await q('update nous_deux.users set banned_at = $2, ban_reason = $3 where id = $1', [uid, ban ? now() : null, reason || null]);
+  if (ban) await q(`update nous_deux.invites set status = 'declined', answered_at = $2 where (from_user = $1 or to_user = $1) and status = 'pending'`, [uid, now()]);
+  json(res, 200, { ok: true, banned: ban });
+}
+
+// Page détaillée d'une partie pour l'admin : participants (prénom, pseudo, email), réponses, échanges, photos.
+async function adminGame(req, res, gid) {
+  const g = await loadGame(gid);
+  const pl = await all(`select p.user_id, p.name, p.joined_at, p.ans, p.last_seen, u.pseudo, u.email, u.banned_at
+     from nous_deux.players p left join nous_deux.users u on u.id = p.user_id where p.game_id = $1 order by p.joined_at`, [gid]);
+  const moves = await all('select user_id, kind, text, answer, created_at from nous_deux.moves where game_id = $1 order by id', [gid]);
+  const media = await all('select id, user_id, q, size, created_at, reported_at, deleted_at from nous_deux.media where game_id = $1 order by created_at', [gid]);
+  const an = await one('select data from nous_deux.analyses where game_id = $1', [gid]);
+  const invites = await all(`select i.status, i.created_at, f.pseudo as from_pseudo, t.pseudo as to_pseudo from nous_deux.invites i
+     join nous_deux.users f on f.id = i.from_user join nous_deux.users t on t.id = i.to_user where i.game_id = $1 order by i.created_at`, [gid]);
+  json(res, 200, {
+    g,
+    pl: pl.map(p => ({ id: p.user_id, name: p.name, pseudo: p.pseudo, email: p.email, banned: !!p.banned_at, joinedAt: p.joined_at, lastSeen: p.last_seen, ans: p.ans || {}, answered: Object.keys(p.ans || {}).map(Number) })),
+    moves: moves.map(m => ({ by: m.user_id, kind: m.kind, text: m.text, answer: m.answer, at: m.created_at })),
+    media: media.map(m => ({ id: m.id, by: m.user_id, q: m.q, size: m.size, at: m.created_at, reported: !!m.reported_at, deleted: !!m.deleted_at })),
+    an: an && { data: an.data },
+    invites: invites.map(i => ({ status: i.status, at: i.created_at, from: i.from_pseudo, to: i.to_pseudo })),
   });
 }
 
@@ -634,7 +666,7 @@ async function adminOverview(req, res) {
   }));
   const users = (await all(
     `select u.*, (select count(*)::int from nous_deux.players p where p.user_id = u.id) as games
-     from nous_deux.users u where u.role <> 'admin' order by u.created_at desc limit 1000`)).map(r => ({ ...publicUser(toUser(r)), games: r.games }));
+     from nous_deux.users u where u.role <> 'admin' order by u.created_at desc limit 1000`)).map(r => ({ ...publicUser(toUser(r)), games: r.games, banned: !!r.banned_at, bannedAt: r.banned_at, banReason: r.ban_reason }));
   json(res, 200, { games: out, users });
 }
 
@@ -732,6 +764,8 @@ export default async function handler(req, res) {
       if (method === 'POST' && mm[2] === '/delete') return await deleteMedia(req, res, u, mm[1]);
       if (method === 'POST' && mm[2] === '/report') return await reportMedia(req, res, u, mm[1]);
     }
+    if (method === 'POST' && (mm = path.match(/^\/admin\/users\/(u_[A-Za-z0-9_-]{4,40})\/(ban|unban)$/))) { await needAdmin(req); return await banUser(req, res, mm[1], mm[2] === 'ban', b); }
+    if (method === 'GET' && (mm = path.match(/^\/admin\/games\/(ND-[A-Z0-9]{5})$/))) { await needAdmin(req); return await adminGame(req, res, mm[1]); }
     if (method === 'POST' && path === '/admin/storage-test') { await needAdmin(req); return await storageTest(req, res); }
     if (method === 'GET' && (mm = path.match(/^\/admin\/users\/(u_[A-Za-z0-9_-]{4,40})$/))) { await needAdmin(req); return await adminUser(req, res, mm[1]); }
     if (method === 'GET' && path === '/admin/overview') { await needAdmin(req); return await adminOverview(req, res); }
