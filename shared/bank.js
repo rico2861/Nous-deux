@@ -127,13 +127,13 @@ export function flirtQ(level) {
     if (k < .35) return `Qu'est-ce que tu ressens quand je ${R(GEST)}${R(GCTX)} ?`;
     if (k < .55) return `Raconte-moi un moment où tu as eu envie de ${R(WANTI)}.`;
     if (k < .75) return `Quelle est la chose la plus ${R(['tendre', 'romantique', 'intime', 'douce', 'folle', 'sincère'])} que tu aimerais ${R(['me dire', 'vivre avec moi', 'que je te dise', 'que je fasse pour toi', 'partager avec moi'])} ?`;
-    if (k < .9) { const [a, b] = two(GEST); return `Ce soir, tu préfères que je ${a} ou que je ${b} ?`; }
+    if (k < .9) { const [a, b] = two(GEST); return `Ce soir, tu préfères quand je ${a} ou quand je ${b} ?`; }
     return R(['Qu\'est-ce que tu n\'as encore jamais osé me dire ?', 'Quel détail de moi te reste en tête la nuit ?', 'Qu\'est-ce qui te fait te sentir désiré(e) ?', 'Qu\'est-ce qui te rend vulnérable avec moi ?', 'Quel moment de nous voudrais-tu revivre, seconde par seconde ?']);
   }
   // audacieux : sensuel et suggestif, jamais explicite
   if (k < .18) return R(SENS);
   if (k < .3) return `Tu aimerais que je t'embrasse ${R(KISS)}${R(GCTX)} ?`;
-  if (k < .5) return `Qu'est-ce qui te ferait craquer si je ${R(GEST)}${R(GCTX)} ?`;
+  if (k < .5) return `Qu'est-ce qui te fait craquer quand je ${R(GEST)}${R(GCTX)} ?`;
   if (k < .7) { const [a, b] = two(HOT); return `Avec moi, tu préfères ${low(a)} ou ${low(b)} ?`; }
   if (k < .85) return `Décris ${R(['notre baiser parfait', 'notre soirée idéale à deux', 'la tenue que tu voudrais me voir porter', 'le message que tu rêves de recevoir de moi', 'notre prochain rendez-vous', 'la première minute de nos retrouvailles'])}, sans filtre (mais sans détails crus).`;
   return R(['Tu préfères que je prenne les devants, ou te laisser faire ?', 'Quel est ton point faible quand quelqu\'un te chuchote à l\'oreille ?', 'Qu\'est-ce que je fais, sans le savoir, qui te rend fou ou folle ?', 'Quel message de ma part te ferait rougir au travail ?', 'Quel parfum voudrais-tu sentir sur ma peau ?']);
