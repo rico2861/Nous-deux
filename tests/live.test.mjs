@@ -402,3 +402,39 @@ test('Action ou vérité : la roue tombe sur action et vérité 35 % du temps ch
   }
   for (const [k, want] of Object.entries({ action: .35, verite: .35, duel: .15, swap: .15 })) assert.ok(Math.abs(c[k] / 4000 - want) < 0.03, k + ' ' + c[k]);
 });
+
+test('Action ou vérité coquin : limite secrète la plus douce, intensité qui monte, baisser réécrit le défi sans coûter le joker', () => {
+  const items = RULES.avhot.items(6);
+  let st = init('avhot', P, { live: true, now: 0, items });
+  assert.equal(act(st, 'r', 'ready', {}, 0, items).error.code, 'LEVEL_REQUIRED');
+  st = act(st, 'r', 'ready', { level: 'audacieux' }, 0, items).state;
+  st = act(st, 'n', 'ready', { level: 'intime' }, 0, items).state;
+  st = advance(st, 1, {});
+  assert.equal(st.cap, 1, 'la partie suit la limite la plus douce');
+  assert.equal(view(st, 'r').levels, undefined); assert.equal(view(st, 'r').myLevel, 2);
+  let t = 0;
+  const go = (who, payload) => { t = st.opened_at + 200; const a = act(st, who, 'answer', { round: st.round, step: st.step, ...payload }, t, items); assert.ok(a.state, JSON.stringify(a.error)); st = advance(a.state, t, {}); };
+  const timeout = () => { t = st.deadline_at + T.GRACE_MS + 1; st = advance(st, t, {}); };
+  const tour = (P1, P2) => { go(P1, { pick: 'verite' }); go(P2, { text: 'Une question qui chauffe ?' }); go(P1, { text: 'Oui' }); go(P2, { ok: true }); st = advance(st, st.phase_until, {}); };
+  tour('r', 'n'); tour('n', 'r');
+  // tour 3 : palier intime (plafonné par la limite) ; Nadia n'écrit rien : défi de secours au palier intime
+  assert.equal(view(st, 'r').pub.tier, 1);
+  go('r', { pick: 'verite' }); timeout();
+  const p1 = st.tv[2].prompt;
+  assert.ok(['Quel détail de moi te reste en tête la nuit ?', 'Qu\'est-ce que tu n\'as encore jamais osé me dire ?', 'Qu\'est-ce qui te fait te sentir désiré(e) ?', 'Quel moment de nous voudrais-tu revivre, seconde par seconde ?'].includes(p1));
+  // Richo baisse l'intensité avant de relever : le défi est réécrit au palier doux, le joker reste
+  st = act(st, 'r', 'lower', {}, t, items).state; st = advance(st, t, {});
+  assert.equal(st.step, 1); assert.equal(st.roundTier[2], 0); assert.equal(st.jokers.r, 1);
+  assert.equal(view(st, 'n').canLower, false);
+  timeout();
+  assert.notEqual(st.tv[2].prompt, null);
+  go('r', { text: 'Réponse douce' }); go('n', { ok: true }); st = advance(st, st.phase_until, {});
+  // la suite reste douce pour tout le monde
+  assert.equal(st.roundTier[3], 0);
+  tour('n', 'r'); tour('r', 'n'); tour('n', 'r');
+  assert.equal(st.phase, 'results');
+  assert.deepEqual(Object.values(st.roundTier), [0, 0, 0, 0, 0, 0]);
+  assert.equal(RULES.avhot.extra(st).lowered, 1);
+  assert.deepEqual(st.score.per, { r: 360, n: 340 }, 'pas de +20 quand le défi de secours est utilisé');
+  assert.equal(RULES.avhot.title(0, st), 'Le plus brûlant');
+});

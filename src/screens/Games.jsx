@@ -14,7 +14,7 @@ const CATS = ['Tous', 'Tendance', ...new Set(MODES.map(m => META[m.id]?.cat).fil
 const HOOK = {
   q25: 'Un mot secret, 25 questions. Qui craquera en premier ?',
   truth: 'Action, vérité… ou la roue qui double tout. Ose !',
-  avhot: 'Confidences brûlantes et défis séduisants. À vos risques.',
+  avhot: 'La roulette brûlante : l\'intensité monte, jamais au-delà de vos limites.',
   photo: 'Je te demande une photo, tu as 2 minutes. Prêt(e) ?',
   askme: 'Toutes les questions que tu n\'as jamais osé poser.',
   wyl: 'La question qui fait débat sur TikTok. Et toi, tu m\'aimerais encore ?',
@@ -43,7 +43,7 @@ const HOOK = {
 const COLLECTIONS = [
   ['Les plus joués', 'Ceux que tout le monde lance en ce moment', ['q25', 'truth', 'ttt', 'wyl', 'c4', 'tot', 'flag']],
   ['Jeux classiques', 'Les jeux que tout le monde connaît, à deux en direct', ['ttt', 'c4', 'hang', 'rps', 'q25']],
-  ['Chacun son tour', 'Vous écrivez les défis et les questions vous-mêmes', ['truth', 'photo', 'askme', 'avhot']],
+  ['Chacun son tour', 'Vous écrivez les défis et les questions vous-mêmes', ['truth', 'photo', 'askme']],
   ['Testez votre complicité', 'Vous connaissez-vous vraiment ?', ['know', 'sync', 'guessnum', 'who', 'fid', 'mash']],
   ['Pour rire ensemble', 'Fous rires garantis', ['wyl', 'never', 'riddle', 'tot', 'rps', 'who']],
   ['Pour se rapprocher', 'Des moments plus tendres', ['askme', 'q36', 'truth', 'know']],

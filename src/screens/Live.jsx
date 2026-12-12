@@ -142,6 +142,18 @@ CFG.truth = {
   talk: true, duel: true, talkHint: 'Un mot sur ce défi ?',
   stats: st => [[<>{st.done ?? 0}<small> / {st.tries ?? 0}</small></>, 'défis relevés'], [st.spins ?? 0, 'roues lancées'], [st.passes ?? 0, 'défis passés']],
 };
+CFG.avhot = {
+  ...CFG.truth,
+  kicker: 'Action ou vérité coquin · la roulette brûlante',
+  h2: 'Jusqu\'où oserez-vous aller ?',
+  rules: L => [<>Choisis ta <b>limite d'intensité</b>, en secret. La partie suit <b>la plus douce</b> des deux et monte doucement au fil des tours.</>,
+    <>À ton tour : <b>Action</b>, <b>Vérité</b> ou <b>la roue</b> (points doublés). L'autre écrit ton défi ; une action se prouve en photo, <b>toujours habillé(e)</b>.</>,
+    <>Défi validé : <b>+100</b> (+200 avec la roue). Tu peux <b>passer</b>, jouer ton <b>joker</b> ou <b>baisser l'intensité</b> à tout moment, sans pénalité.</>],
+  tag: (r, L) => `${r === L.n - 1 ? `Dernier tour · ${r + 1} / ${L.n}` : `Tour ${r + 1} / ${L.n}`} · ${TIER[L.roundTier?.[r] ?? 0]}`,
+  banner: (r, L) => (r === L.n - 1 ? { cls: 'final', title: 'Dernier tour', sub: 'Le plus brûlant' } : null),
+};
+const TV_GAMES = ['truth', 'avhot'];
+const LEVEL_GAMES = ['wyrhot', 'avhot'];
 const VERDICT = { yes: 'Exact', close: 'Presque', no: 'Raté' };
 
 const TRUTH = { done: 'Je l\'ai déjà fait', never: 'Jamais' };
@@ -229,14 +241,14 @@ export default function Live({ id, view, me, apply, top, onOpen, onExit }) {
           <div className="lv-ready">
             {players.map(p => <span key={p.id} className={'lv-chip' + (L.ready[p.id] ? ' on' : '')}><Avatar id={p.id} name={p.name} />{p.id === me.id ? 'Toi' : p.name}{L.ready[p.id] && <Icon.check />}</span>)}
           </div>
-          {L.game === 'wyrhot' && !ready && (
+          {LEVEL_GAMES.includes(L.game) && !ready && (
             <div className="lv-levels" role="radiogroup" aria-label="Ta limite d'intensité">
               {TIER.map((t, k) => <button key={t} role="radio" aria-checked={level === k} className={'lv-level' + (level === k ? ' sel' : '')} onClick={() => setLevel(k)}><span>{TIER_INFO[k][0]}</span><b>{t}</b><small>{TIER_INFO[k][1]}</small></button>)}
               <p className="small lv-center">Personne ne verra ton choix.</p>
             </div>
           )}
-          {L.game === 'wyrhot' && ready && L.myLevel != null && <p className="small lv-center">Ta limite : <b>{TIER[L.myLevel]}</b>. Tu pourras toujours baisser l'intensité pendant la partie.</p>}
-          <button className="btn full" disabled={ready || busy || (L.game === 'wyrhot' && level == null)} onClick={() => act('ready', L.game === 'wyrhot' ? { level: ['doux', 'intime', 'audacieux'][level] } : undefined)}>{ready ? 'Prêt ! On attend ' + (other?.name || 'l\'autre') + '…' : L.game === 'wyrhot' && level == null ? 'Choisis ta limite' : 'Je suis prêt'}</button>
+          {LEVEL_GAMES.includes(L.game) && ready && L.myLevel != null && <p className="small lv-center">Ta limite : <b>{TIER[L.myLevel]}</b>. Tu pourras toujours baisser l'intensité pendant la partie.</p>}
+          <button className="btn full" disabled={ready || busy || (LEVEL_GAMES.includes(L.game) && level == null)} onClick={() => act('ready', LEVEL_GAMES.includes(L.game) ? { level: ['doux', 'intime', 'audacieux'][level] } : undefined)}>{ready ? 'Prêt ! On attend ' + (other?.name || 'l\'autre') + '…' : LEVEL_GAMES.includes(L.game) && level == null ? 'Choisis ta limite' : 'Je suis prêt'}</button>
           <p className="small lv-center">Départ automatique dans {sec(L.intro_until - now)} s</p>
         </div>
       </div>
@@ -306,7 +318,7 @@ export default function Live({ id, view, me, apply, top, onOpen, onExit }) {
     );
   }
   if (L.game === 'never') return <NeverOpen {...{ G, L, C, it, r, players, me, others, act, busy, now, top, scoreBar, final }} />;
-  if (L.game === 'truth') return <TruthOpen {...{ G, L, C, r, players, me, others, act, busy, now, top, scoreBar, final, id, apply, toast }} />;
+  if (TV_GAMES.includes(L.game)) return <TruthOpen {...{ G, L, C, r, players, me, others, act, busy, now, top, scoreBar, final, id, apply, toast }} />;
   if (L.game === 'wyrhot') return <WyrOpen {...{ G, L, C, it, r, players, me, others, act, busy, now, top, scoreBar, final }} />;
   if (L.game === 'rps') return <RpsOpen {...{ L, C, r, players, me, others, act, busy, now, top, scoreBar }} />;
   if (L.game === 'know') return <KnowOpen {...{ G, L, C, it, r, players, me, others, act, busy, now, top, scoreBar, final }} />;
@@ -454,9 +466,9 @@ function RevealCard({ C, G, L, players, me, nameOf, act, busy, res, talkOpen }) 
   return (
     <div className={'lv-reveal fade' + (res.match ? ' ok' : ' ko')}>
       <span className="tag">{C.tag(res.r, L)}{theme ? ' · ' + theme : ''}</span>
-      {L.game !== 'truth' && <h2>{q}</h2>}
+      {!TV_GAMES.includes(L.game) && <h2>{q}</h2>}
       <div className={'lv-opts' + (opts[0]?.player ? ' who n' + opts.length : '')}>
-        {!['know', 'rps', 'wyrhot', 'truth'].includes(L.game) && opts.map((o, k) => {
+        {!['know', 'rps', 'wyrhot', 'truth', 'avhot'].includes(L.game) && opts.map((o, k) => {
           const who = players.filter(p => res.a[p.id] === k);
           return (
             <div key={k} className={'lv-opt shown' + (o.player ? ' lv-person' : '') + (who.length ? ' sel' : ' off')}>
@@ -467,7 +479,7 @@ function RevealCard({ C, G, L, players, me, nameOf, act, busy, res, talkOpen }) 
           );
         })}
       </div>
-      {L.game === 'never' ? <NeverReveal res={res} players={players} me={me} nameOf={nameOf} /> : L.game === 'know' ? <KnowReveal res={res} it={it} players={players} me={me} nameOf={nameOf} /> : L.game === 'rps' ? <RpsReveal res={res} players={players} me={me} /> : L.game === 'truth' ? <TruthReveal res={res} players={players} me={me} nameOf={nameOf} /> : L.game === 'wyrhot' ? <WyrReveal res={res} it={tierItem(it, L, res.r)} players={players} me={me} nameOf={nameOf} /> : (
+      {L.game === 'never' ? <NeverReveal res={res} players={players} me={me} nameOf={nameOf} /> : L.game === 'know' ? <KnowReveal res={res} it={it} players={players} me={me} nameOf={nameOf} /> : L.game === 'rps' ? <RpsReveal res={res} players={players} me={me} /> : TV_GAMES.includes(L.game) ? <TruthReveal res={res} players={players} me={me} nameOf={nameOf} /> : L.game === 'wyrhot' ? <WyrReveal res={res} it={tierItem(it, L, res.r)} players={players} me={me} nameOf={nameOf} /> : (
       <p className="lv-verdict" role="status">
         {res.match ? C.good(res, players, me) : late.length ? <><b>Trop tard…</b> {lateText(late, players.length, me.id, nameOf)}</> : C.bad(res, players, me)}
       </p>)}
@@ -566,8 +578,8 @@ function DuelResults({ C, G, L, players, me, nameOf, top, onOpen, onExit, rematc
         </div>
       </div>
       <div className="card lv-log">
-        <h3 className="h3">{L.game === 'never' ? `Les ${L.n} confessions` : L.game === 'rps' ? `Les ${L.results.length} coups` : L.game === 'truth' ? `Les ${L.n} tours` : `Les ${L.n} manches`}</h3>
-        <ol>{L.results.map(x => { const q = L.game === 'truth' ? `Tour ${x.r + 1} · ${nameOf(x.tv?.doers?.[0])}` : L.game === 'rps' ? `Coup ${x.r + 1}${x.flip ? ' (inversé)' : ''}` : L.game === 'wyrhot' ? (x.skipped ? `Manche ${x.r + 1}` : tierItem(itemOf(G, x.r), L, x.r).q) : C.question(itemOf(G, x.r))[1]; return (
+        <h3 className="h3">{L.game === 'never' ? `Les ${L.n} confessions` : L.game === 'rps' ? `Les ${L.results.length} coups` : TV_GAMES.includes(L.game) ? `Les ${L.n} tours` : `Les ${L.n} manches`}</h3>
+        <ol>{L.results.map(x => { const q = TV_GAMES.includes(L.game) ? `Tour ${x.r + 1} · ${nameOf(x.tv?.doers?.[0])}` : L.game === 'rps' ? `Coup ${x.r + 1}${x.flip ? ' (inversé)' : ''}` : L.game === 'wyrhot' ? (x.skipped ? `Manche ${x.r + 1}` : tierItem(itemOf(G, x.r), L, x.r).q) : C.question(itemOf(G, x.r))[1]; return (
           <li key={x.r}><span>{q}</span><span className="small">{logLine(L.game, x, G, players, nameOf)}{Object.keys(L.says).some(k => k.startsWith(x.r + ':')) ? ' · anecdote' : ''}</span><b>{players.map(p => '+' + (x.per?.[p.id] || 0)).join(' / ')}</b></li>
         ); })}</ol>
       </div>
@@ -577,7 +589,7 @@ function DuelResults({ C, G, L, players, me, nameOf, top, onOpen, onExit, rematc
 
 // une ligne de l'historique d'un duel
 function logLine(game, x, G, players, nameOf) {
-  if (game === 'truth') { const tv = x.tv; if (!tv) return '—'; return `${tv.spun ? 'Roue · ' : ''}${tv.duel ? 'Duel' : KIND[tv.kind]}${tv.swap ? ' (surprise)' : ''} : « ${tv.prompt || '…'} » · ` + tv.doers.map(d => `${nameOf(d)} ${x.done?.[d]?.answer?.pass ? 'a passé' : x.done?.[d]?.ok ? '✓' : '✗'}`).join(' · '); }
+  if (TV_GAMES.includes(game)) { const tv = x.tv; if (!tv) return '—'; return `${tv.spun ? 'Roue · ' : ''}${tv.duel ? 'Duel' : KIND[tv.kind]}${tv.swap ? ' (surprise)' : ''} : « ${tv.prompt || '…'} » · ` + tv.doers.map(d => `${nameOf(d)} ${x.done?.[d]?.answer?.pass ? 'a passé' : x.done?.[d]?.ok ? '✓' : '✗'}`).join(' · '); }
   if (game === 'wyrhot') { if (x.skipped) return 'Manche passée'; const it = itemOf(G, x.r); const o = (it.tiers ? it.tiers[x.tier] : it).o || []; return players.map(p => `${nameOf(p.id)} : ${x.a[p.id] != null ? o[x.a[p.id]] : '—'}${x.pred?.[p.id] ? ' ✓' : ''}`).join(' · ') + (x.match ? ' · même envie' : ''); }
   if (game === 'rps') return players.map(p => `${nameOf(p.id)} ${x.a[p.id] != null ? HANDS[x.a[p.id]] : '—'}`).join(' · ') + (x.flip ? ' · inversé' : '') + ' → ' + (x.win ? nameOf(x.win) : 'égalité');
   if (game === 'never') return players.map(p => { const c = x.claims?.[p.id]; return `${nameOf(p.id)} : ${c ? TRUTH[c.truth].toLowerCase() + (c.bluff ? ' (bluff)' : '') : '—'}`; }).join(' · ');
@@ -824,7 +836,9 @@ function TruthOpen({ G, L, C, r, players, me, others, act, busy, now, top, score
   const [ideas, setIdeas] = useState([]);
   const name = pid => (pid === me.id ? 'toi' : players.find(p => p.id === pid)?.name || 'l\'autre');
   const Name = pid => (pid === me.id ? 'Toi' : players.find(p => p.id === pid)?.name || 'L\'autre');
-  useEffect(() => { setText(''); if (tv && step === 1) setIdeas([0, 1, 2].map(() => suggestion(tv.kind, { rel: G.rel }))); }, [r, step]); // eslint-disable-line react-hooks/exhaustive-deps
+  const hot = L.game === 'avhot';
+  const idea = kind => suggestion(kind, hot ? { hot: true, level: ['doux', 'intime', 'audacieux'][pub.tier ?? 0] } : { rel: G.rel });
+  useEffect(() => { setText(''); if (tv && step === 1) setIdeas([0, 1, 2].map(() => idea(tv.kind))); }, [r, step, pub.tier]); // eslint-disable-line react-hooks/exhaustive-deps
   const total = L.deadline_at ? L.deadline_at - L.opened_at : 0;
   const left = L.deadline_at ? Math.max(0, L.deadline_at - now) : 0;
   const late = L.deadline_at && now > L.deadline_at + GRACE;
@@ -857,10 +871,10 @@ function TruthOpen({ G, L, C, r, players, me, others, act, busy, now, top, score
     body = tv?.writer !== me.id || doneMine ? <>{surprise}{waitCard(doneMine ? 'Défi envoyé. Suspense…' : `${Name(tv?.writer)} écrit ${tv?.doers?.includes(me.id) ? 'ton' : 'le'} défi (${tv?.duel ? 'duel' : KIND[tv?.kind]?.toLowerCase()})…`)}</> : (
       <form className="lv-open" onSubmit={e => { e.preventDefault(); if (text.trim().length >= 5) send({ text }); }}>
         {surprise}
-        <label><span>{tv.kind === 'action' ? `Écris une action pour ${name(tv.doers[0])} (avec une photo comme preuve)` : `Écris une vérité pour ${tv.duel ? 'vous deux' : name(tv.doers[0])}`}</span>
+        <label><span>{tv.kind === 'action' ? `Écris une action pour ${name(tv.doers[0])} (avec une photo comme preuve${hot ? ', toujours habillé(e)' : ''})` : `Écris une vérité pour ${tv.duel ? 'vous deux' : name(tv.doers[0])}`}</span>
           <textarea className="field" rows={3} maxLength={200} value={text} onChange={e => setText(e.target.value)} placeholder="Ton défi…" /></label>
         <div className="lv-ideas">{ideas.map((x, k) => <button type="button" key={k} className="chip" onClick={() => setText(x)}>{x}</button>)}</div>
-        <button type="button" className="link" onClick={() => setIdeas([0, 1, 2].map(() => suggestion(tv.kind, { rel: G.rel })))}>Autres idées</button>
+        <button type="button" className="link" onClick={() => setIdeas([0, 1, 2].map(() => idea(tv.kind)))}>Autres idées</button>
         <button className="btn full" disabled={busy || late || text.trim().length < 5}>Envoyer le défi</button>
       </form>
     );
@@ -877,6 +891,7 @@ function TruthOpen({ G, L, C, r, players, me, others, act, busy, now, top, score
         <div className="lv-consent">
           <button className="link" disabled={busy} onClick={() => send({ pass: true })}>Passer (0 point)</button>
           {pub.jokers > 0 && <button className="link" disabled={busy} onClick={() => act('joker')}>Joker : un autre défi</button>}
+          {hot && L.canLower && <button className="link" disabled={busy} onClick={() => act('lower')}>Baisser l'intensité</button>}
         </div>
       </>
     );
@@ -896,7 +911,8 @@ function TruthOpen({ G, L, C, r, players, me, others, act, busy, now, top, score
       );
     });
   }
-  return <div className={'room lv' + (final ? ' lv-final' : '')}>{top}{scoreBar}{head}{body}</div>;
+  const lower = hot && L.canLower && step !== 2 && <div className="lv-consent"><button className="link" disabled={busy} onClick={() => act('lower')}>Baisser l'intensité</button></div>;
+  return <div className={'room lv' + (final ? ' lv-final' : '')}>{top}{scoreBar}{head}{body}{lower}</div>;
 }
 
 function TruthReveal({ res, players, me, nameOf }) {

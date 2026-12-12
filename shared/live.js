@@ -457,7 +457,7 @@ RULES.truth = {
     }
     if (s === 2) {
       const tv = tvOf(st, r), w = ans(1, tv.writer);
-      const list = TV_FALLBACK[tv.kind];
+      const list = RULES[st.game].fallback ? RULES[st.game].fallback(st, r, tv.kind) : TV_FALLBACK[tv.kind];
       const prompt = w ? w.text : list[Math.floor(seeded(st.seed, r * 10 + 3 + (tv.retries || 0)) * list.length)];
       return { ...st, tv: { ...st.tv, [r]: { ...tv, prompt, wrote: !!w } } };
     }
@@ -542,6 +542,52 @@ RULES.truth = {
     out.winner = duelWinner(st);
     return out;
   },
+};
+/* Action ou vérité coquin — même roulette, avec la limite d'intensité secrète de Tu préfères coquin :
+   chacun choisit sa limite au départ, la partie suit la plus douce, l'intensité monte au fil des tours
+   (doux, doux, intime, intime, audacieux, audacieux) sans jamais dépasser la limite. Chacun peut la baisser
+   à tout moment : si le défi en cours n'est pas encore relevé, il est réécrit au nouveau niveau.
+   Suggestif, jamais explicite ; les photos restent habillées. */
+const AV_PLAN = [0, 0, 1, 1, 2, 2];
+const AV_FALLBACK = [
+  { verite: ['Qu\'est-ce qui t\'a attiré(e) chez moi en premier ?', 'Quel est ton rendez-vous de rêve avec moi ?', 'Quel compliment rêves-tu que je te fasse ?', 'Quelle chanson mettrais-tu pour un slow avec moi ?'],
+    action: ['Envoie un selfie avec ton plus beau sourire, juste pour moi', 'Écris « je pense à toi » sur ta main et envoie la photo', 'Prends une photo de ta main posée sur ton cœur', 'Envoie une photo de l\'endroit où tu aimerais qu\'on se retrouve'] },
+  { verite: ['Quel détail de moi te reste en tête la nuit ?', 'Qu\'est-ce que tu n\'as encore jamais osé me dire ?', 'Qu\'est-ce qui te fait te sentir désiré(e) ?', 'Quel moment de nous voudrais-tu revivre, seconde par seconde ?'],
+    action: ['Envoie une photo de ton regard, en gros plan', 'Prends en photo tes lèvres qui envoient un bisou', 'Envoie une photo de ton parfum', 'Prends une photo de toi dans ta lumière préférée'] },
+  { verite: ['Quel geste de moi te donne immédiatement chaud ?', 'Quel mot, chuchoté par moi, te ferait fondre ?', 'Décris notre baiser parfait, sans détails crus.', 'Quelle tenue de moi te ferait perdre le fil de la conversation ?'],
+    action: ['Prends un selfie avec ton regard le plus charmeur', 'Envoie une photo de ta tenue préférée pour un date', 'Envoie une photo en noir et blanc de ton plus beau profil', 'Envoie un selfie miroir dans ton plus bel habit'] },
+];
+const avTier = (st, r) => st.roundTier?.[r] ?? 0;
+RULES.avhot = {
+  ...RULES.truth,
+  introMs: 40000,
+  onReady: RULES.wyrhot.onReady,
+  start: RULES.wyrhot.start,
+  onOpen: (st, r) => ({ ...st, roundTier: { ...(st.roundTier || {}), [r]: Math.min(AV_PLAN[r] ?? 2, st.cap ?? 0) } }),
+  fallback: (st, r, kind) => AV_FALLBACK[avTier(st, r)][kind],
+  actions: {
+    ...RULES.truth.actions,
+    lower(st, uid) {
+      if (st.phase === 'results' || st.phase === 'intro') return err(409, 'NOT_NOW', 'Pas maintenant.');
+      if ((st.cap ?? 0) === 0) return { state: st };
+      const cap = st.cap - 1, r = st.round, step = st.step || 0, tv = tvOf(st, r);
+      let next = { ...st, cap, lowered: (st.lowered || 0) + 1, ver: st.ver + 1 };
+      if (st.phase !== 'open' || avTier(st, r) <= cap) return { state: next };
+      next = { ...next, roundTier: { ...next.roundTier, [r]: cap } };
+      // défi déjà écrit mais pas encore relevé : on le réécrit au nouveau niveau (le joker n'est pas consommé)
+      const relevé = tv && tv.doers.some(d => st.ans[akey(r, 2, d)]);
+      if (step >= 1 && step <= 2 && tv && !relevé) {
+        const ans = { ...st.ans };
+        for (const p of st.players) { delete ans[akey(r, 1, p)]; delete ans[akey(r, 2, p)]; }
+        next = { ...next, ans, tv: { ...st.tv, [r]: { ...tv, prompt: null, retries: (tv.retries || 0) + 1 } }, step: 1, opened_at: null, deadline_at: null, rewind: true };
+      }
+      return { state: next };
+    },
+  },
+  pub(st, uid, get) { return { ...RULES.truth.pub(st, uid, get), tier: avTier(st, st.round) }; },
+  score(a) { return { ...RULES.truth.score(a), tier: avTier(a.st, a.r) }; },
+  title: (total, st) => (duelWinner(st) ? 'Le plus brûlant' : 'Égalité parfaite'),
+  extra(st) { return { ...RULES.truth.extra(st), lowered: st.lowered || 0 }; },
 };
 // celui qui valide le défi relevé par d : l'auteur du défi, ou l'autre joueur en duel
 function validatorOf(st, tv, d) { return tv.duel ? tv.doers.find(x => x !== d) : tv.writer; }

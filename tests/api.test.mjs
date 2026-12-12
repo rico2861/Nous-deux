@@ -279,29 +279,21 @@ test('trouver un partenaire : partie publique, places limitées, recommandations
   assert.ok(!(await call('P2', '/lobby')).d.open.some(x => x.id === priv.id));
 });
 
-test('Action ou vérité coquin (moteur à tour de rôle) : choix, question écrite, réponse, réaction, tour suivant, et fin', async () => {
+test('Action ou vérité coquin en direct : réservé aux adultes, limite secrète, idées et défis au palier de la partie', async () => {
   await call('A', '/profile/adult', { confirm: true }); await call('B', '/profile/adult', { confirm: true });
-  const id = (await call('A', '/games', { mode: 'avhot' })).d.game.id;
-  await call('B', `/games/${id}/join`, {});
-  let d = (await call('A', `/games/${id}`)).d;
-  const r0 = d.duel.rounds[0], names = { [d.players[0].id]: 'A', [d.players[1].id]: 'B' };
-  const T = names[r0.target], K = names[r0.asker];
-  assert.equal(r0.status, 'choose');
-  assert.equal((await call(K, `/games/${id}/turn`, { action: 'choose', choice: 'verite' })).s, 403, 'seule la personne dont c\'est le tour choisit');
-  await call(T, `/games/${id}/turn`, { action: 'choose', choice: 'verite' });
-  await call(K, `/games/${id}/turn`, { action: 'prompt', text: 'Ton plus grand rêve ?' });
-  await call(T, `/games/${id}/turn`, { action: 'answer', text: 'Voyager avec toi' });
-  d = (await call(K, `/games/${id}/turn`, { action: 'react', reaction: 'love' })).d;
-  assert.equal(d.duel.rounds[0].answer.text, 'Voyager avec toi');
-  const r1 = d.duel.rounds[1];
-  assert.equal(names[r1.target], K, 'à l\'autre de choisir');
-  await call(K, `/games/${id}/turn`, { action: 'choose', choice: 'action' });
-  await call(T, `/games/${id}/turn`, { action: 'prompt', text: 'Ta plus belle grimace' });
-  assert.equal((await call(K, `/games/${id}/turn`, { action: 'answer', text: 'fait' })).s, 400, 'une action se prouve en photo');
-  await call(K, `/games/${id}/turn`, { action: 'answer', pass: true });
-  d = (await call(T, `/games/${id}/turn`, { action: 'react' })).d;
-  assert.equal(d.duel.stats[d.players.find(p => names[p.id] === K).id].passes, 1, 'le tour passé se voit');
-  assert.equal((await call('A', `/games/${id}/turn`, { action: 'end' })).d.game.status, 'done');
+  const id = (await call('A', '/games', { mode: 'avhot', maxPlayers: 2 })).d.game.id;
+  assert.equal((await call('C', `/games/${id}/join`, {})).d.code, 'adult_required', 'sans confirmation d\'âge, impossible de rejoindre');
+  const j = (await call('B', `/games/${id}/join`, {})).d;
+  assert.equal(j.live.game, 'avhot'); assert.equal(j.game.qs.length, 6); assert.equal(j.duel, undefined);
+  const act = (w, type, payload) => call(w, `/games/${id}/action`, { action_id: crypto.randomUUID(), type, payload });
+  assert.equal((await act('A', 'ready', {})).s, 400, 'limite obligatoire');
+  await act('A', 'ready', { level: 'intime' });
+  const r = (await act('B', 'ready', { level: 'audacieux' })).d;
+  assert.equal(JSON.stringify(r).includes('"levels"'), false, 'les limites restent secrètes');
+  assert.equal(r.live.myLevel, 2); assert.equal(r.live.canLower, true); assert.equal(r.live.pub.tier, 0, 'on commence doux');
+  const lw = (await act('B', 'lower')).d.live;
+  assert.equal(lw.canLower, false, 'baisser une fois ramène la partie au palier doux');
+  assert.equal((await act('C', 'lower')).s, 403, 'un inconnu ne peut rien changer');
 });
 
 test('questions écrites par les joueurs : réponses cachées puis révélation', async () => {
