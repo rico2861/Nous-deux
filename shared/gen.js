@@ -2,6 +2,7 @@
    de combinaisons (modèles × listes), sans répéter celles qu'un joueur a déjà vues.
    Partagé entre le serveur (création des parties) et le navigateur (suggestions « Au hasard »). */
 
+import { wylQ, neverQ, whoQ, numQ, flagQ, hotPair, veriteQ, actionQ, photoQ, askQ, flirtQ, hotActionQ, hotVeriteQ, syncItem, knowItem } from './bank.js';
 const R = a => a[Math.floor(Math.random() * a.length)];
 const shuffle = a => { const b = a.slice(); for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; } return b; };
 const sample = (a, k) => shuffle(a).slice(0, k);
@@ -77,9 +78,9 @@ const KNOW = SYNC.map(([q, o]) => [q.replace('Notre', 'Mon').replace('notre', 'm
   ['Mon plat préféré ?', L.plats], ['Ma destination de rêve ?', L.villes], ['Mon genre de musique ?', L.musiques], ['Mon genre de film ?', L.films], ['Mon animal préféré ?', L.animaux], ['Ma boisson préférée ?', L.boissons], ['Mon dessert préféré ?', L.desserts], ['Le moment que je préfère ?', L.moments], ['Mon super-pouvoir rêvé ?', L.superpouvoirs], ['Le cadeau qui me ferait le plus plaisir ?', L.cadeaux],
 ]);
 const FID = {
-  qui: [['Ton ex', 0], ['Un(e) collègue très charmant(e)', 0], ['Un(e) inconnu(e) sur Instagram', 0], ['Le/la meilleur(e) ami(e) de ton amour', 1], ['Ton premier amour', 0], ['Un(e) ancien(ne) crush', 0]],
-  quoi: ['t\'écrit « tu me manques »', 'te propose un verre en tête-à-tête', 'te dit que tu es magnifique sur ta dernière photo', 'te demande si tu es vraiment heureux(se) en couple', 'te propose de « juste discuter » ce soir', 'te fait une déclaration'],
-  quand: ['à minuit', 'pendant que vous dînez à deux', 'pendant un voyage sans ton amour', 'le jour de votre anniversaire', 'après une dispute avec ton amour', 'un dimanche matin'],
+  qui: [['Ton ex', 0], ['Un(e) collègue très charmant(e)', 0], ['Un(e) inconnu(e) sur Instagram', 0], ['Le/la meilleur(e) ami(e) de ton amour', 1], ['Ton premier amour', 0], ['Un(e) ancien(ne) crush', 0], ['Ton/ta chef(fe)', 0], ['Un(e) ami(e) d\'enfance', 0], ['Une personne rencontrée en soirée', 0], ['Un(e) voisin(e) très séduisant(e)', 0], ['Un(e) camarade de sport', 0], ['Une star que tu adores', 0]],
+  quoi: ['t\'écrit « tu me manques »', 'te propose un verre en tête-à-tête', 'te dit que tu es magnifique sur ta dernière photo', 'te demande si tu es vraiment heureux(se) en couple', 'te propose de « juste discuter » ce soir', 'te fait une déclaration', 't\'envoie un cœur sur une vieille photo', 'te propose un week-end « entre amis »', 'te demande ton numéro', 'veut te raconter un secret en privé', 'te propose de te raccompagner', 't\'invite à danser'],
+  quand: ['à minuit', 'pendant que vous dînez à deux', 'pendant un voyage sans ton amour', 'le jour de votre anniversaire', 'après une dispute avec ton amour', 'un dimanche matin', 'pendant une soirée sans ton amour', 'au travail', 'pendant les vacances', 'quand ton amour est en voyage'],
   rep: [['Je montre le message à mon amour et je réponds poliment non', 3], ['Je refuse clairement et je mets de la distance', 3], ['Je réponds gentiment sans en parler', 1], ['Je laisse la conversation continuer, par curiosité', 0], ['J\'ignore le message', 2]],
 };
 const COMPLI = ['ma personnalité', 'mon sourire', 'mon regard', 'ma façon de parler', 'ma façon de m\'habiller', 'ma voix', 'mon humour', 'ma façon de prendre soin des autres', 'mon courage', 'ma façon de danser', 'mes mains', 'ma façon de rire', 'mon intelligence', 'ma cuisine', 'ma patience', 'ma façon de t\'écouter', 'mes rêves', 'ma famille', 'mon style', 'ma façon de t\'embrasser', 'ma façon de te regarder', 'ma persévérance', 'mon odeur', 'ma façon de t\'aimer'];
@@ -125,24 +126,20 @@ const RIDDLES = [["Plus j'ai de gardiens, moins je suis gardé. Qui suis-je ?", 
 /* ------------------------------------------------------------------ générateurs ------------------------------------------------------------------ */
 const G = {
   tot: () => { const [c, label] = R(TOT_CATS), [a, b] = pair(L[c]); return { q: `${label} : ${a} ou ${b} ?`, o: [a, b] }; },
-  wyl: () => {
-    const t = R(['devenir', 'habitude', 'limite']); const x = R(WYL[t]);
-    const q = t === 'devenir' ? `Tu m'aimerais encore si je devenais ${x} ?` : t === 'habitude' ? `Tu m'aimerais encore si je ${x} ?` : `Tu m'aimerais encore si je ${x} ?`;
-    return { q, o: ['Oui, évidemment', 'Oui… mais avec des questions', 'Honnêtement, non'] };
-  },
-  flag: () => ({ q: `${R(FLAG.sujets)} ${R(FLAG.actes)}${R(FLAG.contextes)}.`, o: ['Green flag', 'Red flag', 'Ça dépend'] }),
-  never: () => ({ q: `Je n'ai jamais… ${R(NEVER)}`, o: ['Je l\'ai déjà fait', 'Jamais'] }),
-  sync: () => { const [q, pool] = R(SYNC); return { q, o: sample(pool, Math.min(4, pool.length)) }; },
-  know: () => { const [q, pool] = R(KNOW); return { q, o: sample(pool, Math.min(4, pool.length)) }; },
-  guessnum: () => ({ q: `Sur 10, à quel point j'aime ${R(NUMS)} ?`, o: ['1 à 2', '3 à 4', '5 à 6', '7 à 8', '9 à 10'] }),
-  who: () => { const t = R(['plus', 'plus', 'premier', 'serait']); return { q: t === 'plus' ? `Qui de nous deux est le plus ${R(WHO.plus)} ?` : t === 'premier' ? `Qui ${R(WHO.premier)} en premier ?` : `Qui serait le premier à ${R(WHO.serait)} ?`, o: null }; },
+  wyl: () => ({ q: wylQ(), o: ['Oui, évidemment', 'Oui… mais avec des questions', 'Honnêtement, non'] }),
+  flag: () => ({ q: flagQ(), o: ['Green flag', 'Red flag', 'Ça dépend'] }),
+  never: () => ({ q: neverQ(), o: ['Je l\'ai déjà fait', 'Jamais'] }),
+  sync: () => (Math.random() < .1 ? (([q, pool]) => ({ q, o: sample(pool, Math.min(4, pool.length)) }))(R(SYNC)) : syncItem()),
+  know: () => (Math.random() < .1 ? (([q, pool]) => ({ q, o: sample(pool, Math.min(4, pool.length)) }))(R(KNOW)) : knowItem()),
+  guessnum: () => ({ q: numQ(), o: ['1 à 2', '3 à 4', '5 à 6', '7 à 8', '9 à 10'] }),
+  who: () => ({ q: whoQ(), o: null }),
   riddle: () => { if (Math.random() < 0.35) { const [q, o, ok] = R(RIDDLES); return { q, o, ok }; } return riddleGen(); },
   fid: () => { const [qui] = R(FID.qui), rep = sample(FID.rep, 4); return { q: `${qui} ${R(FID.quoi)} ${R(FID.quand)}. Tu fais quoi ?`, o: rep.map(r => r[0]), p: rep.map(r => r[1]) }; },
   compli: () => ({ q: `Un compliment sincère sur ${R(COMPLI)}`, o: null }),
   emoji: () => ({ q: `Raconte en emojis : ${R(EMOJI)}`, o: null, tag: 'Seulement des emojis' }),
   blind: () => ({ q: `La chanson ${R(BLIND)} (titre et artiste)`, o: null }),
   flirt: () => ({ q: R(FLIRT), o: null, tag: 'Flirt' }),
-  wyrhot: () => { const [a, b] = Math.random() < .6 ? R(HOT_PAIRS) : pair(['Un massage', 'Un bain moussant à deux', 'Un slow', 'Un dîner aux chandelles', 'Un baiser surprise', 'Une nuit à l\'hôtel', 'Un vocal séduisant', 'Un rendez-vous mystère', 'Un câlin interminable', 'Une danse collée-serrée']); return { q: `Tu préfères… ${low(a)} ou ${low(b)} ?`, o: [a, b] }; },
+  wyrhot: () => (Math.random() < .2 ? (([a, b]) => ({ q: `Tu préfères… ${low(a)} ou ${low(b)} ?`, o: [a, b] }))(R(HOT_PAIRS)) : hotPair()),
   mash: null, // plan de soirée : catégories dans l'ordre, options tirées au hasard (voir planMash)
 };
 const MASH = [['On mange où ?', ['Restaurant chic', 'Street food', 'Cuisine maison', 'Pique-nique', 'Food truck', 'Restaurant haïtien', 'Sushi bar', 'Barbecue']], ['L\'activité ?', L.activites], ['Le dessert ?', L.desserts], ['La musique de la soirée ?', L.musiques], ['La tenue ?', ['Très chic', 'Décontractée', 'Assortie', 'Pyjama', 'Tout en blanc', 'Style années 90']], ['On y va comment ?', ['En voiture', 'À pied', 'À moto', 'En taxi', 'En tap-tap', 'À vélo']], ['La fin de soirée ?', L.soirees], ['Le budget ?', ['Gratuit', 'Petit', 'Moyen', 'On se fait plaisir']]];
@@ -151,13 +148,13 @@ const MASH = [['On mange où ?', ['Restaurant chic', 'Street food', 'Cuisine mai
 export const COUNT = { tot: 12, riddle: 8, flirt: 8, compli: 6, emoji: 6, blind: 6, fid: 8, mash: 8 };
 
 /* génère n questions uniques pour un jeu, en évitant les clés déjà vues ; mélange avec la liste fixe du jeu */
-export const itemKey = it => qkey(it.q + '|' + (it.o ? it.o.join('|') : ''));
+export const itemKey = it => qkey(it.q);
 export function generate(mode, base, n, seen = new Set()) {
   if (mode === 'mash') return MASH.map(([q, pool]) => ({ q, o: sample(pool, 4) }));
   const fn = G[mode];
   const fixed = (base || []).filter(Boolean);
   const out = [], keys = new Set();
-  const key = it => qkey(it.q + '|' + (it.o ? it.o.join('|') : ''));
+  const key = it => qkey(it.q);
   const push = it => { const k = key(it); if (keys.has(k)) return false; keys.add(k); out.push(it); return true; };
   // d'abord des questions jamais vues, puis on autorise les déjà vues si le stock est épuisé
   for (const allowSeen of [false, true]) {
@@ -195,11 +192,11 @@ const SPICY = {
 
 /* idée au hasard pour un tour de jeu (action, vérité, défi photo, question libre, question à choix) */
 export function suggestion(kind, { hot = false, mode, level } = {}) {
-  if (hot && level && SPICY[kind]?.[level]) return R(SPICY[kind][level]);
-  if (kind === 'verite') return Math.random() < .3 ? (([p, xs]) => p + R(xs) + (p.startsWith('Raconte') ? '.' : ' ?'))(R(VERITE_T)) : R(hot && Math.random() < .6 ? PROMPTS.verite_hot : PROMPTS.verite);
-  if (kind === 'action') return R(hot && Math.random() < .6 ? PROMPTS.action_hot : PROMPTS.action);
-  if (kind === 'photo') return Math.random() < .3 ? (([p, xs]) => p + R(xs))(R(PHOTO_T)) : R(PROMPTS.photo);
-  if (kind === 'ask') return hot ? R(FLIRT) : Math.random() < .25 ? (([p, xs]) => p + R(xs) + ' ?')(R(ASK_T)) : R(PROMPTS.ask);
+  const lv = level || 'intime';
+  if (kind === 'verite') return hot ? hotVeriteQ(lv) : (Math.random() < .15 ? R(PROMPTS.verite) : veriteQ());
+  if (kind === 'action') return hot ? hotActionQ(lv) : (Math.random() < .15 ? R(PROMPTS.action) : actionQ());
+  if (kind === 'photo') return Math.random() < .15 ? R(PROMPTS.photo) : photoQ();
+  if (kind === 'ask') return hot ? flirtQ(level || 'doux') : (Math.random() < .1 ? R(PROMPTS.ask) : askQ(() => G.tot().q.replace(/^[^:]+ : /, 'Plutôt ')));
   if (kind === 'match') { const f = G[mode] && mode !== 'who' ? G[mode] : G.sync; const it = f(); return { q: it.q, o: it.o || [] }; }
   return '';
 }

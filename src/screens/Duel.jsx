@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { MODE } from '../../shared/content.js';
 import { suggestion, LEVELS } from '../../shared/gen.js';
-import { api, burst, useToast, Avatar, Icon } from '../lib.jsx';
+import { api, burst, useToast, Avatar, Icon, store } from '../lib.jsx';
 import { PhotoPicker, Photo } from '../components/Photo.jsx';
 
 /* Jeux à tour de rôle : Action ou vérité, Défi photo, Pose-moi une question, questions perso.
@@ -82,7 +82,7 @@ export default function Duel({ id, view, me, apply, top, onOpen, onExit }) {
       </div>
       {!done && cur && (
         <div className="duel-act" key={cur.n + cur.status}>
-          <Step r={cur} v={v} me={me} hot={hot} mode={G.mode} players={players} name={name} Name={Name} busy={busy} act={act} sendPhoto={sendPhoto} mine={myMove(cur)} />
+          <Step r={cur} v={v} me={me} hot={hot} mode={G.mode} players={players} name={name} Name={Name} busy={busy} act={act} sendPhoto={sendPhoto} mine={myMove(cur)} used={duel.rounds.map(x => x.prompt).filter(Boolean)} />
           <EndLink onEnd={() => act({ action: 'end' })} />
         </div>
       )}
@@ -141,7 +141,7 @@ function RoundCard({ r, v, me, players, Name }) {
 }
 
 /* ce qu'il faut faire maintenant */
-function Step({ r, v, me, hot, mode, players, name, Name, busy, act, sendPhoto, mine }) {
+function Step({ r, v, me, hot, mode, players, name, Name, busy, act, sendPhoto, mine, used }) {
   const [text, setText] = useState('');
   const [opts, setOpts] = useState(['', '']);
   const [pass, setPass] = useState(false);
@@ -150,7 +150,13 @@ function Step({ r, v, me, hot, mode, players, name, Name, busy, act, sendPhoto, 
   const [level, setLevel] = useState('intime');
   const sug = (lv = level) => (v === 'match' ? suggestion('match', { mode }) : suggestion(kind === 'action' ? 'action' : kind === 'verite' ? 'verite' : kind, { hot, level: hot ? lv : undefined }));
   const fill = x => { if (v === 'match') { setText(x.q); if (!isWho) setOpts(x.o.slice(0, 4).concat(x.o.length < 2 ? [''] : [])); } else setText(x); };
-  const three = (lv = level) => { const out = [], seen = new Set(); for (let t = 0; t < 12 && out.length < 3; t++) { const x = sug(lv), k = typeof x === 'string' ? x : x.q; if (!seen.has(k)) { seen.add(k); out.push(x); } } return out; };
+  // jamais deux fois la même idée : ni dans cette partie, ni parmi les dernières idées montrées sur cet appareil
+  const three = (lv = level) => {
+    const out = [], seen = new Set([...(used || []), ...store.get('nd-ideas', [])]);
+    for (let t = 0; t < 60 && out.length < 3; t++) { const x = sug(lv), k = typeof x === 'string' ? x : x.q; if (!seen.has(k)) { seen.add(k); out.push(x); } }
+    store.set('nd-ideas', [...store.get('nd-ideas', []), ...out.map(x => (typeof x === 'string' ? x : x.q))].slice(-600));
+    return out;
+  };
   const [ideas, setIdeas] = useState(() => (r.status === 'prompt' ? three() : []));
   const roll = () => { const n = three(); setIdeas(n); fill(n[0]); };
   const wait = msg => <div className="turn-wait"><span className="typing"><i /><i /><i /></span><p>{msg}</p></div>;
