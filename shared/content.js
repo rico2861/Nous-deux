@@ -17,6 +17,10 @@ export const MODES=[
  ].map(([q,o])=>C(q,o))},
  {id:'guessnum',t:'Devine le chiffre',s:'Sur 10, à quel point… Donne ta note, puis devine celle de l\'autre.',k:'know',sc:'know',m:'10',c:'#e0f2e9',trend:1,items:["Sur 10, à quel point j'aime les surprises ?","Sur 10, à quel point j'aime danser ?","Sur 10, à quel point j'aime cuisiner ?","Sur 10, à quel point j'aime les films d'horreur ?","Sur 10, à quel point j'aime me lever tôt ?","Sur 10, à quel point j'aime voyager ?","Sur 10, à quel point je suis câlin(e) ?","Sur 10, à quel point je suis jaloux(se) ?","Sur 10, à quel point je suis têtu(e) ?","Sur 10, à quel point j'aime les réseaux sociaux ?"].map(q=>C(q,["1 à 2","3 à 4","5 à 6","7 à 8","9 à 10"]))},
  {id:'f54321',t:'5, 4, 3, 2, 1',s:'5 choses que tu aimes, 4 souvenirs, 3 rêves… Un compte à rebours plein de tendresse.',k:'text',order:1,m:'54',c:'#fbe2f0',trend:1,items:[["5","Écris 5 choses que tu aimes chez moi."],["4","Raconte 4 souvenirs préférés de nous deux."],["3","Cite 3 endroits où tu veux aller avec moi."],["2","Dis 2 choses que tu aimerais qu'on fasse plus souvent."],["1","Dis 1 chose que tu ne m'as encore jamais dite."]].map(([t,q])=>C(q,null,{tag:t}))},
+ {id:'photo',t:'Défi photo',s:'Chacun envoie une photo selon le défi, puis vous découvrez celles de l\'autre. Fun, tendre, jamais déplacé.',k:'photo',m:'PH',c:'#dbeafe',items:["Ce que tu vois en ce moment","Ton meilleur selfie grimace","Ton plat ou ta boisson du moment","Un objet qui te fait penser à moi","Ta tenue du jour","Le coin où tu te sens le mieux chez toi","Un souvenir de nous deux (photo ou capture)","Ton plus beau sourire"].map(q=>C(q,null,{tag:'Défi photo'}))},
+ {id:'flirt',t:'Flirt entre crush',s:'Pour deux personnes qui se plaisent : des questions qui font rougir, sans jamais être vulgaires.',k:'text',m:'FL',c:'#ffd6e0',adult:1,items:["Qu'est-ce qui t'a attiré(e) chez moi en premier ?","Décris-moi en trois mots, version séduisante.","À quel moment as-tu eu le plus envie de m'embrasser ?","Si on avait un rendez-vous ce soir, tu porterais quoi ?","Quel compliment tu n'as jamais osé me faire ?","Le détail chez moi qui te fait craquer ?","Écris-moi le message de drague que tu m'enverrais à minuit.","Où rêverais-tu qu'on se retrouve, rien que nous deux ?"].map(q=>C(q,null,{tag:'Flirt'}))},
+ {id:'avhot',t:'Action ou vérité coquin',s:'La version épicée : confidences qui chauffent et défis séduisants. Réservé aux adultes.',k:'text',m:'AC',c:'#ffd9d9',adult:1,items:[["Vérité","Quel est ton rendez-vous de rêve, le plus romantique possible ?"],["Vérité","Où aimerais-tu recevoir un baiser surprise ?"],["Action","Envoie-moi un message vocal avec ta voix la plus séduisante, puis écris « fait »."],["Vérité","Qu'est-ce que je fais qui te rend fou ou folle ?"],["Action","Écris trois choses que tu ferais pendant un slow avec moi."],["Vérité","Quelle tenue préfères-tu sur moi ?"],["Action","Décris notre baiser parfait, avec tous les détails."],["Vérité","L'endroit le plus inattendu où tu as eu envie de m'embrasser ?"],["Action","Invente-moi un surnom coquin et explique pourquoi."],["Vérité","Qu'est-ce qui te fait le plus craquer chez moi ?"]].map(([t,q])=>C(q,null,{tag:t}))},
+ {id:'wyrhot',t:'Tu préfères… version coquine',s:'Des choix qui font monter la température. Êtes-vous sur la même longueur d\'onde ?',k:'choice',sc:'agree',m:'TP',c:'#fde2ec',adult:1,items:[["Un massage","Un bain à deux"],["Un baiser dans le cou","Un baiser sur la main"],["Un slow collé-serré","Une danse endiablée"],["Un dîner aux chandelles","Une nuit à la belle étoile"],["Un message coquin en pleine journée","Un mot doux caché dans ta poche"],["Te faire séduire","Séduire"],["Un week-end surprise","Une nuit à l'hôtel"],["Un câlin sous la couette","Un câlin sous la pluie"],["Un regard qui en dit long","Des mots qui font rougir"],["Une tenue élégante","Une tenue décontractée et sexy"]].map(([a,b])=>C('Tu préfères… '+a.toLowerCase()+' ou '+b.toLowerCase()+' ?',[a,b]))},
  {id:'fid',t:'Test de fidélité',s:'Ex qui écrit à minuit, collègue trop charmant. Score de fidélité et de confiance pour chacun.',k:'choice',sc:'fid',m:'F',c:'#ffd0c9',hot:1,items:[
   ["Ton ex t'écrit « tu me manques » à minuit. Tu fais quoi ?",[["Je le dis à mon amour et je bloque",3],["Je réponds poliment que je suis en couple",2],["Je ne réponds pas, mais je garde ça pour moi",1],["Je réponds et on discute un peu",0]]],
   ["Quelqu'un de très attirant te fait du charme en soirée.",[["Je coupe court, je suis pris(e)",3],["Je souris, mais je reste distant(e)",2],["Je laisse faire, ça flatte",1],["Je joue le jeu, ce n'est que du flirt",0]]],
@@ -83,15 +87,17 @@ export const MODES=[
   ["Plus tu en prends, plus tu en laisses derrière toi.",["Des pas","Des photos","Du temps","Des souvenirs"],0]
  ].map(([q,o,c])=>C(q,o,{ok:c}))}
 ];
+export const isAdult=mode=>!!(MODE[mode]&&MODE[mode].adult);
 export const MODE=Object.fromEntries(MODES.map(m=>[m.id,m]));
 export const range=n=>Array.from({length:n},(_,i)=>i);
 export const itemOf=(g,i)=>MODE[g.mode].items[g.qs[i]];
 export function pickQs(mode){const m=MODE[mode],n=Math.min(m.k==='text'?8:10,m.items.length),idx=range(m.items.length);if(m.order)return idx;for(let i=idx.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[idx[i],idx[j]]=[idx[j],idx[i]]}return idx.slice(0,n)}
 /* texte lisible d'une réponse */
-export function labelOf(g,pl,i,v){const m=MODE[g.mode],it=itemOf(g,i);if(v==null)return'';if(m.k==='text')return String(v);if(m.k==='who'){const p=pl.find(x=>x.id===v);return p?p.name:'Quelqu\'un'}if(m.k==='know')return it.o[v.s];return it.o[v]}
+export function labelOf(g,pl,i,v){const m=MODE[g.mode],it=itemOf(g,i);if(v==null)return'';if(m.k==='text')return String(v);if(m.k==='photo')return v.caption||'Photo envoyée';if(m.k==='who'){const p=pl.find(x=>x.id===v);return p?p.name:'Quelqu\'un'}if(m.k==='know')return it.o[v.s];return it.o[v]}
 /* vérifie qu'une réponse a la bonne forme pour la question */
 export function validAnswer(g,i,v,pl){const m=MODE[g.mode],it=itemOf(g,i);if(!it)return false;
  if(m.k==='text')return typeof v==='string'&&v.trim().length>0&&v.length<=600;
+ if(m.k==='photo')return !!v&&typeof v==='object'&&typeof v.media==='string'&&/^m_[A-Za-z0-9_-]{8,40}$/.test(v.media)&&(v.caption==null||(typeof v.caption==='string'&&v.caption.length<=140));
  if(m.k==='who')return typeof v==='string'&&pl.some(p=>p.id===v);
  if(m.k==='know')return v&&Number.isInteger(v.s)&&Number.isInteger(v.g)&&v.s>=0&&v.g>=0&&v.s<it.o.length&&v.g<it.o.length;
  return Number.isInteger(v)&&v>=0&&v<it.o.length}
@@ -100,7 +106,7 @@ const norm=s=>String(s).toLowerCase().replace(/[^a-z0-9à-ÿ]/g,'');
 export function compute(g,pl){
  const m=MODE[g.mode],N=g.qs.length,it=i=>itemOf(g,i);const out={pairs:[],per:[],headline:null,label:''};
  const H=(p,i)=>p.ans&&p.ans[i]!=null;
- if(pl.length<2||m.k==='q25')return out;
+ if(pl.length<2||m.k==='q25'||m.k==='photo')return out;
  for(let a=0;a<pl.length;a++)for(let b=a+1;b<pl.length;b++){
   let both=0,same=0;for(let i=0;i<N;i++)if(H(pl[a],i)&&H(pl[b],i)){both++;let x=pl[a].ans[i],y=pl[b].ans[i];
    if(m.k==='know'){x=x.s;y=y.s}if(m.k==='text'){x=norm(x);y=norm(y)}if(x===y)same++}

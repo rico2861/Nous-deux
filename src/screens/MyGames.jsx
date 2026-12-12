@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { MODE } from '../../shared/content.js';
-import { api, artOf, copyText, useToast, Icon, Avatar, usePages, Pager } from '../lib.jsx';
+import { api, artOf, copyText, useToast, Icon, Avatar, usePages, Pager, GameIcon } from '../lib.jsx';
 
 const STATUS = { lobby: ['En attente', 'wait'], play: ['En cours', 'live'], done: ['Terminée', 'done'] };
 const ROLES = [['all', 'Toutes'], ['mine', 'Lancées par moi'], ['invited', 'Reçues']];
@@ -48,7 +48,7 @@ export default function MyGames({ onOpen, goPlay }) {
         return (
           <div key={g.id} className="item game-row">
             <button className="row-main" onClick={() => onOpen(g.id)}>
-              <span className="ic" style={{ background: artOf(g.mode) }}>{MODE[g.mode].m}</span>
+              <span className="ic" style={{ background: artOf(g.mode) }}><GameIcon mode={g.mode} /></span>
               <span className="item-txt">
                 <b>{MODE[g.mode].t}</b>
                 <span className="muted">{who}</span>

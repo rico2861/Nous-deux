@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { MODE } from '../../shared/content.js';
-import { META, artOf, Icon } from '../lib.jsx';
+import { META, artOf, Icon, GameIcon } from '../lib.jsx';
 
 // Fenêtre « Règles du jeu » : but, déroulement, score. Se ferme avec Échap ou en touchant le fond.
 export default function Rules({ mode, onClose, onPlay }) {
@@ -18,7 +18,7 @@ export default function Rules({ mode, onClose, onPlay }) {
   return (
     <div className="modal-back" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="modal" role="dialog" aria-modal="true" aria-labelledby="rules-title" tabIndex={-1} ref={box}>
-        <div className="modal-art" style={{ background: artOf(mode) }}><span>{m.m}</span><button className="modal-x" onClick={onClose} aria-label="Fermer"><Icon.x /></button></div>
+        <div className="modal-art" style={{ background: artOf(mode) }}><GameIcon mode={mode} className="xl" /><button className="modal-x" onClick={onClose} aria-label="Fermer"><Icon.x /></button></div>
         <div className="modal-body">
           <span className="tag">{meta.cat}{m.trend && meta.cat !== 'Tendance' ? ' · Tendance' : ''}</span>
           <h2 id="rules-title" className="h2">Règles : {m.t}</h2>

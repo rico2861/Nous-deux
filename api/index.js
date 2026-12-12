@@ -6,10 +6,11 @@ import { q, one, all, hit, db } from '../lib/db.js';
 import { currentUser, setSession, clearSession, publicUser, roleOf, adminEmail, adminConfigured, toUser } from '../lib/auth.js';
 import { sendMail, templates, mailReady } from '../lib/mail.js';
 import { analyze, aiReady } from '../lib/ai.js';
-import { MODE, compute, titleFor, validAnswer, pickQs } from '../shared/content.js';
+import { MODE, compute, titleFor, validAnswer, pickQs, isAdult } from '../shared/content.js';
+import { putObject, deleteObject, signedUrl, localObject, sniff, PREFIX } from '../lib/storage.js';
 
-class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
-const fail = (s, m) => { throw new HttpError(s, m); };
+class HttpError extends Error { constructor(status, msg, code) { super(msg); this.status = status; this.code = code; } }
+const fail = (s, m, code) => { throw new HttpError(s, m, code); };
 const now = () => Date.now();
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
 const newToken = () => crypto.randomBytes(32).toString('base64url');
@@ -24,11 +25,11 @@ function json(res, status, data) {
   res.setHeader('Cache-Control', 'no-store');
   res.end(JSON.stringify(data));
 }
-async function readBody(req) {
+async function readBody(req, max = 50000) {
   if (req.body && typeof req.body === 'object') return req.body;
   if (typeof req.body === 'string') { try { return JSON.parse(req.body); } catch { return {}; } }
   let raw = '';
-  for await (const c of req) { raw += c; if (raw.length > 50000) fail(413, 'Requête trop grande.'); }
+  for await (const c of req) { raw += c; if (raw.length > max) fail(413, 'Requête trop grande.'); }
   try { return raw ? JSON.parse(raw) : {}; } catch { return {}; }
 }
 const str = (v, max, name, required = true) => {
@@ -76,12 +77,20 @@ async function register(req, res, b) {
   if (!b.consent) fail(400, 'Il faut accepter les conditions pour continuer.');
   if (adminEmail() && email === adminEmail()) fail(409, 'Cet email est réservé. Choisis-en un autre.');
   const id = 'u_' + crypto.randomBytes(9).toString('base64url');
-  const row = await one(
-    `insert into nous_deux.users (id, prenom, nom, email, city, hash, verified, role, created_at, pw_at)
-     values ($1, $2, $3, $4, $5, $6, true, 'user', $7, $7) on conflict (email) do nothing returning *`,
-    [id, prenom, nom, email, city, await bcrypt.hash(pw, 11), now()],
-  );
-  if (!row) fail(409, 'Un compte existe déjà avec cet email.');
+  const hash = await bcrypt.hash(pw, 11);
+  const base = prenom.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 14) || 'joueur';
+  let row = null;
+  for (let t = 0; t < 6 && !row; t++) {
+    const pseudo = base + '_' + crypto.randomInt(1000, 99999); // pseudo unique, modifiable dans le profil
+    try {
+      row = await one(
+        `insert into nous_deux.users (id, prenom, nom, email, city, hash, verified, role, pseudo, created_at, pw_at)
+         values ($1, $2, $3, $4, $5, $6, true, 'user', $7, $8, $8) on conflict (email) do nothing returning *`,
+        [id, prenom, nom, email, city, hash, pseudo, now()]);
+      if (!row) fail(409, 'Un compte existe déjà avec cet email.');
+    } catch (e) { if (e.code !== '23505') throw e; } // pseudo déjà pris : on en tire un autre
+  }
+  if (!row) fail(500, 'Réessaie.');
   const u = toUser(row);
   await setSession(req, res, u.id, !!b.remember);
   const mailed = await mailSafe(u.email, templates.welcome(u));
@@ -162,7 +171,7 @@ async function verify(req, res, params) {
 }
 
 /* ---------- parties ---------- */
-const toGame = r => r && { id: r.id, mode: r.mode, qs: r.qs, status: r.status, host: r.host, hostName: r.host_name, createdAt: r.created_at, startedAt: r.started_at, doneAt: r.done_at, secret: r.secret, result: r.result, nextId: r.next_id };
+const toGame = r => r && { id: r.id, mode: r.mode, qs: r.qs, status: r.status, host: r.host, hostName: r.host_name, createdAt: r.created_at, startedAt: r.started_at, doneAt: r.done_at, secret: r.secret, result: r.result, nextId: r.next_id, updatedAt: r.updated_at };
 async function loadGame(id) {
   if (!GID_RE.test(id)) fail(404, 'Partie introuvable.');
   const g = toGame(await one('select * from nous_deux.games where id = $1', [id]));
@@ -170,13 +179,19 @@ async function loadGame(id) {
   return g;
 }
 async function loadPlayers(id) {
-  return (await all('select user_id, name, joined_at, ans from nous_deux.players where game_id = $1 order by joined_at', [id]))
-    .map(r => ({ id: r.user_id, name: r.name, joinedAt: r.joined_at, ans: r.ans || {} }));
+  return (await all('select user_id, name, joined_at, ans, last_seen from nous_deux.players where game_id = $1 order by joined_at', [id]))
+    .map(r => ({ id: r.user_id, name: r.name, joinedAt: r.joined_at, ans: r.ans || {}, lastSeen: r.last_seen }));
+}
+// chaque changement fait avancer la version de la partie : les autres joueurs ne rechargent que si elle a bougé
+const touch = id => q('update nous_deux.games set updated_at = $2 where id = $1', [id, now()]);
+function needAdult(u, mode) {
+  if (isAdult(mode) && !u.adultAt && roleOf(u) !== 'admin') fail(403, 'Ce jeu est réservé aux adultes. Confirme que tu as 18 ans ou plus.', 'adult_required');
 }
 
 async function createGame(req, res, u, b) {
   await limit('create:' + u.id, 40, 3600);
   const m = MODE[b.mode]; if (!m) fail(400, 'Jeu inconnu.');
+  needAdult(u, m.id);
   const n = m.items.length;
   const qs = m.k === 'q25' ? [] : Array.isArray(b.qs) ? b.qs.filter(i => Number.isInteger(i) && i >= 0 && i < n) : [];
   if (m.k !== 'q25' && (!qs.length || qs.length > 12 || new Set(qs).size !== qs.length)) fail(400, 'Questions invalides.');
@@ -185,16 +200,17 @@ async function createGame(req, res, u, b) {
   for (let t = 0; t < 8 && !g; t++) {
     const id = 'ND-' + Array.from(crypto.randomBytes(5), x => A[x % A.length]).join('');
     g = toGame(await one(
-      `insert into nous_deux.games (id, mode, qs, status, host, host_name, created_at) values ($1, $2, $3::jsonb, 'lobby', $4, $5, $6)
+      `insert into nous_deux.games (id, mode, qs, status, host, host_name, created_at, updated_at) values ($1, $2, $3::jsonb, 'lobby', $4, $5, $6, $6)
        on conflict (id) do nothing returning *`, [id, m.id, JSON.stringify(qs), u.id, u.prenom, now()]));
   }
   if (!g) fail(500, 'Réessaie.');
-  await q('insert into nous_deux.players (game_id, user_id, name, joined_at) values ($1, $2, $3, $4)', [g.id, u.id, u.prenom, now()]);
+  await q('insert into nous_deux.players (game_id, user_id, name, joined_at, last_seen) values ($1, $2, $3, $4, $4)', [g.id, u.id, u.prenom, now()]);
   json(res, 201, await gameView(g, u));
 }
 
 // Ce que voit un joueur : les réponses des autres seulement pour les questions auxquelles il a déjà répondu.
 async function gameView(g, u) {
+  needAdult(u, g.mode); // jeux 18+ : même l'aperçu est réservé aux adultes confirmés
   const pl = await loadPlayers(g.id);
   const mine = pl.find(p => p.id === u.id);
   const isAdmin = roleOf(u) === 'admin';
@@ -204,7 +220,7 @@ async function gameView(g, u) {
     const answered = Object.keys(p.ans).map(Number);
     const ans = {};
     for (const i of answered) if (p.id === u.id || isAdmin || done || (mine && mine.ans[i] != null)) ans[i] = p.ans[i];
-    return { id: p.id, name: p.name, joinedAt: p.joinedAt, answered, ans };
+    return { id: p.id, name: p.name, joinedAt: p.joinedAt, answered, ans, online: now() - (p.lastSeen || 0) < 25000 };
   });
   const an = await one('select by_user, data, created_at from nous_deux.analyses where game_id = $1', [g.id]);
   const { secret, ...pub } = g; // le mot secret n'est jamais envoyé à celui qui doit deviner
@@ -235,7 +251,7 @@ async function needQ25(id, u) {
   return g;
 }
 async function finish(g, result) {
-  await q(`update nous_deux.games set status = 'done', done_at = $2, result = $3 where id = $1 and status <> 'done'`, [g.id, now(), result]);
+  await q(`update nous_deux.games set status = 'done', done_at = $2, result = $3, updated_at = $2 where id = $1 and status <> 'done'`, [g.id, now(), result]);
 }
 
 async function setSecret(req, res, u, id, b) {
@@ -244,7 +260,7 @@ async function setSecret(req, res, u, id, b) {
   if (g.status !== 'play') fail(409, 'La partie n\'a pas commencé.');
   const word = str(b.word, 40, 'Le mot');
   if (word.length < 2) fail(400, 'Choisis un mot d\'au moins 2 lettres.');
-  const r = await one('update nous_deux.games set secret = $2 where id = $1 and secret is null returning id', [id, word]);
+  const r = await one('update nous_deux.games set secret = $2, updated_at = $3 where id = $1 and secret is null returning id', [id, word, now()]);
   if (!r) fail(409, 'Le mot est déjà choisi.');
   json(res, 200, await gameView(await loadGame(id), u));
 }
@@ -263,7 +279,7 @@ async function ask(req, res, u, id, b) {
   const auto = kind === 'guess' && normWord(text) === normWord(g.secret);
   await q(`insert into nous_deux.moves (game_id, user_id, kind, text, answer, created_at, answered_at) values ($1, $2, $3, $4, $5, $6, $7)`,
     [id, u.id, kind, text, auto ? 'correct' : null, now(), auto ? now() : null]);
-  if (auto) await finish(g, 'guesser');
+  if (auto) await finish(g, 'guesser'); else await touch(id);
   json(res, 200, await gameView(await loadGame(id), u));
 }
 
@@ -276,6 +292,7 @@ async function reply(req, res, u, id, b) {
   const answer = String(b.answer || '');
   if (!(mv.kind === 'guess' ? GA : QA).includes(answer)) fail(400, 'Réponse invalide.');
   await q('update nous_deux.moves set answer = $2, answered_at = $3 where id = $1', [mv.id, answer, now()]);
+  await touch(id);
   if (answer === 'correct') await finish(g, 'guesser');
   else if ((await loadMoves(id)).length >= Q25_MAX) await finish(g, 'chooser');
   json(res, 200, await gameView(await loadGame(id), u));
@@ -298,26 +315,91 @@ async function rematch(req, res, u, id) {
   if (g.nextId) return json(res, 200, { id: g.nextId });
   const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const nid = 'ND-' + Array.from(crypto.randomBytes(5), x => A[x % A.length]).join('');
-  const claimed = await one('update nous_deux.games set next_id = $2 where id = $1 and next_id is null returning next_id', [id, nid]);
+  const claimed = await one('update nous_deux.games set next_id = $2, updated_at = $3 where id = $1 and next_id is null returning next_id', [id, nid, now()]);
   if (!claimed) return json(res, 200, { id: (await loadGame(id)).nextId });
   const pl = await loadPlayers(id);
   const q25 = MODE[g.mode].k === 'q25';
   const chooser = q25 ? (pl.find(p => p.id !== g.host) || { id: u.id, name: u.prenom }) : { id: u.id, name: u.prenom };
-  await q(`insert into nous_deux.games (id, mode, qs, status, host, host_name, created_at, started_at) values ($1, $2, $3::jsonb, 'play', $4, $5, $6, $6)`,
+  await q(`insert into nous_deux.games (id, mode, qs, status, host, host_name, created_at, started_at, updated_at) values ($1, $2, $3::jsonb, 'play', $4, $5, $6, $6, $6)`,
     [nid, g.mode, JSON.stringify(q25 ? [] : pickQs(g.mode)), chooser.id, chooser.name, now()]);
   for (const p of pl) await q('insert into nous_deux.players (game_id, user_id, name, joined_at) values ($1, $2, $3, $4) on conflict do nothing', [nid, p.id, p.name, p.id === chooser.id ? now() - 1 : now()]);
   json(res, 201, { id: nid });
 }
 
+/* ---------- photos (défi photo) ---------- */
+// Envoi + réponse en une seule requête (moins d'allers-retours). L'image est vérifiée, rangée sous une clé unique.
+async function uploadPhoto(req, res, u, id, b) {
+  await limit('upload:' + u.id, 40, 3600, 'Trop de photos envoyées. Réessaie plus tard.');
+  const g = await loadGame(id);
+  if (MODE[g.mode].k !== 'photo') fail(400, 'Ce jeu ne demande pas de photo.');
+  if (g.status !== 'play') fail(409, 'La partie n\'est pas en cours.');
+  const me = await one('select ans from nous_deux.players where game_id = $1 and user_id = $2', [id, u.id]);
+  if (!me) fail(403, 'Tu ne fais pas partie de cette partie.');
+  const i = Number(b.i);
+  if (!Number.isInteger(i) || i < 0 || i >= g.qs.length) fail(400, 'Défi invalide.');
+  if (me.ans?.[i] != null) fail(409, 'Tu as déjà répondu à ce défi.');
+  const m = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(String(b.data || ''));
+  if (!m) fail(400, 'Image invalide.');
+  const bytes = Buffer.from(m[2], 'base64');
+  if (bytes.length < 200 || bytes.length > 2_500_000) fail(413, 'Image trop lourde (2,5 Mo maximum).');
+  const mime = sniff(bytes);
+  if (!mime) fail(400, 'Seules les images JPEG, PNG ou WebP sont acceptées.');
+  const caption = typeof b.caption === 'string' ? b.caption.trim().slice(0, 140) : '';
+  const mid = 'm_' + crypto.randomBytes(12).toString('base64url');
+  const key = `${PREFIX}media/${id}/${u.id}/${mid}.${mime.split('/')[1]}`;
+  await putObject(key, bytes, mime);
+  await q('insert into nous_deux.media (id, game_id, user_id, q, key, mime, size, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8)', [mid, id, u.id, i, key, mime, bytes.length, now()]);
+  const value = caption ? { media: mid, caption } : { media: mid };
+  const r = await one(`update nous_deux.players set ans = ans || jsonb_build_object($3::text, $4::jsonb)
+     where game_id = $1 and user_id = $2 and not (ans ? $3::text) returning ans`, [id, u.id, String(i), JSON.stringify(value)]);
+  if (!r) { await deleteObject(key); await q('delete from nous_deux.media where id = $1', [mid]); fail(409, 'Tu as déjà répondu à ce défi.'); }
+  const { remaining } = await one(`select count(*)::int as remaining from nous_deux.players p, generate_series(0, $2::int - 1) k
+     where p.game_id = $1 and not (p.ans ? k::text)`, [id, g.qs.length]);
+  const { n } = await one('select count(*)::int as n from nous_deux.players where game_id = $1', [id]);
+  if (remaining === 0 && n > 1) await q(`update nous_deux.games set status = 'done', done_at = $2 where id = $1`, [id, now()]);
+  await touch(id);
+  json(res, 200, await gameView(await loadGame(id), u));
+}
+
+async function mediaRow(mid, u) {
+  if (!/^m_[A-Za-z0-9_-]{8,40}$/.test(mid)) fail(404, 'Photo introuvable.');
+  const row = await one('select * from nous_deux.media where id = $1', [mid]);
+  if (!row) fail(404, 'Photo introuvable.');
+  const member = await one('select 1 from nous_deux.players where game_id = $1 and user_id = $2', [row.game_id, u.id]);
+  if (!member && roleOf(u) !== 'admin') fail(403, 'Accès refusé.');
+  return row;
+}
+async function getMedia(req, res, u, mid) {
+  const row = await mediaRow(mid, u);
+  if (row.deleted_at) fail(410, 'Photo supprimée.');
+  const url = await signedUrl(row.key, 300);
+  if (url) { res.statusCode = 302; res.setHeader('Location', url); res.setHeader('Cache-Control', 'private, max-age=240'); return res.end(); }
+  const obj = localObject(row.key); if (!obj) fail(404, 'Photo introuvable.');
+  res.statusCode = 200; res.setHeader('Content-Type', obj.mime); res.setHeader('Cache-Control', 'private, max-age=240'); res.end(obj.bytes);
+}
+async function deleteMedia(req, res, u, mid) {
+  const row = await mediaRow(mid, u);
+  if (row.user_id !== u.id && roleOf(u) !== 'admin') fail(403, 'Tu ne peux supprimer que tes propres photos.');
+  if (!row.deleted_at) { await deleteObject(row.key); await q('update nous_deux.media set deleted_at = $2 where id = $1', [mid, now()]); await touch(row.game_id); }
+  json(res, 200, { ok: true });
+}
+async function reportMedia(req, res, u, mid) {
+  const row = await mediaRow(mid, u);
+  await limit('report:' + u.id, 20, 3600);
+  await q('update nous_deux.media set reported_at = coalesce(reported_at, $2) where id = $1', [mid, now()]);
+  json(res, 200, { ok: true, game: row.game_id });
+}
+
 async function preview(req, res, id) {
   const g = await loadGame(id);
   const { count } = await one('select count(*)::int as count from nous_deux.players where game_id = $1', [id]);
-  json(res, 200, { id: g.id, title: MODE[g.mode].t, desc: MODE[g.mode].s, hostName: g.hostName, players: count, status: g.status });
+  json(res, 200, { id: g.id, title: MODE[g.mode].t, desc: MODE[g.mode].s, hostName: g.hostName, players: count, status: g.status, adult: isAdult(g.mode) });
 }
 
 async function joinGame(req, res, u, id) {
   await limit('join:' + u.id, 60, 600);
   const g = await loadGame(id);
+  needAdult(u, g.mode);
   // l'administrateur regarde la partie sans y entrer comme joueur
   if (roleOf(u) === 'admin') return json(res, 200, await gameView(g, u));
   const exists = await one('select 1 from nous_deux.players where game_id = $1 and user_id = $2', [id, u.id]);
@@ -331,6 +413,7 @@ async function joinGame(req, res, u, id) {
        select $1, $2, $3, $4 where (select count(*) from nous_deux.players where game_id = $1) < $5
        on conflict do nothing returning user_id`, [id, u.id, u.prenom, now(), max]);
     if (!r) fail(409, max === 2 ? 'Cette partie est déjà complète (2 joueurs).' : 'Cette partie est complète (8 joueurs maximum).');
+    await touch(id);
   }
   json(res, 200, await gameView(g, u));
 }
@@ -350,6 +433,7 @@ async function answerQ(req, res, u, id, b) {
     `update nous_deux.players set ans = ans || jsonb_build_object($3::text, $4::jsonb)
      where game_id = $1 and user_id = $2 and not (ans ? $3::text) returning ans`, [id, u.id, String(i), JSON.stringify(v)]);
   if (!r) fail(409, 'Tu as déjà répondu à cette question.');
+  await touch(id);
   // partie terminée quand tout le monde a tout répondu
   const { remaining } = await one(
     `select count(*)::int as remaining from nous_deux.players p, generate_series(0, $2::int - 1) k
@@ -366,7 +450,7 @@ async function startGame(req, res, u, id) {
   if (g.host !== u.id) fail(403, 'Seule la personne qui a créé la partie peut la lancer.');
   const { count } = await one('select count(*)::int as count from nous_deux.players where game_id = $1', [id]);
   if (count < 2) fail(409, 'Attends qu\'au moins une autre personne rejoigne.');
-  await q(`update nous_deux.games set status = 'play', started_at = $2 where id = $1 and status = 'lobby'`, [id, now()]);
+  await q(`update nous_deux.games set status = 'play', started_at = $2, updated_at = $2 where id = $1 and status = 'lobby'`, [id, now()]);
   json(res, 200, await gameView(await loadGame(id), u));
 }
 
@@ -394,6 +478,7 @@ async function runAnalysis(req, res, u, id) {
   await limit('ai:' + id, 4, 3600, 'Analyse déjà demandée plusieurs fois. Réessaie dans une heure.');
   const data = await analyze(g, pl);
   const at = now();
+  await touch(id);
   await q(`insert into nous_deux.analyses (game_id, by_user, data, created_at) values ($1, $2, $3::jsonb, $4)
            on conflict (game_id) do update set by_user = excluded.by_user, data = excluded.data, created_at = excluded.created_at`, [id, u.id, JSON.stringify(data), at]);
   json(res, 200, { analysis: { by: u.id, at, data } });
@@ -442,8 +527,10 @@ async function adminOverview(req, res) {
   const players = ids.length ? await all('select game_id, user_id, name, joined_at, ans from nous_deux.players where game_id = any($1::text[]) order by joined_at', [ids]) : [];
   const analyses = ids.length ? await all('select game_id, data from nous_deux.analyses where game_id = any($1::text[])', [ids]) : [];
   const moves = ids.length ? await all('select game_id, user_id, kind, text, answer from nous_deux.moves where game_id = any($1::text[]) order by id', [ids]) : [];
+  const media = ids.length ? await all('select id, game_id, user_id, q, size, created_at, reported_at, deleted_at from nous_deux.media where game_id = any($1::text[]) order by created_at', [ids]) : [];
   const out = games.map(g => ({
     moves: moves.filter(m => m.game_id === g.id).map(m => ({ by: m.user_id, kind: m.kind, text: m.text, answer: m.answer })),
+    media: media.filter(m => m.game_id === g.id).map(m => ({ id: m.id, by: m.user_id, q: m.q, size: m.size, at: m.created_at, reported: !!m.reported_at, deleted: !!m.deleted_at })),
     g,
     pl: players.filter(p => p.game_id === g.id).map(p => ({ id: p.user_id, name: p.name, joinedAt: p.joined_at, ans: p.ans || {}, answered: Object.keys(p.ans || {}).map(Number) })),
     an: (a => a && { data: a.data })(analyses.find(a => a.game_id === g.id)),
@@ -466,7 +553,7 @@ export default async function handler(req, res) {
       const origin = req.headers.origin;
       if (origin && new URL(origin).host !== (req.headers['x-forwarded-host'] || req.headers.host)) fail(403, 'Origine refusée.');
     }
-    const b = method === 'POST' || method === 'PATCH' ? await readBody(req) : {};
+    const b = method === 'POST' || method === 'PATCH' ? await readBody(req, /\/photo$/.test(path) ? 3_600_000 : 50000) : {};
     let mm;
     if (method === 'GET' && path === '/health') {
       let database = false, error, code;
@@ -493,9 +580,19 @@ export default async function handler(req, res) {
       if (!mailReady()) fail(503, 'L\'envoi d\'emails n\'est pas configuré sur le serveur.');
       return json(res, 200, { ok: await sendVerify(req, u) });
     }
+    if (method === 'POST' && path === '/profile/adult') {
+      if (b.confirm !== true) fail(400, 'Confirmation requise.');
+      const row = await one('update nous_deux.users set adult_at = coalesce(adult_at, $2) where id = $1 returning *', [u.id, now()]);
+      return json(res, 200, { user: publicUser(toUser(row)) });
+    }
     if (method === 'PATCH' && path === '/profile') {
-      const row = await one('update nous_deux.users set prenom = $2, nom = $3, city = $4 where id = $1 returning *',
-        [u.id, str(b.prenom, 30, 'Le prénom'), str(b.nom, 40, 'Le nom', false), str(b.city, 40, 'La ville', false)]);
+      const pseudo = b.pseudo == null ? u.pseudo : str(b.pseudo, 20, 'Le pseudo').toLowerCase();
+      if (!/^[a-z0-9_.]{3,20}$/.test(pseudo)) fail(400, 'Pseudo : 3 à 20 caractères, lettres, chiffres, point ou tiret bas.');
+      let row;
+      try {
+        row = await one('update nous_deux.users set prenom = $2, nom = $3, city = $4, pseudo = $5 where id = $1 returning *',
+          [u.id, str(b.prenom, 30, 'Le prénom'), str(b.nom, 40, 'Le nom', false), str(b.city, 40, 'La ville', false), pseudo]);
+      } catch (e) { if (e.code === '23505') fail(409, 'Ce pseudo est déjà pris. Choisis-en un autre.'); throw e; }
       await q('update nous_deux.players set name = $2 where user_id = $1', [u.id, row.prenom]);
       await q('update nous_deux.games set host_name = $2 where host = $1', [u.id, row.prenom]);
       return json(res, 200, { user: publicUser(toUser(row)) });
@@ -504,7 +601,18 @@ export default async function handler(req, res) {
     if (method === 'POST' && path === '/games') return await createGame(req, res, u, b);
     if ((mm = path.match(/^\/games\/(ND-[A-Z0-9]{5})(\/[a-z-]+)?$/))) {
       const [, id, action = ''] = mm;
-      if (method === 'GET' && !action) return json(res, 200, await gameView(await loadGame(id), u));
+      if (method === 'GET' && !action) {
+        // version : si rien n'a changé depuis la dernière lecture, on répond en une seule requête légère
+        const t = now();
+        const seen = await one('update nous_deux.players set last_seen = $3 where game_id = $1 and user_id = $2 and last_seen < $4 returning 1', [id, u.id, t, t - 10000]);
+        if (seen) await touch(id); // présence : les autres voient qui est en ligne
+        const v = Number(url.searchParams.get('v') || 0);
+        const row = await one('select updated_at from nous_deux.games where id = $1', [id]);
+        if (!row) fail(404, 'Partie introuvable.');
+        if (v && row.updated_at === v) return json(res, 200, { same: true, v });
+        return json(res, 200, await gameView(await loadGame(id), u));
+      }
+      if (method === 'POST' && action === '/photo') return await uploadPhoto(req, res, u, id, b);
       if (method === 'POST' && action === '/join') return await joinGame(req, res, u, id);
       if (method === 'POST' && action === '/start') return await startGame(req, res, u, id);
       if (method === 'POST' && action === '/answer') return await answerQ(req, res, u, id, b);
@@ -517,10 +625,15 @@ export default async function handler(req, res) {
       if (method === 'POST' && action === '/give-up') return await giveUp(req, res, u, id);
       if (method === 'POST' && action === '/rematch') return await rematch(req, res, u, id);
     }
+    if ((mm = path.match(/^\/media\/(m_[A-Za-z0-9_-]{8,40})(\/[a-z]+)?$/))) {
+      if (method === 'GET' && !mm[2]) return await getMedia(req, res, u, mm[1]);
+      if (method === 'POST' && mm[2] === '/delete') return await deleteMedia(req, res, u, mm[1]);
+      if (method === 'POST' && mm[2] === '/report') return await reportMedia(req, res, u, mm[1]);
+    }
     if (method === 'GET' && path === '/admin/overview') { await needAdmin(req); return await adminOverview(req, res); }
     fail(404, 'Route inconnue.');
   } catch (e) {
-    if (e instanceof HttpError) return json(res, e.status, { error: e.message });
+    if (e instanceof HttpError) return json(res, e.status, { error: e.message, ...(e.code ? { code: e.code } : {}) });
     console.error(e);
     // base injoignable ou mal configurée : message clair au lieu d'une erreur générique
     const dbDown = ['ENOTFOUND', 'ECONNREFUSED', 'ETIMEDOUT', 'ECONNRESET', '28P01', '28000', '3D000', 'XX000'].includes(e.code) || /DATABASE_URL|connect|timeout|tenant|password authentication/i.test(e.message || '');

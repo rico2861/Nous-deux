@@ -15,7 +15,7 @@ export async function api(path, body, method) {
   }
   let d = {};
   try { d = await r.json(); } catch { /* réponse vide */ }
-  if (!r.ok) throw Object.assign(new Error(d.error || (r.status >= 500 ? 'Le serveur a un souci. Réessaie dans un instant.' : 'Une erreur est survenue.')), { status: r.status });
+  if (!r.ok) throw Object.assign(new Error(d.error || (r.status >= 500 ? 'Le serveur a un souci. Réessaie dans un instant.' : 'Une erreur est survenue.')), { status: r.status, code: d.code });
   return d;
 }
 
@@ -30,6 +30,18 @@ try { ['nd-me', 'nd-email'].forEach(k => localStorage.removeItem(k)); Object.key
 
 // Fiche de chaque jeu : catégorie, durée, nombre de questions, et règles complètes.
 export const META = {
+  photo: { cat: 'Photo', min: 10, q: 8, how: 'Un défi photo à chaque question : chacun envoie sa photo, puis vous découvrez celles de l\'autre.',
+    rules: ['À chaque défi, prends une photo ou choisis-en une dans ta galerie, et ajoute une légende si tu veux.', 'Les photos de l\'autre se dévoilent quand tu as envoyé la tienne.', 'Interdit : nudité, contenu choquant, photos d\'autres personnes sans leur accord. Chaque photo peut être signalée.', 'Tu peux supprimer tes propres photos à tout moment.'],
+    score: 'Pas de score : le plaisir est de découvrir le quotidien de l\'autre.' },
+  flirt: { cat: 'Coquin 18+', min: 10, q: 8, how: 'Pour deux personnes qui se plaisent : des questions qui font rougir, sans jamais être vulgaires.',
+    rules: ['Réservé aux adultes (18 ans et plus), entre personnes consentantes.', 'Réponds par écrit, avec sincérité et respect.', 'Chacun peut passer une question ou arrêter la partie à tout moment.'],
+    score: 'Pas de score : à vous de voir où la conversation vous mène.' },
+  avhot: { cat: 'Coquin 18+', min: 15, q: 8, how: 'La version épicée d\'Action ou vérité : confidences qui chauffent et défis séduisants.',
+    rules: ['Réservé aux adultes (18 ans et plus), entre personnes consentantes.', 'Vérité : réponds honnêtement. Action : relève le défi, puis raconte-le.', 'Personne n\'est obligé de rien : un « non » se respecte, toujours.'],
+    score: 'Pas de score : seulement de la complicité.' },
+  wyrhot: { cat: 'Coquin 18+', min: 5, q: 10, how: 'Des choix qui font monter la température. Êtes-vous sur la même longueur d\'onde ?',
+    rules: ['Réservé aux adultes (18 ans et plus).', 'Pour chaque question, choisis en secret entre deux propositions.', 'Les réponses se dévoilent ensemble.'],
+    score: 'Score de complicité = pourcentage de choix identiques.' },
   q25: { cat: 'Devinette', min: 10, q: 25, how: 'L\'un choisit un mot secret, l\'autre pose jusqu\'à 25 questions en oui ou non pour le trouver. Comme une conversation.',
     rules: ['La personne qui lance la partie choisit un mot secret. L\'autre ne le voit pas.', 'L\'autre pose une question à la fois, à laquelle on répond par oui ou non (ou « parfois », « je ne sais pas »).', 'À tout moment, il ou elle peut proposer un mot. Une proposition compte comme une question.', 'Pas de mensonge : réponds honnêtement à chaque question.'],
     score: 'Mot trouvé avant la 25e question : le devineur gagne. Sinon, c\'est celui qui a choisi le mot. La revanche inverse les rôles.' },
@@ -94,6 +106,7 @@ export const setUrl = q => { try { history.replaceState(null, '', location.pathn
 
 // Dégradés des cartes de jeu, façon application de rencontre.
 export const ART = {
+  photo: ['#0ea5e9', '#6366f1'], flirt: ['#e11d48', '#f97316'], avhot: ['#be123c', '#7c3aed'], wyrhot: ['#db2777', '#f43f5e'],
   wyl: ['#ff6a88', '#ff99ac'], flag: ['#e53935', '#43a047'], tot: ['#2563eb', '#ec4899'], mash: ['#f59e0b', '#ef4444'], guessnum: ['#10b981', '#3b82f6'], f54321: ['#a855f7', '#f472b6'],
   q25: ['#7f5af0', '#ff4f6d'],
   fid: ['#ff416c', '#ff4b2b'], know: ['#f857a6', '#ff5858'], q36: ['#f7971e', '#ffd200'], truth: ['#11998e', '#38ef7d'],
@@ -176,6 +189,12 @@ export const Icon = {
   check: () => <I><path d="M5 12l5 5 9-10" /></I>,
   book: () => <I><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z" /><path d="M4 19V5" /><path d="M9 7h6M9 11h6" /></I>,
   link: () => <I><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" /><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" /></I>,
+  camera: () => <I><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></I>,
+  bulb: () => <I><path d="M9 18h6M10 21h4" /><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z" /></I>,
+  music: () => <I><path d="M9 18V5l11-2v13" /><circle cx="6.5" cy="18" r="2.5" /><circle cx="17.5" cy="16" r="2.5" /></I>,
+  spark: () => <I><path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z" /></I>,
+  trash: () => <I><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></I>,
+  flag: () => <I><path d="M5 21V4h11l-2 4 2 4H5" /></I>,
   shield: () => <I><path d="M12 3l8 3v6c0 4.5-3.3 8.3-8 9-4.7-.7-8-4.5-8-9V6z" /><path d="M9 12l2 2 4-4" /></I>,
 };
 
@@ -205,4 +224,11 @@ export async function copyText(text) {
     const t = document.createElement('textarea'); t.value = text; t.setAttribute('readonly', ''); t.style.position = 'fixed'; t.style.opacity = '0';
     document.body.appendChild(t); t.select(); let ok = false; try { ok = document.execCommand('copy'); } catch { ok = false; } t.remove(); return ok;
   }
+}
+
+/* ---------- icône d'un jeu (à la place des lettres) ---------- */
+const CAT_ICON = { Devinette: 'chat', Tendance: 'spark', Confiance: 'shield', Connaissance: 'users', Intime: 'heart', Soirée: 'flame', Complicité: 'heart', Souvenirs: 'music', Tendresse: 'heart', Texto: 'chat', Réflexion: 'bulb', Photo: 'camera', 'Coquin 18+': 'flame' };
+export function GameIcon({ mode, className }) {
+  const Ic = Icon[CAT_ICON[META[mode]?.cat] || 'heart'] || Icon.heart;
+  return <span className={'game-ic ' + (className || '')} aria-hidden="true"><Ic /></span>;
 }

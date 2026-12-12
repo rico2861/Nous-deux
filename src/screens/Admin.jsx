@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { MODES, MODE, range, itemOf, labelOf, compute } from '../../shared/content.js';
-import { api, usePages, Pager } from '../lib.jsx';
+import { api, usePages, Pager, Icon, Avatar } from '../lib.jsx';
+import { Photo } from '../components/Photo.jsx';
 
 const ansText = (x, i, p) => {
   const m = MODE[x.g.mode], it = itemOf(x.g, i), v = p.ans?.[i];
@@ -15,6 +16,7 @@ export default function Admin() {
   const [err, setErr] = useState('');
   const [q, setQ] = useState('');
   const [mode, setMode] = useState('');
+  const [sel, setSel] = useState(null); // utilisateur ouvert en détail
   const load = () => { setErr(''); api('/admin/overview').then(d => setData({ games: d.games.map(x => ({ ...x, r: compute(x.g, x.pl) })), users: d.users })).catch(x => setErr(x.message)); };
   useEffect(load, []);
 
@@ -31,7 +33,8 @@ export default function Admin() {
 
   const s = q.toLowerCase();
   const games = !data ? [] : data.games.filter(x => (!mode || x.g.mode === mode) && (!s || [x.g.id, MODE[x.g.mode].t, x.g.secret || '', ...x.pl.map(p => p.name), ...x.pl.flatMap(p => Object.keys(p.ans || {}).map(i => ansText(x, +i, p))), ...(x.moves || []).map(m => m.text)].join(' ').toLowerCase().includes(s)));
-  const users = !data ? [] : data.users.filter(u => !s || [u.prenom, u.nom, u.email, u.city].join(' ').toLowerCase().includes(s));
+  const users = !data ? [] : data.users.filter(u => !s || [u.prenom, u.nom, u.email, u.city, u.pseudo, u.id].join(' ').toLowerCase().includes(s));
+  const reported = !data ? [] : data.games.flatMap(x => (x.media || []).filter(m => m.reported && !m.deleted).map(m => ({ ...m, g: x.g, pl: x.pl })));
   const gp = usePages(games, 10), up = usePages(users, 10);
 
   if (err) return <><h1 className="title">Tableau de bord</h1><p className="err">{err}</p><button className="btn" onClick={load}>Réessayer</button></>;
@@ -42,8 +45,18 @@ export default function Admin() {
   return (
     <>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-        <div><h1 className="h1">Tableau de bord</h1><p className="lead">Vue d'ensemble des joueurs, des parties et de toutes les réponses.</p></div><button className="btn ghost sm" onClick={load}>Actualiser</button>
+        <div><h1 className="h1">Tableau de bord</h1><p className="lead">Vue d'ensemble des joueurs, des parties et de toutes les réponses. Clique sur un utilisateur pour voir toutes ses parties.</p></div><button className="btn ghost sm" onClick={load}>Actualiser</button>
       </div>
+      {reported.length > 0 && (
+        <div className="card alert-card">
+          <h3 className="h3"><Icon.flag /> Photos signalées ({reported.length})</h3>
+          <p className="muted">À vérifier : supprime toute photo qui enfreint les règles (nudité, contenu choquant, personne non consentante).</p>
+          <div className="photo-grid" style={{ marginTop: 12 }}>{reported.map(m => (
+            <div key={m.id}><small className="who-label">{(m.pl.find(p => p.id === m.by) || {}).name} · {m.g.id}</small><Photo mid={m.id} own name="joueur" /></div>
+          ))}</div>
+        </div>
+      )}
+      {sel && <UserDetail u={sel} data={data} onClose={() => setSel(null)} />}
       <div className="kpis">
         <div className="kpi hl"><b>{data.games.length}</b><span>parties jouées</span></div>
         <div className="kpi"><b>{data.users.length}</b><span>comptes inscrits</span></div>
@@ -63,11 +76,11 @@ export default function Admin() {
         </div></div>
       </div>
       <div className="filters">
-        <div><label className="lbl" htmlFor="aq">Rechercher : prénom, nom, email, ville, code, jeu, mot dans une réponse</label><input id="aq" className="field" value={q} onChange={e => { setQ(e.target.value); gp.setPage(0); up.setPage(0); }} placeholder="Ex : Sarah, ND-7K3QP, jaloux" /></div>
+        <div><label className="lbl" htmlFor="aq">Rechercher : prénom, pseudo, email, identifiant, code, jeu, mot dans une réponse</label><input id="aq" className="field" value={q} onChange={e => { setQ(e.target.value); gp.setPage(0); up.setPage(0); }} placeholder="Ex : Sarah, ND-7K3QP, jaloux" /></div>
         <div><label className="lbl" htmlFor="am">Jeu</label><select id="am" className="field" value={mode} onChange={e => { setMode(e.target.value); gp.setPage(0); }}><option value="">Tous les jeux</option>{MODES.map(x => <option key={x.id} value={x.id}>{x.t}</option>)}</select></div>
       </div>
       <div className="card"><h3 style={{ marginBottom: 10 }}>Utilisateurs ({users.length})</h3><div className="users">
-        {up.items.map(u => <div key={u.id}><b>{u.prenom} {u.nom}{u.role === 'admin' ? ' · admin' : ''}</b><span className="small">{u.games} partie{u.games > 1 ? 's' : ''}</span><small>{u.email} · {u.city || 'ville non renseignée'} · inscrit le {new Date(u.createdAt).toLocaleDateString('fr-FR')}</small></div>)}
+        {up.items.map(u => <button key={u.id} className="user-row" onClick={() => { setSel(u); window.scrollTo({ top: 0, behavior: 'smooth' }); }}><b>{u.prenom} {u.nom} <span className="pseudo">@{u.pseudo}</span></b><span className="small">{u.games} partie{u.games > 1 ? 's' : ''} · voir</span><small>{u.email} · {u.city || 'ville non renseignée'} · inscrit le {new Date(u.createdAt).toLocaleDateString('fr-FR')}{u.adult ? ' · 18+' : ''}</small></button>)}
         {!users.length && <p className="small">Aucun compte.</p>}
       </div></div>
       <Pager {...up} label="utilisateurs" />
@@ -81,12 +94,54 @@ export default function Admin() {
             {x.an?.data && <div className="ai" style={{ margin: '12px 0' }}><h3>{x.an.data.titre || 'Analyse'}</h3><p>{x.an.data.resume}</p></div>}
             {m.k === 'q25' && <div className="card" style={{ padding: 12, marginTop: 10 }}><b>Mot secret : {x.g.secret || 'pas encore choisi'}</b>{x.g.result && <span className="small"> · {x.g.result === 'guesser' ? 'trouvé' : 'pas trouvé'}</span>}<div className="answers">{(x.moves || []).map((mv, k) => <div key={k}><small>{(x.pl.find(p => p.id === mv.by) || {}).name} · {mv.kind === 'guess' ? 'proposition' : 'question ' + (k + 1)}</small>{mv.text} <b>{mv.answer ? '→ ' + mv.answer : '(en attente)'}</b></div>)}</div></div>}
             <div className="list" style={{ marginTop: 10 }}>{range(x.g.qs.length).map(i => (
-              <div key={i} className="card" style={{ padding: 12 }}><b>{itemOf(x.g, i).q}</b><div className="answers">{x.pl.map(p => <div key={p.id}><small>{p.name}</small>{ansText(x, i, p) || <i>pas de réponse</i>}</div>)}</div></div>
+              <div key={i} className="card" style={{ padding: 12 }}><b>{itemOf(x.g, i).q}</b><div className="answers">{x.pl.map(p => <div key={p.id}><small>{p.name}</small><Answer x={x} i={i} p={p} /></div>)}</div></div>
             ))}</div>
           </details>
         );
       })}</div>
       <Pager {...gp} label="parties" />
     </>
+  );
+}
+
+// Réponse d'un joueur (texte, choix ou photo)
+function Answer({ x, i, p }) {
+  const v = p.ans?.[i];
+  if (v == null) return <i>pas de réponse</i>;
+  if (MODE[x.g.mode].k === 'photo') return <Photo mid={v.media} caption={v.caption} own name={p.name} />;
+  return <>{ansText(x, i, p)}</>;
+}
+
+// Fiche d'un utilisateur : identité, et toutes ses parties avec ses réponses.
+function UserDetail({ u, data, onClose }) {
+  const mine = data.games.filter(x => x.pl.some(p => p.id === u.id));
+  const pg = usePages(mine, 5);
+  const answers = mine.reduce((n, x) => n + Object.keys(x.pl.find(p => p.id === u.id)?.ans || {}).length, 0);
+  return (
+    <section className="card user-detail fade" aria-label={'Détail de ' + u.prenom}>
+      <div className="ud-head">
+        <Avatar id={u.id} name={u.prenom} size="lg" />
+        <div style={{ flex: 1 }}>
+          <h2 className="h2">{u.prenom} {u.nom}</h2>
+          <p className="pseudo">@{u.pseudo}</p>
+          <p className="small">{u.email} · <code>{u.id}</code> · inscrit le {new Date(u.createdAt).toLocaleDateString('fr-FR')}{u.adult ? ' · 18+ confirmé' : ''}</p>
+        </div>
+        <button className="icon-btn" onClick={onClose} aria-label="Fermer la fiche"><Icon.x /></button>
+      </div>
+      <div className="kpis"><div className="kpi"><b>{mine.length}</b><span>parties</span></div><div className="kpi"><b>{mine.filter(x => x.g.host === u.id).length}</b><span>lancées</span></div><div className="kpi"><b>{answers}</b><span>réponses</span></div></div>
+      {!mine.length && <p className="muted">Aucune partie pour l'instant.</p>}
+      <div className="list">{pg.items.map(x => {
+        const m = MODE[x.g.mode], me = x.pl.find(p => p.id === u.id);
+        return (
+          <details key={x.g.id} className="gi">
+            <summary><b>{m.t} · {x.g.id}</b><span className="sc">{x.r.headline != null ? x.r.headline + '%' : ''}</span>
+              <span className="sub">{x.g.host === u.id ? 'lancée' : 'invité(e) par ' + x.g.hostName} · avec {x.pl.filter(p => p.id !== u.id).map(p => p.name).join(', ') || 'personne'} · {new Date(x.g.createdAt).toLocaleDateString('fr-FR')}</span></summary>
+            {m.k === 'q25' && <div className="answers">{(x.moves || []).filter(mv => mv.by === u.id).map((mv, k) => <div key={k}><small>{mv.kind === 'guess' ? 'proposition' : 'question'}</small>{mv.text} <b>{mv.answer ? '→ ' + mv.answer : ''}</b></div>)}{x.g.host === u.id && <div><small>mot secret</small>{x.g.secret || '—'}</div>}</div>}
+            <div className="answers">{range(x.g.qs.length).map(i => <div key={i}><small>{itemOf(x.g, i).q}</small><Answer x={x} i={i} p={me} /></div>)}</div>
+          </details>
+        );
+      })}</div>
+      <Pager {...pg} label="parties de l'utilisateur" />
+    </section>
   );
 }

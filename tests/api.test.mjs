@@ -91,3 +91,39 @@ test('un inconnu ne peut pas bloquer le compte de quelqu\'un', async () => {
   assert.equal((await call('B2', '/auth/login', { email: 'b@test.local', password: 'motdepasse1' })).s, 200);
 });
 test('/api/health ne publie pas de détail d\'erreur', async () => assert.ok(!('error' in (await call('X', '/health')).d)));
+
+test('pseudo unique et identifiant pour chaque compte', async () => {
+  const me = (await call('A', '/auth/me')).d.user;
+  assert.match(me.id, /^u_/); assert.match(me.pseudo, /^[a-z0-9_.]{3,20}$/);
+  assert.equal((await call('B', '/profile', { prenom: 'Sarah', pseudo: me.pseudo }, { m: 'PATCH' })).s, 409, 'pseudo déjà pris');
+  assert.equal((await call('B', '/profile', { prenom: 'Sarah', pseudo: 'sarah.love' }, { m: 'PATCH' })).d.user.pseudo, 'sarah.love');
+});
+
+test('jeux 18+ : confirmation de majorité exigée par le serveur', async () => {
+  assert.equal((await call('C', '/games', { mode: 'flirt', qs: [0] })).d.code, 'adult_required');
+  await call('A', '/profile/adult', { confirm: true });
+  const id = (await call('A', '/games', { mode: 'flirt', qs: [0] })).d.game.id;
+  assert.equal((await call('C', `/games/${id}/join`, {})).d.code, 'adult_required', 'rejoindre aussi');
+  assert.equal((await call('C', `/games/${id}`)).d.code, 'adult_required', 'et voir la partie');
+});
+
+test('photos : vraies images seulement, privées, supprimables par leur auteur', async () => {
+  const id = (await call('A', '/games', { mode: 'photo', qs: [0, 1] })).d.game.id;
+  await call('B', `/games/${id}/join`, {}); await call('A', `/games/${id}/start`, {});
+  const fake = 'data:image/png;base64,' + Buffer.from('<script>alert(1)</script>'.repeat(20)).toString('base64');
+  assert.equal((await call('A', `/games/${id}/photo`, { i: 0, data: fake })).s, 400, 'faux fichier refusé');
+  const png = 'data:image/png;base64,' + Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(400, 1)]).toString('base64');
+  const v = (await call('A', `/games/${id}/photo`, { i: 0, data: png, caption: 'Ma vue' })).d;
+  const mid = v.players.find(p => p.answered.includes(0)).ans[0].media;
+  assert.deepEqual((await call('B', `/games/${id}`)).d.players.map(p => p.ans), [{}, {}], 'photo cachée avant d\'avoir répondu');
+  assert.equal((await call('C', `/media/${mid}`)).s, 403, 'un inconnu ne voit pas la photo');
+  assert.equal((await call('B', `/media/${mid}/delete`, {})).s, 403, 'on ne supprime pas la photo d\'un autre');
+  assert.equal((await call('A', `/media/${mid}/delete`, {})).s, 200);
+  assert.equal((await call('B', `/media/${mid}`)).s, 410, 'photo supprimée');
+});
+
+test('rafraîchissement léger quand rien n\'a changé', async () => {
+  const id = (await call('A', '/games', { mode: 'sync', qs: [0] })).d.game.id;
+  const v = (await call('A', `/games/${id}`)).d.game.updatedAt;
+  assert.equal((await call('A', `/games/${id}?v=${v}`)).d.same, true);
+});

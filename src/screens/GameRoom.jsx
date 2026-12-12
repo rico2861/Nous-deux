@@ -3,9 +3,11 @@ import { MODE, range, itemOf, pickQs, labelOf as labelRaw, compute, titleFor } f
 import { api, store, burst, useToast, Avatar, Icon, copyText } from '../lib.jsx';
 import Rules from '../components/Rules.jsx';
 import Q25 from './Q25.jsx';
+import AgeGate from '../components/AgeGate.jsx';
+import { PhotoPicker, Photo } from '../components/Photo.jsx';
 
 // Une partie en direct : salle d'attente, questions, révélation, résultats.
-export default function GameRoom({ id, me, onExit, onOpen }) {
+export default function GameRoom({ id, me, setMe, onExit, onOpen }) {
   const toast = useToast();
   const [view, setView] = useState(null); // { game, players, analysis, ai, mail }
   const [err, setErr] = useState('');
@@ -17,6 +19,10 @@ export default function GameRoom({ id, me, onExit, onOpen }) {
   const [aiBusy, setAiBusy] = useState(false);
   const [aiErr, setAiErr] = useState('');
   const [showRules, setShowRules] = useState(false);
+  const [needAdult, setNeedAdult] = useState(false);
+  const [joinKey, setJoinKey] = useState(0);
+  const [sending, setSending] = useState(false);
+  const ver = useRef(0); // version de la partie déjà affichée
   const cheered = useRef('');
   const exitRef = useRef(onExit); exitRef.current = onExit;
   const fast = useRef(false);
@@ -24,7 +30,8 @@ export default function GameRoom({ id, me, onExit, onOpen }) {
 
   const setIdx = v => { setIdxState(v); store.set('nd-v-' + id, v); window.scrollTo(0, 0); };
   const apply = useCallback(d => {
-    if (!d.member) return;
+    if (!d.member || d.same) return;
+    ver.current = d.game.updatedAt || 0;
     fast.current = MODE[d.game.mode]?.k === 'q25';
     finished.current = d.game.status === 'done' && !d.game.nextId;
     setView(d);
@@ -34,18 +41,24 @@ export default function GameRoom({ id, me, onExit, onOpen }) {
   // entrer dans la partie, puis suivre en direct
   useEffect(() => {
     let stop = false, t;
-    api(`/games/${id}/join`, {}).then(apply).catch(x => { setErr(x.message); });
+    api(`/games/${id}/join`, {}).then(apply).catch(x => { if (x.code === 'adult_required') setNeedAdult(true); else setErr(x.message); });
     const tick = async () => {
       if (stop) return;
       if (!document.hidden) {
-        try { apply(await api('/games/' + id)); setOnline(true); }
+        try { apply(await api(`/games/${id}?v=${ver.current}`)); setOnline(true); }
         catch (x) { setOnline(false); if (x.status === 401) return exitRef.current(); }
       }
       t = setTimeout(tick, finished.current ? 5000 : fast.current ? 900 : 1500);
     };
     t = setTimeout(tick, 1500);
     return () => { stop = true; clearTimeout(t); };
-  }, [id, apply]);
+  }, [id, apply, joinKey]);
+
+  if (needAdult) return (
+    <div className="room"><Top title="Jeu 18+" sub={id} onBack={onExit} />
+      <AgeGate onCancel={onExit} onDone={u => { setMe?.(u); setNeedAdult(false); setJoinKey(k => k + 1); }} />
+    </div>
+  );
 
   if (err) return (
     <div className="room"><Top title="Partie" sub={id} onBack={onExit} />
@@ -73,6 +86,14 @@ export default function GameRoom({ id, me, onExit, onOpen }) {
     setPending(p => ({ ...p, [i]: value })); setTemp(null); setText(''); // affiché tout de suite
     try { apply(await api(`/games/${id}/answer`, { i, value })); }
     catch (x) { if (x.status !== 409) setPending(p => { const q = { ...p }; delete q[i]; return q; }); toast(x.message, false); }
+  }
+
+  async function sendPhoto(data, caption) {
+    const i = idx; setSending(true);
+    setPending(p => ({ ...p, [i]: { media: 'pending', caption } }));
+    try { apply(await api(`/games/${id}/photo`, { i, data, caption })); }
+    catch (x) { setPending(p => { const q = { ...p }; delete q[i]; return q; }); toast(x.message, false); }
+    setSending(false);
   }
 
   const top = <>
@@ -109,7 +130,8 @@ export default function GameRoom({ id, me, onExit, onOpen }) {
 
   if (!has(mine, i)) {
     let body;
-    if (m.k === 'text') body = (
+    if (m.k === 'photo') body = <PhotoPicker key={'p' + i} busy={sending} onSend={sendPhoto} />;
+    else if (m.k === 'text') body = (
       <form onSubmit={e => { e.preventDefault(); if (text.trim()) answer(text.trim().slice(0, 600)); }}>
         <label className="lbl" htmlFor="txt">Ta réponse</label>
         <textarea id="txt" className="field" maxLength={600} placeholder="Écris ta réponse…" value={text} onChange={e => setText(e.target.value)} />
@@ -143,7 +165,7 @@ export default function GameRoom({ id, me, onExit, onOpen }) {
 
   return (
     <div className="room">{top}{progress}{qcard}
-      <Reveal G={G} m={m} i={i} it={it} players={players} valOf={valOf} label={label} targetOf={targetOf} cheered={cheered} />
+      <Reveal G={G} m={m} i={i} it={it} players={players} valOf={valOf} label={label} targetOf={targetOf} cheered={cheered} me={me} />
       <div className="row" style={{ marginTop: 16 }}><button className="btn" onClick={() => setIdx(i + 1)}>{i + 1 < N ? 'Question suivante' : 'Voir les résultats'}</button></div>
     </div>
   );
@@ -163,7 +185,7 @@ function Top({ title, sub, onBack, online = true, onRules }) {
 function People({ players, me, done }) {
   return (
     <div className="people">{players.map(p => (
-      <div key={p.id} className="person"><Avatar id={p.id} name={p.name} />{p.name}{p.id === me.id ? ' (toi)' : ''}
+      <div key={p.id} className="person"><span className="av-wrap"><Avatar id={p.id} name={p.name} />{p.online && <i className="dot-on" title="En ligne" />}</span>{p.name}{p.id === me.id ? ' (toi)' : ''}
         <span className={'st ' + (done(p) ? 'ok' : 'pulse')}>{done(p) ? 'a répondu' : 'réfléchit…'}</span></div>
     ))}</div>
   );
@@ -225,8 +247,13 @@ function Lobby({ G, players, me, mail, onStart }) {
   );
 }
 
-function Reveal({ G, m, i, it, players, valOf, label, targetOf, cheered }) {
+function Reveal({ G, m, i, it, players, valOf, label, targetOf, cheered, me }) {
   const vals = players.map(p => valOf(p, i));
+  if (m.k === 'photo') return (
+    <div className="photo-grid fade">{players.map(p => { const v = valOf(p, i); return (
+      <div key={p.id}><small className="who-label">{p.name}</small>{v ? <Photo mid={v.media} caption={v.caption} own={p.id === me.id} name={p.name} /> : <div className="photo-box pending">Pas de photo</div>}</div>
+    ); })}</div>
+  );
   let verdict = '', color = 'var(--ink)', same = false;
   if (m.k === 'know') {
     return <div className="card fade"><div className="answers">{players.map(p => {
@@ -295,6 +322,7 @@ function Results({ G, players, view, has, valOf, label, aiBusy, aiErr, onAI, onM
       <div className="list">{range(N).map(i => (
         <details key={i} className="rq"><summary>{itemOf(G, i).q}</summary><div className="answers">{players.map(p => {
           const v = valOf(p, i);
+          if (m.k === 'photo' && v) return <div key={p.id}><small>{p.name}</small><Photo mid={v.media} caption={v.caption} own={p.id === me.id} name={p.name} /></div>;
           return <div key={p.id}><small>{p.name}</small>{v != null ? label(i, v) : <i>{has(p, i) ? 'réponse cachée tant que tu n\'as pas répondu' : 'pas encore répondu'}</i>}{m.k === 'know' && v != null && <><br /><span className="small">Devine : {itemOf(G, i).o[v.g]}</span></>}</div>;
         })}</div></details>
       ))}</div>

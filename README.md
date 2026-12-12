@@ -2,7 +2,7 @@
 
 Jeux de couple en direct : chacun joue sur son téléphone, les réponses se révèlent quand tout le monde a répondu, et une analyse résume la relation.
 
-**Jeux :** 25 questions (devinette façon messagerie), Test de fidélité, Tu me connais ?, Les 36 questions, Action ou vérité, Je n'ai jamais, Même longueur d'onde, Qui de nous deux ?, Blind test amoureux, Défi des compliments, Écris-le en emojis, Énigmes.
+**Jeux :** 25 questions (devinette façon messagerie), Défi photo, jeux tendance (Tu m'aimerais encore si…, Red flag, Ceci ou cela, Date night M.A.S.H., Devine le chiffre, 5-4-3-2-1), jeux Coquin 18+ (Flirt entre crush, Action ou vérité coquin, Tu préfères version coquine), Test de fidélité, Tu me connais ?, Les 36 questions, Action ou vérité, Je n'ai jamais, Même longueur d'onde, Qui de nous deux ?, Blind test amoureux, Défi des compliments, Écris-le en emojis, Énigmes.
 
 **Fonctions :**
 - inscription en 3 champs (prénom, email, mot de passe ; bcrypt), session dans un cookie sécurisé ;
@@ -62,6 +62,9 @@ Sans `DATABASE_URL`, une vraie base Postgres tourne en mémoire (PGlite) : prati
 | `SMTP_PASS` | un mot de passe d'application Gmail |
 | `SMTP_FROM` | `Nous deux <ton.adresse@gmail.com>` |
 | `ANTHROPIC_API_KEY` | facultatif, pour l'analyse intelligente |
+| `R2_ACCOUNT_ID`, `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | stockage des photos (Cloudflare R2) |
+| `R2_MEDIA_BUCKET` | compartiment **privé** pour les photos ; `R2_PREFIX` (par défaut `nous-deux`) range tout dans un dossier dédié |
+| `RESEND_API_KEY`, `RESEND_FROM` | facultatif : emails via Resend (repli automatique sur SMTP) |
 
 4. **Deployments > Redeploy** pour prendre en compte les variables.
 5. Connecte-toi sur le site avec `ADMIN_EMAIL` et `ADMIN_PASSWORD` : tu arrives sur le **Tableau de bord**. Les comptes joueurs n'ont jamais accès à l'admin.
@@ -69,6 +72,8 @@ Sans `DATABASE_URL`, une vraie base Postgres tourne en mémoire (PGlite) : prati
 Vérification rapide : `https://ton-site/api/health` indique si la base, l'email, l'IA et l'admin sont prêts.
 
 ## Sécurité
+
+Voir le document complet : [SECURITY.md](SECURITY.md).
 
 - Les tables sont dans le schéma `nous_deux`, que l'API publique de Supabase n'expose pas, avec la sécurité par ligne (RLS) activée : seul le serveur y accède.
 

@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react';
-import { MODES, pickQs } from '../../shared/content.js';
-import { api, ART, META, normId, greet, store, useToast, Icon } from '../lib.jsx';
+import { MODES, pickQs, isAdult } from '../../shared/content.js';
+import AgeGate from '../components/AgeGate.jsx';
+import { api, ART, META, normId, greet, store, useToast, Icon, GameIcon } from '../lib.jsx';
 
 // Accueil du joueur : guide en 3 étapes, cartes de jeux à faire glisser, rejoindre avec un code.
-export default function Home({ me, onOpen, goGames }) {
+export default function Home({ me, setMe, onOpen, goGames }) {
   const toast = useToast();
   const [i, setI] = useState(0);
   const [dx, setDx] = useState(0);
@@ -13,11 +14,14 @@ export default function Home({ me, onOpen, goGames }) {
   const [codeErr, setCodeErr] = useState('');
   const [guide, setGuide] = useState(() => !store.get('nd-guide-closed', false));
   const start = useRef(null);
+  const [gate, setGate] = useState(null);
   const n = MODES.length, m = MODES[i % n], next = MODES[(i + 1) % n];
 
   const move = d => { setDx(0); setI(x => (x + d + n) % n); };
-  async function play(mode) {
-    if (busy) return; setBusy(true);
+  async function play(mode, adultOk) {
+    if (busy) return;
+    if (isAdult(mode) && !me.adult && !adultOk) return setGate(mode);
+    setBusy(true);
     try { const d = await api('/games', { mode, qs: pickQs(mode) }); onOpen(d.game.id); }
     catch (x) { toast(x.message, false); }
     finally { setBusy(false); }
@@ -70,6 +74,7 @@ export default function Home({ me, onOpen, goGames }) {
           <p className="hint">Glisse à droite pour jouer, à gauche pour passer</p>
         </section>
 
+        {gate && <AgeGate onCancel={() => setGate(null)} onDone={u => { setMe(u); const g = gate; setGate(null); setTimeout(() => play(g, true), 0); }} />}
         <aside className="home-side">
           <div className="card">
             <h2 className="h3">Tu as reçu un code ?</h2>
@@ -98,11 +103,11 @@ export function GameCard({ m, back, style, dragging, stamp = 0, onPlay, busy }) 
   return (
     <article className={'gcard' + (back ? ' back' : '') + (dragging ? ' dragging' : '')} style={style} aria-hidden={back || undefined}>
       <div className="art" style={{ background: `radial-gradient(circle at 82% 14%, #ffffff40 0 17%, transparent 18%), radial-gradient(circle at 12% 72%, #ffffff22 0 25%, transparent 26%), linear-gradient(150deg, ${a}, ${b})` }} />
-      <div className="mono">{m.m}</div>
+      <GameIcon mode={m.id} className="card-ic" />
       <div className="shade" />
       {!back && <span className="stamp" style={{ opacity: Math.min(1, Math.abs(stamp) / 90) }}>{stamp > 0 ? 'JOUER' : 'SUIVANT'}</span>}
       <div className="in">
-        <div className="pills"><span className="pill glass">{meta.cat}</span><span className="pill glass">{meta.q} questions</span><span className="pill glass">{meta.min} min</span></div>
+        <div className="pills"><span className="pill glass">{meta.cat}</span>{m.trend && <span className="pill glass">Tendance</span>}<span className="pill glass">{meta.q} questions</span><span className="pill glass">{meta.min} min</span></div>
         <h2>{m.t}</h2>
         <p>{m.s}</p>
         {!back && <button className="btn full light" onClick={onPlay} disabled={busy}>{busy ? 'Création de la partie…' : 'Lancer une partie'}</button>}

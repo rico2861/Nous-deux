@@ -49,7 +49,7 @@ export default function App() {
 
   if (me === undefined) return null; // l'écran d'ouverture reste affiché
   if (!me || resetToken) return <Auth invite={invite} resetToken={resetToken} offline={offline} onDone={u => { setMe(u); setResetToken(null); setUrl(''); const t = u.role === 'admin' ? 'admin' : 'home'; store.set('nd-tab', t); setTab(t); window.scrollTo(0, 0); }} />;
-  if (gameId) return <Suspense fallback={<Wait />}><GameRoom key={gameId} id={gameId} me={me} onExit={closeGame} onOpen={openGame} /></Suspense>;
+  if (gameId) return <Suspense fallback={<Wait />}><GameRoom key={gameId} id={gameId} me={me} setMe={setMe} onExit={closeGame} onOpen={openGame} /></Suspense>;
 
   const admin = me.role === 'admin';
   const nav = admin
@@ -66,7 +66,7 @@ export default function App() {
         ))}</nav>
         <div className="side-user">
           <Avatar id={me.id} name={me.prenom} />
-          <div className="who"><b>{me.prenom} {me.nom}</b><span>{admin ? 'Administrateur' : 'Joueur'}</span></div>
+          <div className="who"><b>{me.prenom} {me.nom}</b><span>{admin ? 'Administrateur' : '@' + me.pseudo}</span></div>
           <button className="icon-btn" onClick={logout} aria-label="Se déconnecter" title="Se déconnecter"><Icon.logout /></button>
         </div>
       </aside>
@@ -78,8 +78,8 @@ export default function App() {
         </header>
         {offline && <div className="offline">Connexion perdue. Les données se mettront à jour dès le retour du réseau.</div>}
         <main className="page fade" key={current}>
-          {current === 'home' && <Home me={me} onOpen={openGame} goGames={() => go('games')} />}
-          {current === 'games' && <Games onOpen={openGame} canPlay={!admin} />}
+          {current === 'home' && <Home me={me} setMe={setMe} onOpen={openGame} goGames={() => go('games')} />}
+          {current === 'games' && <Games me={me} setMe={setMe} onOpen={openGame} canPlay={!admin} />}
           {current === 'parties' && <MyGames onOpen={openGame} goPlay={() => go('games')} />}
           {current === 'profile' && <Profile me={me} setMe={setMe} onLogout={logout} />}
           {current === 'admin' && admin && <Suspense fallback={<div className="skeleton" />}><Admin /></Suspense>}
