@@ -6,6 +6,8 @@ import Rules from '../components/Rules.jsx';
 import Q25 from './Q25.jsx';
 import Duel from './Duel.jsx';
 import Board from './Board.jsx';
+import Arena from './Arena.jsx';
+import { TTT_SIZES, DOMINO_VARIANTS, TIMERS } from '../../shared/arena.js';
 import Live from './Live.jsx';
 import AgeGate from '../components/AgeGate.jsx';
 import { Seats } from './Find.jsx';
@@ -44,7 +46,7 @@ export default function GameRoom({ id, me, setMe, onExit, onOpen, bell }) {
     if (!d.member) return;
     idle.current = 0;
     ver.current = d.game.updatedAt || 0;
-    fast.current = MODE[d.game.mode]?.k === 'q25' || MODE[d.game.mode]?.k === 'board' || isDuel(d.game) || (!!d.live && d.live.phase !== 'results');
+    fast.current = MODE[d.game.mode]?.k === 'q25' || MODE[d.game.mode]?.k === 'board' || MODE[d.game.mode]?.k === 'arena' || isDuel(d.game) || (!!d.live && d.live.phase !== 'results');
     // rythme selon la phase : rapide quand une manche est ouverte, plus lent quand on attend quelqu'un
     const L = d.live;
     base.current = d.game.status === 'lobby' ? 2000
@@ -135,7 +137,7 @@ export default function GameRoom({ id, me, setMe, onExit, onOpen, bell }) {
   }
   if (G.status === 'lobby') return (
     <div className="room">{top}
-      <Lobby G={G} players={players} me={me} mail={view.mail} onChoose={choose} onSettings={async body => { try { apply(await api(`/games/${id}/settings`, body)); } catch (x) { toast(x.message, false); } }} onStart={async () => { try { apply(await api(`/games/${id}/start`, {})); } catch (x) { toast(x.message, false); } }}
+      <Lobby G={G} players={players} me={me} mail={view.mail} arena={view.arena} onChoose={choose} onSettings={async body => { try { apply(await api(`/games/${id}/settings`, body)); } catch (x) { toast(x.message, false); } }} onStart={async () => { try { apply(await api(`/games/${id}/start`, {})); } catch (x) { toast(x.message, false); } }}
         onCancel={async () => { try { await api(`/games/${id}/cancel`, {}); toast('Partie annulée'); onExit(); } catch (x) { toast(x.message, false); } }} />
       {chooseGate && <AgeGate onCancel={() => setChooseGate(null)} onDone={u => { setMe?.(u); const g = chooseGate; setChooseGate(null); setTimeout(() => choose(g, true), 0); }} />}
     </div>
@@ -148,6 +150,7 @@ export default function GameRoom({ id, me, setMe, onExit, onOpen, bell }) {
 
   /* ----- à tour de rôle : action ou vérité, défi photo, questions libres ou écrites par vous ----- */
   if (view.live) return <><Live id={id} view={view} me={me} apply={apply} top={top} onOpen={onOpen} onExit={onExit} />{after}</>;
+  if (m.k === 'arena') return <><Arena id={id} view={view} me={me} apply={apply} top={top} onOpen={onOpen} onExit={onExit} />{after}</>;
   if (m.k === 'board') return <><Board id={id} view={view} me={me} apply={apply} top={top} onOpen={onOpen} onExit={onExit} />{after}</>;
   if (isDuel(G) && view.duel) return <><Duel id={id} view={view} me={me} apply={apply} top={top} onOpen={onOpen} onExit={onExit} />{after}</>;
 
@@ -268,7 +271,7 @@ function People({ players, me, done }) {
   );
 }
 
-function Lobby({ G, players, me, mail, onStart, onChoose, onSettings, onCancel }) {
+function Lobby({ G, players, me, mail, arena, onStart, onChoose, onSettings, onCancel }) {
   const toast = useToast();
   const [email, setEmail] = useState('');
   const [sending, setSending] = useState(false);
@@ -283,7 +286,7 @@ function Lobby({ G, players, me, mail, onStart, onChoose, onSettings, onCancel }
   const max = seatsOf(G);
   const full = players.length >= max;
   const [who, setWho] = useState(null);
-  const relGame = !['q25', 'board', 'open'].includes(m.k) && !m.order && !m.spicy && !m.adult;
+  const relGame = !['q25', 'board', 'open', 'arena'].includes(m.k) && !m.order && !m.spicy && !m.adult;
   async function inviteUser() {
     if (!who) return;
     try { await api(`/games/${G.id}/invite-user`, { pseudo: who.pseudo }); toast(`Invitation envoyée à ${who.prenom}`); setWho(null); } catch (x) { toast(x.message, false); }
@@ -386,7 +389,8 @@ function Lobby({ G, players, me, mail, onStart, onChoose, onSettings, onCancel }
             </div>
           </div>
         )}
-        {!twoOnly(G.mode) && !open && (
+        {m.k === 'arena' && <ArenaSetup cfg={arena?.config} label={arena?.label} players={players.length} onChange={c => onSettings({ config: c })} />}
+        {!twoOnly(G.mode) && !open && m.k !== 'arena' && (
           <div className="rs-row">
             <div className="rs-txt"><b>Nombre de joueurs</b><span>{players.length}/{max} · la partie démarre quand c'est complet</span></div>
             <Seats value={max} min={Math.max(2, players.length)} onChange={v => onSettings({ maxPlayers: v })} />
@@ -399,7 +403,10 @@ function Lobby({ G, players, me, mail, onStart, onChoose, onSettings, onCancel }
       </section>
 
       <div className="lb-foot">
-        {players.length >= 2 && !open
+        {m.k === 'arena' && players.length < (arena?.config?.players || 2)
+          ? <><button className="btn full" onClick={onStart}>{players.length >= 2 ? `Lancer à ${players.length}` : 'Jouer maintenant'} · {(arena?.config?.players || 2) - players.length} robot{(arena?.config?.players || 2) - players.length > 1 ? 's' : ''} IA</button>
+            <p className="lb-wait small">Ou attends tes amis : la partie démarre seule quand les {arena?.config?.players} places sont prises.</p></>
+          : players.length >= 2 && !open
           ? <button className="btn full" onClick={onStart}>Lancer maintenant ({players.length} joueurs)</button>
           : <p className="lb-wait"><span className="typing"><i /><i /><i /></span>{open ? 'Choisissez un jeu pour commencer' : G.isPublic ? 'Recherche d\'un partenaire en ligne…' : 'En attente de ton invité(e)…'}</p>}
         {players.length < 2 && <button className={'link sm lb-cancel' + (armed ? ' armed' : '')} onClick={() => (armed ? onCancel() : setArmed(true))}>{armed ? 'Sûr ? Touche encore pour annuler la partie' : 'Annuler cette partie'}</button>}
@@ -506,6 +513,36 @@ function SkipButton({ onSkip }) {
   return (
     <div className="row">
       <button className="btn ghost" onClick={() => (armed ? onSkip() : setArmed(true))}>{armed ? 'Sûr ? Appuie encore pour passer' : 'Continuer sans attendre'}</button>
+    </div>
+  );
+}
+
+/* Configuration Arena dans la salle d'attente (validée de nouveau par le serveur) */
+function ArenaSetup({ cfg, label, players, onChange }) {
+  if (!cfg) return null;
+  const set = patch => onChange({ ...cfg, ...patch });
+  const Seg = ({ name, value, opts, fmt = x => x }) => (
+    <div className="mini-seg wrap" role="group" aria-label={name}>{opts.map(o => <button key={String(o)} type="button" aria-pressed={value === o} onClick={() => set({ [name]: o })}>{fmt(o)}</button>)}</div>
+  );
+  const ttt = cfg.mode === 'tttx';
+  const kOpts = ttt ? [3, 4, 5, 6].filter(k => k <= Math.min(cfg.size, 6)) : [];
+  return (
+    <div className="arena-setup">
+      <p className="ar-cfg">{label}</p>
+      {ttt ? <>
+        <div className="rs-row col"><div className="rs-txt"><b>Plateau</b><span>{cfg.size} × {cfg.size}</span></div><Seg name="size" value={cfg.size} opts={TTT_SIZES} fmt={n => `${n}×${n}`} /></div>
+        <div className="rs-row col"><div className="rs-txt"><b>Pour gagner</b><span>aligner {cfg.k} symboles</span></div><Seg name="k" value={cfg.k} opts={kOpts} fmt={k => `${k} alignés`} /></div>
+        <div className="rs-row col"><div className="rs-txt"><b>Joueurs</b><span>{cfg.players} au total, robots compris</span></div><Seg name="players" value={cfg.players} opts={[2, 3, 4, 5, 6]} /></div>
+        {(cfg.players === 4 || cfg.players === 6) && <label className="rs-row switch-row"><div className="rs-txt"><b>En 2 équipes</b><span>Sièges alternés : rouge contre bleu</span></div><input type="checkbox" className="toggle" checked={!!cfg.teams} onChange={e => set({ teams: e.target.checked })} /></label>}
+        <div className="rs-row col"><div className="rs-txt"><b>Manches gagnantes</b><span>le premier à {cfg.target}</span></div><Seg name="target" value={cfg.target} opts={[1, 2, 3]} /></div>
+      </> : <>
+        <div className="rs-row col"><div className="rs-txt"><b>Variante</b><span>{DOMINO_VARIANTS[cfg.variant]}</span></div><Seg name="variant" value={cfg.variant} opts={Object.keys(DOMINO_VARIANTS)} fmt={v => DOMINO_VARIANTS[v].split(' ')[0]} /></div>
+        <div className="rs-row col"><div className="rs-txt"><b>Joueurs</b><span>{cfg.players} au total, robots compris</span></div><Seg name="players" value={cfg.players} opts={[2, 3, 4]} /></div>
+        {cfg.players === 4 && <label className="rs-row switch-row"><div className="rs-txt"><b>2 contre 2</b><span>Partenaires face à face</span></div><input type="checkbox" className="toggle" checked={!!cfg.teams} onChange={e => set({ teams: e.target.checked })} /></label>}
+        <div className="rs-row col"><div className="rs-txt"><b>Score cible</b><span>{cfg.target} points</span></div><Seg name="target" value={cfg.target} opts={[50, 100, 150, 200]} /></div>
+      </>}
+      <div className="rs-row col"><div className="rs-txt"><b>Chrono par coup</b><span>{cfg.timer ? `${cfg.timer} secondes` : 'Sans chrono'}</span></div><Seg name="timer" value={cfg.timer} opts={TIMERS} fmt={t => (t ? `${t} s` : 'Aucun')} /></div>
+      <div className="rs-row col"><div className="rs-txt"><b>Robots IA</b><span>{cfg.bots ? `${cfg.bots} place${cfg.bots > 1 ? 's' : ''} pour l'IA` : 'Seulement des humains'} · {players} humain{players > 1 ? 's' : ''} déjà là</span></div><Seg name="bots" value={cfg.bots} opts={Array.from({ length: cfg.players }, (_, i) => i).filter(b => cfg.players - b >= players)} /></div>
     </div>
   );
 }

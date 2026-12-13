@@ -6,8 +6,10 @@ import { q, one, all, hit, db } from '../lib/db.js';
 import { currentUser, setSession, clearSession, publicUser, roleOf, adminEmail, adminConfigured, toUser } from '../lib/auth.js';
 import { sendMail, templates, mailReady } from '../lib/mail.js';
 import { analyzeGame } from '../lib/brain.js';
-import { MODE, compute, titleFor, validAnswer, pickQs, isAdult, isDuel, duelVariant, canCustom, twoOnly, seatsOf, itemOf, roundQ } from '../shared/content.js';
+import { MODE, compute, titleFor, validAnswer, pickQs, isAdult, isDuel, duelVariant, canCustom, twoOnly, seatsOf, itemOf, roundQ, isArena } from '../shared/content.js';
 import { initBoard, applyMove, publicBoard, tickBoard, drawGoals } from '../shared/boards.js';
+import { arenaConfig, arenaInit, arenaMove, arenaTick, arenaView, arenaRanking, isBot, describeConfig } from '../shared/arena.js';
+import { settings, setting } from '../lib/settings.js';
 import { generate, itemKey, qkey, seenKeysOf, COUNT, LIVE_FINAL, LIVE_GEN } from '../shared/gen.js';
 import { init as liveInit, advance as liveAdvance, act as liveAct, view as liveView, turnOf as liveTurn, stats as liveStats, RULES as LIVE_RULES } from '../shared/live.js';
 import { putObject, deleteObject, getObject, signedUrl, localObject, sniff, PREFIX, storageReady } from '../lib/storage.js';
@@ -236,6 +238,15 @@ async function createGame(req, res, u, b) {
   await limit('create:' + u.id, 40, 3600);
   const m = MODE[b.mode]; if (!m || m.retired) fail(400, 'Jeu inconnu.');
   needAdult(u, m.id);
+  if ((await setting('games.disabled')).includes(m.id)) fail(403, 'Ce jeu est momentanément désactivé.', 'GAME_DISABLED');
+  // jeux Arena : configuration validée par le serveur (tailles et variantes autorisées par l'admin)
+  let arena = null;
+  if (isArena(m.id)) {
+    const S = await settings();
+    arena = arenaConfig(m.id, b.config || {}, { sizes: S['arena.tttSizes'] });
+    if (arena.error) fail(400, arena.error);
+    if (m.id === 'domino' && !S['arena.dominoVariants'].includes(arena.variant)) fail(400, 'Cette variante de domino est désactivée.');
+  }
   // questions tirées au hasard côté serveur, parmi des milliers, sans reprendre celles déjà vues
   // en public, on joue souvent avec quelqu'un qu'on ne connaît pas encore
   const rel = b.rel === 'new' || b.rel === 'couple' ? b.rel : b.public ? 'new' : 'couple';
@@ -249,11 +260,16 @@ async function createGame(req, res, u, b) {
        on conflict (id) do nothing returning *`, [id, m.id, JSON.stringify(qs), u.id, u.prenom, now()]));
   }
   if (!g) fail(500, 'Réessaie.');
-  const seats = twoOnly(m.id) ? 2 : Math.min(8, Math.max(2, Number.parseInt(b.maxPlayers, 10) || 2));
+  const seats = arena ? Math.max(1, arena.players - arena.bots) : twoOnly(m.id) ? 2 : Math.min(8, Math.max(2, Number.parseInt(b.maxPlayers, 10) || 2));
   await q('update nous_deux.games set max_players = $2, public = $3, rel = $4 where id = $1', [g.id, seats, !!b.public, rel]);
   g.maxPlayers = seats; g.isPublic = !!b.public; g.rel = rel;
   await q('insert into nous_deux.players (game_id, user_id, name, joined_at, last_seen) values ($1, $2, $3, $4, $4)', [g.id, u.id, u.prenom, now()]);
   await track('game_create', { userId: u.id, mode: g.mode, gameId: g.id, id: 'create:' + g.id });
+  if (arena) {
+    await q('update nous_deux.games set state = $2::jsonb where id = $1', [g.id, JSON.stringify({ engine: 'arena', pending: true, config: arena })]);
+    if (seats === 1) await startNow(g.id, u); // entraînement contre l'IA : on joue tout de suite
+    return json(res, 201, await gameView(await loadGame(g.id), u));
+  }
   json(res, 201, await gameView(g, u));
 }
 
@@ -276,6 +292,8 @@ async function gameView(g, u) {
   let { secret, state, ...pub } = g; // le mot secret n'est jamais envoyé à celui qui doit deviner
   // Puissance 4 avec chrono : le tour passe tout seul après 15 s, constaté à la lecture
   if (MODE[g.mode].k === 'board' && g.status === 'play') { const t = tickBoard(state, now()); if (t !== state && await one(`update nous_deux.games set state = $2::jsonb, updated_at = $4 where id = $1 and (state->>'seq')::int = $3 returning id`, [g.id, JSON.stringify(t), state.seq, now()])) state = t; }
+  // Arena : le temps passe à la lecture (manche suivante, robots, chrono), enregistré sans écraser un coup concurrent
+  if (isArena(g.mode) && g.status === 'play' && state && !state.pending) { const t = arenaTick(state, now()); if (t !== state && await one(`update nous_deux.games set state = $2::jsonb, updated_at = $4 where id = $1 and (state->>'seq')::int = $3 returning id`, [g.id, JSON.stringify(t), state.seq, now()])) { await arenaRecord(g, state, t); state = t; } }
   // jeux en direct : la bonne réponse (énigmes) reste au serveur jusqu'à la fin de la partie
   if (live && state.phase !== 'results' && Array.isArray(pub.qs)) pub.qs = pub.qs.map(it => (it && typeof it === 'object' && 'ok' in it ? (({ ok, ...x }) => x)(it) : it));
   return {
@@ -284,6 +302,7 @@ async function gameView(g, u) {
     ...(MODE[g.mode].k === 'q25' ? { q25: await q25View(g, u, isAdmin) } : {}),
     ...(g.mode === 'flag' && live ? { crowd: await flagCrowd(g) } : {}),
     ...(isDuel(g) && !live ? { duel: await duelView(g, u, isAdmin, pl) } : {}),
+    ...(isArena(g.mode) ? { arena: state?.pending ? { pending: true, config: state.config, label: describeConfig(state.config) } : { ...arenaView(state, u.id, isAdmin), label: describeConfig(state.config) }, serverNow: now() } : {}),
     ...(MODE[g.mode].k === 'board' ? { board: publicBoard(state, pl.findIndex(p => p.id === u.id), secret, isAdmin), serverNow: now() } : {}),
   };
 }
@@ -392,6 +411,16 @@ async function gameSettings(req, res, u, id, b) {
   if (b.maxPlayers != null) {
     seats = twoOnly(g.mode) ? 2 : Math.min(8, Math.max(2, Number.parseInt(b.maxPlayers, 10) || 2));
     if (seats < count) fail(409, `Il y a déjà ${count} joueurs dans la partie.`);
+  }
+  if (isArena(g.mode)) {
+    // Arena : la configuration (plateau, joueurs, robots…) fixe le nombre de places
+    const S = await settings();
+    const cfg = b.config ? arenaConfig(g.mode, { ...(g.state?.config || {}), ...b.config }, { sizes: S['arena.tttSizes'] }) : g.state?.config;
+    if (!cfg || cfg.error) fail(400, cfg?.error || 'Configuration invalide.');
+    if (g.mode === 'domino' && !S['arena.dominoVariants'].includes(cfg.variant)) fail(400, 'Cette variante de domino est désactivée.');
+    seats = Math.max(1, cfg.players - cfg.bots);
+    if (seats < count) fail(409, `Il y a déjà ${count} joueurs dans la partie : ajoute des places ou retire des robots.`);
+    await q('update nous_deux.games set state = $2::jsonb where id = $1', [id, JSON.stringify({ engine: 'arena', pending: true, config: cfg })]);
   }
   const pub = b.public == null ? g.isPublic : !!b.public;
   let custom = g.custom;
@@ -505,8 +534,49 @@ async function startNow(id, by) {
   if (isDuel(g) && !isLive(g)) await newRound(g, 0);
   if (MODE[g.mode].k === 'board') await q('update nous_deux.games set state = $2::jsonb where id = $1', [id, JSON.stringify(initBoard(MODE[g.mode].v, 0, { now: now(), goals: drawGoals() }))]);
   if (isLive(g)) await startLive(g);
+  if (isArena(g.mode)) await startArena(g);
   for (const p of await loadPlayers(id)) if (!by || p.id !== by.id) await notify(p.id, 'start', `La partie commence : ${MODE[g.mode].t}`, by ? `${by.prenom} a lancé la partie.` : 'Tout le monde est là : à vous de jouer !', id, by ? by.id : null);
   return true;
+}
+
+/* ---------- Nous Deux Arena (Morpion Arena, Domino Arena) : N joueurs, robots, équipes ---------- */
+async function startArena(g) {
+  const cfg = g.state?.config || arenaConfig(g.mode, {});
+  const humans = (await loadPlayers(g.id)).map(p => p.id);
+  // places non occupées par un humain : prises par des robots (au plus 5)
+  const st = arenaTick(arenaInit({ ...cfg, players: Math.max(cfg.players, humans.length) }, humans, now()), now());
+  await q('update nous_deux.games set state = $2::jsonb, updated_at = $3 where id = $1', [g.id, JSON.stringify(st), now()]);
+}
+// enregistre les manches terminées et la fin de partie (résultats, statistiques, tournois)
+async function arenaRecord(g, before, after) {
+  const pl = after.seats, uid = i => (isBot(pl[i]) ? null : pl[i]);
+  for (const h of after.history.slice((before.history || []).length)) {
+    const w = h.winner || {};
+    const seatsWon = w.team != null ? pl.map((_, i) => i).filter(i => i % 2 === w.team) : w.seat != null ? [w.seat] : [];
+    const losers = pl.map((_, i) => i).filter(i => !seatsWon.includes(i));
+    const duel = seatsWon.length === 1 && losers.length === 1;
+    await recordResult({ id: `${g.id}:a${h.round}`, gameId: g.id, mode: g.mode, round: h.round, winner: seatsWon.length ? uid(seatsWon[0]) : null, loser: duel ? uid(losers[0]) : null, draw: !seatsWon.length,
+      detail: { team: w.team ?? null, winners: seatsWon.map(uid), losers: losers.map(uid), points: h.points ?? null, how: h.how || null } });
+  }
+  if (after.over && !before.over) {
+    const rank = arenaRanking(after);
+    await finish(g, rank[0] ? rank[0].seats.map(i => (isBot(pl[i]) ? after.names[pl[i]] : pl[i])).join(',') : null);
+  }
+}
+async function arenaAct(req, res, u, id, b) {
+  await limit('arena:' + u.id, 240, 60);
+  const g = await loadGame(id);
+  if (!isArena(g.mode)) fail(400, 'Ce jeu n\'est pas un jeu Arena.');
+  if (g.status !== 'play' || !g.state || g.state.pending) fail(409, 'La partie n\'a pas commencé.');
+  const base = arenaTick(g.state, now());
+  const r = arenaMove(base, u.id, b.move || {}, now());
+  if (r.error) fail(400, r.error);
+  const next = arenaTick(r.state, now());
+  // ordre des coups garanti : un coup joué sur un état périmé est refusé (deux coups simultanés : un seul passe)
+  const ok = await one(`update nous_deux.games set state = $2::jsonb, updated_at = $4 where id = $1 and (state->>'seq')::int = $3 returning id`, [id, JSON.stringify(next), g.state.seq, now()]);
+  if (!ok) fail(409, 'Quelqu\'un vient de jouer : la page se met à jour.');
+  if (b.move?.type !== 'react') { await track('first_action', { userId: u.id, mode: g.mode, gameId: id, id: `first:${id}:${u.id}` }); await arenaRecord(g, g.state, next); }
+  json(res, 200, await gameView(await loadGame(id), u));
 }
 
 /* ---------- moteur « en direct » (Ceci ou cela pour commencer) ----------
@@ -882,6 +952,7 @@ async function rematch(req, res, u, id) {
   if (duel && !isLive(g)) await newRound(await loadGame(nid), 0);
   if (board) await q('update nous_deux.games set state = $2::jsonb where id = $1', [nid, JSON.stringify(initBoard(MODE[g.mode].v, 0, { now: now(), goals: drawGoals() }))]);
   if (isLive(g)) await startLive(await loadGame(nid));
+  if (isArena(g.mode) && g.state?.config) { await q('update nous_deux.games set state = $2::jsonb, max_players = $3 where id = $1', [nid, JSON.stringify({ engine: 'arena', pending: true, config: g.state.config }), Math.max(1, pl.length)]); await startArena(await loadGame(nid)); }
   for (const p of pl) if (p.id !== u.id) await notify(p.id, 'invite', `${u.prenom} propose une revanche`, MODE[g.mode].t, nid, u.id);
   await track('rematch', { userId: u.id, mode: g.mode, gameId: id, id: 'rematch:' + id });
   json(res, 201, { id: nid });
@@ -1206,7 +1277,8 @@ async function startGame(req, res, u, id) {
   if (g.host !== u.id) fail(403, 'Seule la personne qui a créé la partie peut la lancer.');
   if (MODE[g.mode].k === 'open') fail(409, 'Choisissez d\'abord le jeu.');
   const { count } = await one('select count(*)::int as count from nous_deux.players where game_id = $1', [id]);
-  if (count < 2) fail(409, 'Attends qu\'au moins une autre personne rejoigne.');
+  // Arena : on peut lancer seul ; les places libres sont prises par des robots
+  if (count < 2 && !isArena(g.mode)) fail(409, 'Attends qu\'au moins une autre personne rejoigne.');
   await startNow(id, u);
   json(res, 200, await gameView(await loadGame(id), u));
 }
@@ -1281,6 +1353,7 @@ async function myGames(req, res, u) {
       return r.setter === u.id ? ['them', `${nm(others[0]?.id)} pose une question`] : ['me', 'Pose ta question'];
     }
     if (r.state && r.state.engine === 'live') { const t = liveTurn(r.state, u.id); if (t) return t; }
+    if (r.state && r.state.engine === 'arena' && !r.state.pending) { const s = r.state, me2 = s.seats.indexOf(u.id); if (s.phase !== 'play') return ['them', 'Manche suivante dans un instant']; return s.turn === me2 ? ['me', 'C\'est ton tour'] : ['them', `Au tour de ${s.names?.[s.seats[s.turn]] || nm(s.seats[s.turn])}`]; }
     if (m.k === 'board' && r.state) {
       const s = r.state;
       if (s.over || s.done) return ['me', 'Manche finie : lance la suivante'];
@@ -1465,6 +1538,7 @@ export default async function handler(req, res) {
       if (method === 'POST' && action === '/settings') return await gameSettings(req, res, u, id, b);
       if (method === 'POST' && action === '/turn') return await turn(req, res, u, id, b);
       if (method === 'POST' && action === '/move') return await boardMove(req, res, u, id, b);
+      if (method === 'POST' && action === '/arena') return await arenaAct(req, res, u, id, b);
       if (method === 'POST' && action === '/cancel') return await cancelGame(req, res, u, id);
       if (method === 'POST' && action === '/ask') return await ask(req, res, u, id, b);
       if (method === 'POST' && action === '/reply') return await reply(req, res, u, id, b);

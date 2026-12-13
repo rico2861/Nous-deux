@@ -58,6 +58,8 @@ const ALL_MODES=[
   ["Vérité","Quelle a été ta première pensée en me voyant ?"],["Vérité","Qu'est-ce que tu n'as jamais osé me dire ?"],["Action","Envoie-moi un message vocal avec ta plus belle voix de radio, puis écris « fait »."],["Action","Écris-moi un poème de 4 lignes, maintenant."],["Vérité","Quel est ton plus grand regret amoureux ?"],["Action","Décris-moi en 3 mots, sans réfléchir."],["Vérité","As-tu déjà été jaloux(se) de quelqu'un de mon entourage ?"],["Action","Raconte notre histoire comme une bande-annonce de film."],["Vérité","Qu'est-ce qui te plaît le plus chez moi physiquement ?"],["Action","Invente-moi un surnom et explique pourquoi."]
  ].map(([t,q])=>C(q,null,{tag:t}))},
  {id:'askme',t:'Pose-moi une question',s:'Chacun son tour, pose la question que tu veux ou tire-en une au hasard. Pour tout savoir l\'un de l\'autre.',k:'duel',v:'ask',m:'PQ',c:'#e8e1fb',trend:1,items:[]},
+ {id:'tttx',t:'Morpion Arena',s:'Le Morpion en grand : plateau de 3×3 à 10×10, de 2 à 6 joueurs ou en équipes, chrono, manches, et un robot pour s\'entraîner.',k:'arena',v:'tttx',m:'#',c:'#dbeafe',trend:1,hot:1,items:[]},
+ {id:'domino',t:'Domino Arena',s:'Le vrai domino Double-Six : Block, Draw ou All Fives, à 2, 3 ou 4 joueurs, en équipes, jusqu\'au score cible.',k:'arena',v:'domino',m:'▦',c:'#fde68a',trend:1,hot:1,items:[]},
  {id:'ttt',t:'Morpion',s:'Le grand classique : aligne trois symboles avant l\'autre. Manche après manche, le score monte.',k:'board',v:'ttt',m:'XO',c:'#e0e7ff',trend:1,items:[]},
  {id:'c4',t:'Puissance 4',s:'Fais tomber tes jetons et aligne-en quatre. Simple à comprendre, redoutable à jouer.',k:'board',v:'c4',m:'P4',c:'#fef3c7',trend:1,items:[]},
  {id:'hang',t:'Le pendu',s:'L\'un choisit un mot secret, l\'autre le devine lettre par lettre avant de perdre ses 7 cœurs.',k:'board',v:'hang',m:'PN',c:'#fce7f3',items:[]},
@@ -100,6 +102,7 @@ export const OPEN={id:'open',t:'Invitation à jouer',s:'Le jeu sera choisi ensem
 export const MODE=Object.fromEntries([...ALL_MODES,OPEN].map(m=>[m.id,m]));
 /* jeux qui se jouent à deux seulement */
 export const twoOnly=mode=>['q25','board'].includes(MODE[mode]?.k);
+export const isArena=mode=>MODE[mode]?.k==='arena';
 export const seatsOf=g=>twoOnly(g.mode)?2:Math.min(8,Math.max(2,g.maxPlayers||2));
 export const range=n=>Array.from({length:n},(_,i)=>i);
 export const itemOf=(g,i)=>{const x=g.qs[i];return typeof x==='number'?MODE[g.mode].items[x]:x};

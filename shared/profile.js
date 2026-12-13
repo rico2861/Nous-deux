@@ -66,7 +66,14 @@ export const TROPHIES = [
 ];
 
 // Catégorie de chaque jeu (la même que dans les fiches de jeu)
-export const GAME_CAT = { tot: 'Tendance', wyl: 'Tendance', flag: 'Tendance', mash: 'Tendance', guessnum: 'Tendance', fid: 'Confiance', know: 'Connaissance', q36: 'Intime', truth: 'À tour de rôle', askme: 'À tour de rôle', never: 'Soirée', sync: 'Complicité', who: 'Complicité', riddle: 'Réflexion', photo: 'Photo', flirt: 'Coquin 18+', avhot: 'Coquin 18+', wyrhot: 'Coquin 18+', q25: 'Devinette', ttt: 'Classiques', c4: 'Classiques', hang: 'Classiques', rps: 'Classiques' };
+export const GAME_CAT = { tot: 'Tendance', wyl: 'Tendance', flag: 'Tendance', mash: 'Tendance', guessnum: 'Tendance', fid: 'Confiance', know: 'Connaissance', q36: 'Intime', truth: 'À tour de rôle', askme: 'À tour de rôle', never: 'Soirée', sync: 'Complicité', who: 'Complicité', riddle: 'Réflexion', photo: 'Photo', flirt: 'Coquin 18+', avhot: 'Coquin 18+', wyrhot: 'Coquin 18+', q25: 'Devinette', tttx: 'Stratégie', domino: 'Stratégie', ttt: 'Classiques', c4: 'Classiques', hang: 'Classiques', rps: 'Classiques' };
+// grandes familles du catalogue (page Jeux) et fiche de chaque jeu : joueurs, durée, modes, niveau
+export const FAMILIES = { strategie: 'Stratégie & réflexion', competition: 'Compétition & rapidité', social: 'Social & entre amis', couple: 'Couple & complicité', creativite: 'Créativité & photo', hot: 'Coquin 18+' };
+export const GAME_FAMILY = { tttx: 'strategie', domino: 'strategie', ttt: 'strategie', c4: 'strategie', hang: 'strategie', riddle: 'strategie', q25: 'strategie', rps: 'competition', guessnum: 'competition', know: 'competition', tot: 'social', wyl: 'social', flag: 'social', never: 'social', who: 'social', truth: 'social', mash: 'social', askme: 'couple', q36: 'couple', sync: 'couple', fid: 'couple', photo: 'creativite', flirt: 'hot', avhot: 'hot', wyrhot: 'hot' };
+export const GAME_INFO = {
+  tttx: { players: '1 à 6', min: 5, modes: ['Contre l\'IA', 'À 2', 'Multijoueur', 'Équipes', 'Tournoi'], level: 'Facile à expert' },
+  domino: { players: '1 à 4', min: 15, modes: ['Contre l\'IA', 'À 2', 'À 3', 'Équipes 2 contre 2', 'Tournoi'], level: 'Intermédiaire' },
+};
 // motifs de signalement d'un joueur
 export const REPORT_REASONS = { harass: 'Harcèlement ou insultes', spam: 'Messages répétés ou indésirables', explicit: 'Contenu déplacé ou explicite', fake: 'Faux profil ou usurpation', minor: 'Semble mineur(e)', other: 'Autre raison' };
 export const GENDERS = { femme: 'Femme', homme: 'Homme', autre: 'Autre' };
