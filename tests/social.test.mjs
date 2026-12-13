@@ -169,3 +169,16 @@ test('cron quotidien protégé et IA du dossier indisponible sans clé', async (
   for (const k of ['summary', 'connect']) assert.equal((await call('ADM', `/admin/users/${me.A.id}/${k}`)).s, 503);
   assert.equal((await call('A', `/admin/users/${me.A.id}/summary`)).s, 403);
 });
+
+test('« Cette question me gêne » et « Passer » remontent à l\'admin, qui peut retirer la question', async () => {
+  const id = (await call('A', '/games', { mode: 'q36' })).d.game?.id || (await call('A', '/games', { mode: 'tot' })).d.game.id;
+  await call('B', `/games/${id}/join`, {});
+  const r = await call('A', `/games/${id}/uneasy`, { round: 0 });
+  assert.equal(r.s, 200, JSON.stringify(r.d));
+  assert.notEqual((await call('C', `/games/${id}/uneasy`, { round: 0 })).s, 200);
+  const c = (await call('ADM', '/admin/content')).d;
+  assert.equal(c.uneasy.length >= 1, true); const x = c.uneasy[0];
+  assert.ok(x.q.length > 3 && x.n === 1 && !x.blocked);
+  assert.equal((await call('ADM', '/admin/content/block', { q: x.q, mode: x.mode })).s, 200);
+  assert.equal((await call('ADM', '/admin/content')).d.uneasy[0].blocked, true);
+});

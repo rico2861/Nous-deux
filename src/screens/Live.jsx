@@ -163,11 +163,20 @@ const VERDICT = { yes: 'Exact', close: 'Presque', no: 'Raté' };
 
 const TRUTH = { done: 'Je l\'ai déjà fait', never: 'Jamais' };
 
+function Uneasy({ id, round }) {
+  const toast = useToast();
+  const [done, setDone] = useState(null);
+  if (done === round) return <p className="lv-uneasy small">Merci, c'est noté : elle ne te sera plus proposée. L'équipe en est informée, anonymement.</p>;
+  return <button className="lv-uneasy link sm" onClick={async () => { try { await api(`/games/${id}/uneasy`, { round }); setDone(round); } catch (e) { toast(e.message); } }}>Cette question me gêne</button>;
+}
+
 export default function Live({ id, view, me, apply, top, onOpen, onExit }) {
   const toast = useToast();
   const { game: G, players: plist } = view;
   const L = view.crowd ? { ...view.live, crowd: view.crowd } : view.live;
   const C = CFG[L.game] || CFG.tot;
+  // « Cette question me gêne » : toujours disponible pendant une manche, discret, sans conséquence pour l'autre joueur
+  if (L.phase === 'open' && L.game !== 'rps') top = <>{top}<Uneasy id={id} round={L.round} /></>;
   // joueurs dans l'ordre du moteur (pour « Qui de nous deux », le choix est le rang du joueur)
   const players = L.players.map(pid => plist.find(p => p.id === pid) || { id: pid, name: '?' });
   const nameOf = pid => (pid === me.id ? 'Toi' : players.find(p => p.id === pid)?.name || 'L\'autre');

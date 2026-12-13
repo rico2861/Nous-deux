@@ -6,9 +6,9 @@ import { q, one, all, hit, db } from '../lib/db.js';
 import { currentUser, setSession, clearSession, publicUser, roleOf, adminEmail, adminConfigured, toUser } from '../lib/auth.js';
 import { sendMail, templates, mailReady } from '../lib/mail.js';
 import { analyze, aiReady } from '../lib/ai.js';
-import { MODE, compute, titleFor, validAnswer, pickQs, isAdult, isDuel, duelVariant, canCustom, twoOnly, seatsOf, itemOf } from '../shared/content.js';
+import { MODE, compute, titleFor, validAnswer, pickQs, isAdult, isDuel, duelVariant, canCustom, twoOnly, seatsOf, itemOf, roundQ } from '../shared/content.js';
 import { initBoard, applyMove, publicBoard, tickBoard, drawGoals } from '../shared/boards.js';
-import { generate, itemKey, COUNT, LIVE_FINAL, LIVE_GEN } from '../shared/gen.js';
+import { generate, itemKey, qkey, COUNT, LIVE_FINAL, LIVE_GEN } from '../shared/gen.js';
 import { init as liveInit, advance as liveAdvance, act as liveAct, view as liveView, turnOf as liveTurn, stats as liveStats, RULES as LIVE_RULES } from '../shared/live.js';
 import { putObject, deleteObject, signedUrl, localObject, sniff, PREFIX, storageReady } from '../lib/storage.js';
 import { pushReady, publicKey, saveSub, removeSub, sendPush } from '../lib/push.js';
@@ -562,6 +562,8 @@ async function liveAction(req, res, u, id, b) {
   if (Math.random() < 0.02) await q('delete from nous_deux.actions_done where created_at < $1', [now() - 86400000]);
   const fresh = await one('insert into nous_deux.actions_done (id, game_id, user_id, created_at) values ($1, $2, $3, $4) on conflict do nothing returning id', [g.id + ':' + aid, id, u.id, now()]);
   if (b.type === 'answer') await track('first_action', { userId: u.id, mode: g.mode, gameId: id, id: `first:${id}:${u.id}` });
+  // « Passer » : compté par question pour repérer celles qu'on évite
+  if (b.type === 'answer' && b.payload?.pass === true && fresh) { const r = Number(b.payload.round ?? g.state.round), text = roundQ(g, g.state, r); if (text) await track('q_pass', { userId: u.id, mode: g.mode, gameId: id, id: `pass:${id}:${r}:${u.id}`, data: { q: text.slice(0, 300), k: qkey(text) } }); }
   if (!fresh) return json(res, 200, await gameView(await loadGame(id), u));
   const seen = seenOf(pl);
   const out = await mutateLive(id, st => {
@@ -574,6 +576,21 @@ async function liveAction(req, res, u, id, b) {
     fail(out.error.status, out.error.message, out.error.code);
   }
   json(res, 200, await gameView(await loadGame(id), u));
+}
+// « Cette question me gêne » : signal anonyme pour l'équipe ; la question n'est plus proposée à ce joueur
+async function uneasy(res, u, id, b) {
+  await limit('uneasy:' + u.id, 30, 3600);
+  const g = await loadGame(id);
+  const pl = await loadPlayers(id);
+  if (!pl.some(p => p.id === u.id)) fail(403, 'Tu ne fais pas partie de cette partie.', 'NOT_PLAYER');
+  let text = '';
+  if (g.state?.engine === 'live') text = roundQ(g, g.state, Number(b.round ?? g.state.round));
+  else { const i = Number(b.index); const it = Number.isInteger(i) && i >= 0 && i < g.qs.length ? itemOf(g, i) : null; text = typeof it === 'string' ? it : it?.q || ''; }
+  if (!text) fail(400, 'Question introuvable.', 'NO_Q');
+  const k = qkey(text);
+  await track('q_uneasy', { userId: u.id, mode: g.mode, gameId: id, id: `uneasy:${k}:${u.id}`, data: { q: text.slice(0, 300), k } });
+  await q(`insert into nous_deux.seen_q (user_id, k, at) values ($1, $2, $3) on conflict do nothing`, [u.id, k, now()]).catch(() => {});
+  json(res, 200, { ok: true });
 }
 // un client ne peut jamais déclarer lui-même une photo : elle passe par l'envoi de photo, vérifié côté serveur
 function clientPayload(p) { const out = { ...(p && typeof p === 'object' ? p : {}) }; delete out.trusted; delete out.media; return out; }
@@ -1425,6 +1442,7 @@ export default async function handler(req, res) {
       if (method === 'POST' && action === '/start') return await startGame(req, res, u, id);
       if (method === 'POST' && action === '/answer') return await answerQ(req, res, u, id, b);
       if (method === 'POST' && action === '/action') return await liveAction(req, res, u, id, b);
+      if (method === 'POST' && action === '/uneasy') return await uneasy(res, u, id, b);
       if (method === 'POST' && action === '/invite') return await invite(req, res, u, id, b);
       if (method === 'POST' && action === '/analyze') return await runAnalysis(req, res, u, id);
       if (method === 'POST' && action === '/email-results') return await emailResults(req, res, u, id);

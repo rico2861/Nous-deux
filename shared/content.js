@@ -139,3 +139,16 @@ export function titleFor(m,v){if(v==null)return'Vos réponses sont là';
  if(m.sc==='know')return v>=80?'Vous vous connaissez par cœur':v>=50?'Vous vous connaissez bien':'Encore beaucoup à découvrir';
  if(m.sc==='quiz')return v>=80?'Esprits très vifs':'Bien joué';
  return v>=80?'Très grande complicité':v>=50?'Belle complicité':'Des différences à explorer'}
+
+// texte de la question d'une manche du moteur en direct (défi tiré, mission, carte, palier choisi…)
+export function roundQ(g, st, r) {
+  if (!st || r == null) return '';
+  if (st.tv?.[r]) return st.tv[r].prompt || '';
+  if (st.fl?.[r]) return st.fl[r].q || '';
+  if (st.asks?.[r]) return st.asks[r].q || '';
+  const it = itemOf(g, st.plan ? st.plan[r] : r);
+  if (!it) return '';
+  if (typeof it === 'string') return it;
+  if (it.tiers && st.roundTier) return (it.tiers[st.roundTier[r] ?? 0] || {}).q || it.q || '';
+  return it.q || '';
+}

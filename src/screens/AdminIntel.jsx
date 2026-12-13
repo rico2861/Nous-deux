@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { MODE } from '../../shared/content.js';
+import { MODE, itemOf } from '../../shared/content.js';
 import { profileQ, SECTIONS, GENDERS, REPORT_REASONS } from '../../shared/profile.js';
 import { api, Icon, Avatar, GameIcon, artOf, useToast } from '../lib.jsx';
 import { Photo } from '../components/Photo.jsx';
@@ -278,6 +278,17 @@ export function ContentEditor() {
         ))}</ul>
       </section>
       <section className="card">
+        <h2 className="h3">Signaux des joueurs</h2>
+        <p className="muted">Questions marquées « Cette question me gêne » (anonyme) et questions le plus souvent passées. Retire celles qui posent problème : elles ne seront plus tirées.</p>
+        <div className="cols">
+          {[['uneasy', 'Me gêne', 'signalement'], ['passes', 'Passées', 'fois']].map(([k, t, u]) => (
+            <div key={k}><h3 className="sect">{t} ({d[k].length})</h3>
+              {d[k].length ? <ul className="wl-list">{d[k].map(x => <li key={x.k} className={x.blocked ? 'dismissed' : ''}><span>{x.q} <small className="muted">· {MODE[x.mode]?.t || x.mode} · {x.n} {u}{x.n > 1 ? 's' : ''}</small></span>{x.blocked ? <small className="muted">retirée</small> : <button className="btn sm ghost" onClick={async () => { await api('/admin/content/block', { q: x.q, mode: x.mode }); load(); toast('Question retirée'); }}>Retirer</button>}</li>)}</ul> : <p className="small muted">Rien pour l'instant.</p>}
+            </div>
+          ))}
+        </div>
+      </section>
+      <section className="card">
         <h2 className="h3">Retirer une question générée</h2>
         <p className="muted">Colle le texte exact d'une question vue dans une partie : elle ne sera plus jamais tirée.</p>
         <form className="join" onSubmit={async e => { e.preventDefault(); if (!block.trim()) return; await api('/admin/content/block', { q: block.trim(), mode }); setBlock(''); load(); toast('Question retirée'); }}><input className="field" maxLength={300} value={block} onChange={e => setBlock(e.target.value)} placeholder="Texte de la question" /><button className="btn">Retirer</button></form>
@@ -374,8 +385,7 @@ export { Avatar, Icon };
 const KEYS = { c: 'choix', predict: 'prédit', c2: 'nouvelle réaction', text: 'message', caption: 'légende', pass: 'a passé', ok: 'verdict', emoji: 'réaction', verdict: 'verdict', own: 'sa réponse', guess: 'pense que l\'autre a écrit', truth: 'vraie réponse', bluff: 'bluff', claim: 'annonce', pick: 'choix', v: 'chiffre secret', g: 'essai', vote: 'vote', side: 'camp défendu', by: 'convaincu(e) par', stars: 'étoiles', same: 'c\'est pareil', rally: 'se rallie', veto: 'veto', go: 'ouvre la porte', heat: 'effet', card: 'carte', forbidden: 'carte interdite', trend: 'tendance', none: 'pas de relance', bet: 'pari', hint: 'indice', ms: null, choice: 'choix', value: 'valeur' };
 const HEATS = ['Ça me fait sourire', 'Ça me fait rougir', 'Ça me trouble'], WYL = ['Sans hésiter', 'Oui, avec des conditions', 'Il faudrait en parler', 'Honnêtement, non'];
 function itemFor(g, st, r) {
-  const qs = g.qs || [];
-  const it = qs[st.plan ? st.plan[r] : r];
+  const it = (g.qs || []).length ? itemOf(g, st.plan ? st.plan[r] : r) : null;
   const base = typeof it === 'object' && it ? it : { q: typeof it === 'string' ? it : '' };
   if (base.tiers && st.roundTier) return { ...base, ...(base.tiers[st.roundTier[r] ?? 0] || {}) };
   return base;
