@@ -148,6 +148,50 @@ function Users({ data, onUser }) {
 }
 
 /* ---------------- Parties ---------------- */
+// relancer par e-mail les joueurs qui ont une partie en cours : aperçu personnalisé, choix des destinataires, envoi
+function Nudge() {
+  const toast = useToast();
+  const [d, setD] = useState(null);
+  const [open, setOpen] = useState(false);
+  const [sel, setSel] = useState(new Set());
+  const [busy, setBusy] = useState(false);
+  const [res, setRes] = useState(null);
+  const [peek, setPeek] = useState(null);
+  async function load() { setOpen(true); setD(null); setRes(null); try { const x = await api('/admin/mail/nudge'); setD(x); setSel(new Set(x.list.filter(y => !y.skipped).map(y => y.id))); } catch (e) { toast(e.message, false); setOpen(false); } }
+  async function send() {
+    if (!sel.size || !confirm(`Envoyer un e-mail personnalisé à ${sel.size} joueur${sel.size > 1 ? 's' : ''} ?`)) return;
+    setBusy(true); try { const r = await api('/admin/mail/nudge', { ids: [...sel] }); setRes(r); toast(`${r.sent} e-mail${r.sent > 1 ? 's' : ''} envoyé${r.sent > 1 ? 's' : ''}`); const x = await api('/admin/mail/nudge'); setD(x); setSel(new Set(x.list.filter(y => !y.skipped).map(y => y.id))); } catch (e) { toast(e.message, false); } setBusy(false);
+  }
+  const ok = d?.list.filter(x => !x.skipped) || [];
+  return (
+    <section className="card nudge">
+      <div className="card-head"><div><h2 className="h3">✉️ Relancer les joueurs qui ont une partie en cours</h2><p className="muted">Un e-mail personnalisé pour chacun : ses parties, son partenaire, à qui c'est le tour, le score, un lien direct. Au plus un par 24 h, jamais à ceux qui ont refusé les rappels.</p></div>
+        {!open && <button className="btn" onClick={load}>Préparer les e-mails</button>}</div>
+      {open && !d && <div className="skeleton short" />}
+      {d && <>
+        {!d.ready && <p className="err">L'envoi d'e-mails n'est pas configuré sur le serveur (Resend ou SMTP) : aperçu seulement.</p>}
+        <p className="small" style={{ margin: '8px 0' }}><b>{ok.length}</b> joueur{ok.length > 1 ? 's' : ''} à relancer{d.list.length > ok.length ? ` · ${d.list.length - ok.length} déjà relancé${d.list.length - ok.length > 1 ? 's' : ''} ces dernières 24 h` : ''}.</p>
+        {d.list.length ? <ul className="nudge-list">{d.list.map(x => (
+          <li key={x.id} className={x.skipped ? 'dismissed' : ''}>
+            <label className="check-row"><input type="checkbox" disabled={!!x.skipped} checked={sel.has(x.id)} onChange={e => { const n = new Set(sel); e.target.checked ? n.add(x.id) : n.delete(x.id); setSel(n); }} />
+              <span><b>{x.prenom}</b> <small className="muted">{x.email}</small><br /><span className="small">« {x.subject} »</span>{x.skipped && <small className="muted"> · {x.skipped}</small>}</span></label>
+            <button className="link sm" onClick={() => setPeek(peek === x.id ? null : x.id)}>{peek === x.id ? 'Masquer' : 'Aperçu'}</button>
+            {peek === x.id && <div className="nudge-peek">
+              <p><b>Objet :</b> {x.subject}</p><p><b>Coucou {x.prenom} !</b> {x.intro}</p>
+              <ul className="peek-games">{x.games.map(g => <li key={g.id}><b>{g.title}</b>{g.with ? ` avec ${g.with}` : ''} : {g.mine ? <b className="w">{g.line}</b> : g.line} <small className="muted">(dernière action {g.ago})</small></li>)}</ul>
+              <p className="small">Niveau {x.level.level} ({x.level.name}){x.weekly ? ` · Défi de la semaine : ${x.weekly.t} (${x.weekly.got} / ${x.weekly.n})` : ''} · lien de désabonnement inclus.</p>
+            </div>}
+          </li>))}</ul> : <p className="muted">Aucun joueur n'a de partie en cours en ce moment.</p>}
+        <div className="row" style={{ marginTop: 10 }}>
+          <button className="btn" disabled={busy || !sel.size || !d.ready} onClick={send}>{busy ? 'Envoi…' : `Envoyer à ${sel.size} joueur${sel.size > 1 ? 's' : ''}`}</button>
+          <button className="btn ghost sm" onClick={load}>Actualiser</button>
+        </div>
+        {res && <p className="small" style={{ marginTop: 8 }}>{res.sent} envoyé{res.sent > 1 ? 's' : ''}{res.failed ? `, ${res.failed} en échec` : ''}{res.remaining ? `, ${res.remaining} restant${res.remaining > 1 ? 's' : ''} (clique encore pour continuer)` : ''}.</p>}
+      </>}
+    </section>
+  );
+}
+
 function Games({ data, onGame }) {
   const [st, setSt] = useState('all');
   const [mode, setMode] = useState('');
@@ -158,6 +202,7 @@ function Games({ data, onGame }) {
   const n = s => data.games.filter(x => s === 'all' || x.g.status === s).length;
   return (
     <div className="fade">
+      <Nudge />
       <div className="seg-tabs" role="tablist" aria-label="Statut des parties">{[['all', 'Toutes'], ['play', 'En cours'], ['lobby', 'En attente'], ['done', 'Terminées']].map(([k, l]) => (
         <button key={k} role="tab" aria-selected={st === k} onClick={() => { setSt(k); pg.setPage(0); }}>{l}<span className="count">{n(k)}</span></button>
       ))}</div>

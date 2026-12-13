@@ -240,3 +240,26 @@ test('journal d\'erreurs du navigateur sans donnée personnelle, questions fixes
   const [lo, hi] = wilson(50, 100); assert.ok(lo > 0.39 && lo < 0.41 && hi > 0.59 && hi < 0.61);
   assert.ok(twoProp(60, 100, 40, 100) < 0.01 && twoProp(51, 100, 49, 100) > 0.5);
 });
+
+test('relance par e-mail : aperçu personnalisé des joueurs avec une partie en cours, admin seulement, désabonnement signé', async () => {
+  const id = (await call('A', '/games', { mode: 'ttt' })).d.game.id;
+  await call('B', `/games/${id}/join`, {});
+  assert.equal((await call('A', '/admin/mail/nudge')).s, 403);
+  const L = (await call('ADM', '/admin/mail/nudge')).d;
+  const a = L.list.find(x => x.prenom === 'Richo'), b = L.list.find(x => x.prenom === 'Nadia');
+  assert.ok(a && b, 'les deux joueurs de la partie en cours sont proposés');
+  assert.match(a.subject, /^Richo, /); assert.match(b.subject, /^Nadia, /);
+  const g = a.games.find(x => x.id === id);
+  assert.ok(g && g.title === 'Morpion' && g.with === 'Nadia' && g.url.endsWith('/partie/' + id), JSON.stringify(g));
+  assert.match(g.line, /C'est à toi de jouer|C'est au tour de Nadia/);
+  assert.notEqual(a.games.find(x => x.id === id).mine, b.games.find(x => x.id === id).mine, 'un seul des deux a la main');
+  assert.equal((await call('ADM', '/admin/mail/nudge', { ids: [me.A.id] })).s, 503, 'sans Resend ni SMTP, rien ne part');
+  // désabonnement : lien signé, faux lien refusé, puis le joueur n'est plus proposé
+  const stop = new URL(a.stop);
+  assert.equal((await fetch(B + '/mail/stop?u=' + me.A.id + '&t=faux')).status, 400);
+  assert.equal((await fetch(B + stop.pathname.replace('/api', '') + stop.search)).status, 200);
+  assert.ok(!(await call('ADM', '/admin/mail/nudge')).d.list.some(x => x.prenom === 'Richo'), 'désabonné : plus de relance');
+  assert.equal((await call('A', '/me/profile')).d.settings.mailReminders, false);
+  await call('A', '/me/settings', { mailReminders: true });
+  assert.ok((await call('ADM', '/admin/mail/nudge')).d.list.some(x => x.prenom === 'Richo'), 'réactivé depuis le profil');
+});

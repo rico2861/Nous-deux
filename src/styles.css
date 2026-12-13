@@ -1635,3 +1635,12 @@ html[data-theme='dark'] { color-scheme: dark; }
 .ai-text.rich .gap { height: 6px; }
 .adm-photos { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
 .adm-photo { display: grid; gap: 4px; } .adm-photo small { color: var(--mute); font-size: 12px; }
+/* relance par e-mail */
+.nudge { margin-bottom: 14px; }
+.nudge-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; max-height: 520px; overflow: auto; }
+.nudge-list li { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; align-items: start; padding: 10px 12px; border-radius: 12px; background: var(--tint); }
+.nudge-list .check-row { align-items: flex-start; }
+.nudge-peek { grid-column: 1 / -1; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; font-size: 14px; display: grid; gap: 6px; }
+.nudge-peek ul { margin: 0; padding-left: 18px; }
+.nudge-peek .peek-games li { display: list-item; padding: 2px 0; background: none; border-radius: 0; }
+.nudge .row { justify-content: flex-start; }

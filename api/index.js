@@ -14,6 +14,7 @@ import { putObject, deleteObject, getObject, signedUrl, localObject, sniff, PREF
 import { pushReady, publicKey, saveSub, removeSub, sendPush } from '../lib/push.js';
 import { duoRoutes } from '../lib/duo.js';
 import { labUserRoutes, labAdminRoutes } from '../lib/lab.js';
+import { nudgeList, nudgeSend, mailStop } from '../lib/nudge.js';
 import { track, userRoutes, adminRoutes, dailyJob, blockedIds, isBlocked, applyContent, countFlagVotes, flagCrowd } from '../lib/intel.js';
 
 class HttpError extends Error { constructor(status, msg, code) { super(msg); this.status = status; this.code = code; } }
@@ -1374,6 +1375,12 @@ export default async function handler(req, res) {
     if (method === 'GET' && path === '/auth/verify') return await verify(req, res, url.searchParams);
     if (method === 'GET' && (mm = path.match(/^\/games\/(ND-[A-Z0-9]{5})\/preview$/))) { await limit('preview:' + ip(req), 60, 60); return await preview(req, res, mm[1]); }
     // tâche quotidienne lancée par Vercel Cron (protégée par CRON_SECRET)
+    // désabonnement des rappels (lien signé dans l'e-mail, sans connexion)
+    if (method === 'GET' && path === '/mail/stop') {
+      const ok = await mailStop(url.searchParams.get('u'), url.searchParams.get('t'));
+      res.statusCode = ok ? 200 : 400; res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      return res.end(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Nous deux</title><body style="font-family:system-ui,sans-serif;max-width:480px;margin:60px auto;padding:0 20px;text-align:center;color:#221d26"><h1 style="color:#ff5a6e">Nous deux</h1><p>${ok ? 'C\'est noté : tu ne recevras plus de rappels de parties par e-mail. Tu peux les réactiver dans ton profil.' : 'Ce lien n\'est pas valide.'}</p><p><a href="/" style="color:#ff5a6e">Ouvrir Nous deux</a></p></body>`);
+    }
     if (path === '/cron/daily') {
       const secret = process.env.CRON_SECRET;
       if (!secret || req.headers.authorization !== 'Bearer ' + secret) fail(401, 'Non autorisé.');
@@ -1413,6 +1420,11 @@ export default async function handler(req, res) {
     if (roleOf(u) !== 'admin' && path.startsWith('/me/experiments')) { if ((await labUserRoutes({ method, path, b, u, res, json })) !== false) return; }
     if (roleOf(u) !== 'admin' && (path.startsWith('/duo/') || path === '/me/weekly')) { if ((await duoRoutes({ method, path, b, u, res, json, fail, str })) !== false) return; }
     if (roleOf(u) !== 'admin' || !path.startsWith('/admin/')) { if ((await userRoutes({ method, path, b, u, res, url, json, fail, str, limit, notify })) !== false) return; }
+    if (path.startsWith('/admin/mail/nudge')) {
+      await needAdmin(req);
+      if (method === 'GET') { const list = await nudgeList(baseUrl(req)); return json(res, 200, { ready: mailReady(), list }); }
+      if (method === 'POST') { await limit('nudge:' + u.id, 10, 3600); return json(res, 200, await nudgeSend(baseUrl(req), u.id, { ids: Array.isArray(b.ids) ? b.ids.map(String).slice(0, 500) : null })); }
+    }
     if (path.startsWith('/admin/')) { await needAdmin(req); if ((await labAdminRoutes({ method, path, b, admin: u.id, res, json, fail, str })) !== false) return; if ((await adminRoutes({ method, path, b, admin: u.id, res, url, json, fail, str, notify })) !== false) return; }
     if (method === 'GET' && path === '/games/mine') return await myGames(req, res, u);
     if (method === 'GET' && path === '/users/search') return await searchUsers(req, res, u, url.searchParams.get('q'));

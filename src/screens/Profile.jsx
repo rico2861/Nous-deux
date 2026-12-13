@@ -117,6 +117,7 @@ function Extras({ toast }) {
           <h2 className="h3">Mes préférences</h2>
           <label className="check-row"><input type="checkbox" checked={d.settings.consentPerso} onChange={e => setting({ consentPerso: e.target.checked })} /> Utiliser mes parties et mon profil pour me recommander des jeux.</label>
           <label className="check-row"><input type="checkbox" checked={d.settings.profilePrompts} onChange={e => setting({ profilePrompts: e.target.checked })} /> Me proposer parfois une question facultative après une partie.</label>
+          <label className="check-row"><input type="checkbox" checked={d.settings.mailReminders} onChange={e => setting({ mailReminders: e.target.checked })} /> Recevoir un rappel par e-mail quand une partie m'attend (au plus un par jour).</label>
           <button className="btn ghost sm" onClick={async () => { if (confirm('Effacer toutes tes réponses de profil et leur historique ?')) { await api('/me/profile/erase', {}); load(); toast('Profil effacé'); } }}>Effacer tout mon profil</button>
         </section>
         <section className="card">

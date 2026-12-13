@@ -364,3 +364,6 @@ create table if not exists nous_deux.experiments (
   ended_at bigint
 );
 alter table nous_deux.experiments enable row level security;
+
+-- rappels de parties par e-mail (le joueur peut les refuser)
+alter table nous_deux.users add column if not exists mail_reminders boolean not null default true;
