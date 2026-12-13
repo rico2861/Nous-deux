@@ -182,3 +182,56 @@ test('« Cette question me gêne » et « Passer » remontent à l\'admin, qui p
   assert.equal((await call('ADM', '/admin/content/block', { q: x.q, mode: x.mode })).s, 200);
   assert.equal((await call('ADM', '/admin/content')).d.uneasy[0].blocked, true);
 });
+
+test('carnet du duo : niveau, parties, souvenirs retirés pour les deux et remis seulement par celui qui les a retirés', async () => {
+  const d = (await call('A', '/duo/' + me.B.pseudo)).d;
+  assert.ok(d.duo.games >= 1 && d.duo.level.level >= 1 && d.duo.level.xp >= 1, JSON.stringify(d.duo));
+  assert.ok(Array.isArray(d.moments) && Array.isArray(d.photos) && d.games.length >= 1);
+  assert.equal((await call('A', '/duo/' + me.A.pseudo)).s, 404, 'pas de carnet avec soi-même');
+  const k = d.moments[0]?.k || `r:${d.games[0].id}:0`;
+  if (d.moments[0]) {
+    assert.equal((await call('A', `/duo/${me.B.pseudo}/hide`, { k })).s, 200);
+    assert.ok(!(await call('B', '/duo/' + me.A.pseudo)).d.moments.some(x => x.k === k), 'retiré pour l\'autre aussi');
+    assert.equal((await call('B', `/duo/${me.A.pseudo}/show`, { k })).s, 403);
+    assert.equal((await call('A', `/duo/${me.B.pseudo}/show`, { k })).s, 200);
+  }
+  assert.equal((await call('A', `/duo/${me.B.pseudo}/hide`, { k: 'r:XXXXX:0' })).s, 404);
+});
+
+test('défi de la semaine : objectif du moment, progression réelle', async () => {
+  const w = (await call('A', '/me/weekly')).d.weekly;
+  assert.ok(w.t && w.n > 0 && w.got >= 0 && w.got <= w.n && w.ends > Date.now() && w.mode);
+});
+
+test('prévisions avec fourchette et laboratoire A/B : groupe stable, exposition, mesure, verdict prudent', async () => {
+  const f = (await call('ADM', '/admin/forecast')).d;
+  assert.equal(f.days.length, 7); assert.equal(f.history.length, 28); assert.ok(f.method && Array.isArray(f.risk) && f.trend.label);
+  assert.equal((await call('A', '/admin/forecast')).s, 403);
+  assert.equal((await call('ADM', '/admin/lab', { name: 'Titre', kind: 'home_title', metric: 'game_create' })).s, 400, 'la variante B est obligatoire');
+  const id = (await call('ADM', '/admin/lab', { name: 'Titre accueil', kind: 'home_title', b: 'Prêts pour un jeu à deux ?', metric: 'game_create' })).d.id;
+  assert.equal((await call('ADM', '/admin/lab', { name: 'Doublon', kind: 'home_title', b: 'x y', metric: 'game_create' })).s, 409);
+  const e1 = (await call('A', '/me/experiments')).d.experiments.home_title, e2 = (await call('A', '/me/experiments')).d.experiments.home_title;
+  assert.equal(e1.id, id); assert.equal(e1.v, e2.v, 'groupe stable'); assert.equal(e1.v === 'B', e1.text === 'Prêts pour un jeu à deux ?');
+  await call('A', '/me/experiments/seen', { id }); await call('A', '/me/experiments/seen', { id });
+  await call('A', '/games', { mode: 'tot' });
+  const x = (await call('ADM', '/admin/lab')).d.experiments.find(z => z.id === id);
+  const arm = x[e1.v]; assert.equal(arm.n, 1, 'exposition comptée une fois'); assert.equal(arm.k, 1, 'conversion mesurée');
+  assert.equal(x.enough, false); assert.match(x.verdict, /Pas encore assez/);
+  assert.equal((await call('ADM', `/admin/lab/${id}/stop`, {})).s, 200);
+  assert.equal((await call('A', '/me/experiments')).d.experiments.home_title, undefined);
+});
+
+test('journal d\'erreurs du navigateur sans donnée personnelle, questions fixes jamais marquées vues', async () => {
+  await call('A', '/events', { events: [{ kind: 'client_error', id: 'err-12345678', data: { msg: 'Échec pour richo@gmail.com dans ND-7K3QP, id 1234567', where: '/assets/x.js:12', page: '/partie/ND-7K3QP' } }] });
+  const h = (await call('ADM', '/admin/intel?days=7')).d.system;
+  assert.ok(h.clientErrors24h >= 1);
+  const e = h.recentErrors.find(x => x.side === 'navigateur');
+  assert.ok(e && !/gmail|7K3QP|1234567/.test(e.msg + e.where), JSON.stringify(e));
+  const { seenKeysOf, FIXED_KEYS } = await import('../shared/gen.js');
+  assert.deepEqual(seenKeysOf('mash', [{ q: 'Où mange-t-on ?', o: ['a'] }]), []);
+  assert.equal(seenKeysOf('askme', [{ q: 'Pose-moi une question', cards: [{ q: 'Ton plus beau souvenir ?' }, { q: 'Ta peur ?' }] }]).length, 2);
+  assert.ok(FIXED_KEYS.length > 36);
+  const { wilson, twoProp } = await import('../lib/lab.js');
+  const [lo, hi] = wilson(50, 100); assert.ok(lo > 0.39 && lo < 0.41 && hi > 0.59 && hi < 0.61);
+  assert.ok(twoProp(60, 100, 40, 100) < 0.01 && twoProp(51, 100, 49, 100) > 0.5);
+});

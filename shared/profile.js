@@ -70,3 +70,36 @@ export const GAME_CAT = { tot: 'Tendance', wyl: 'Tendance', flag: 'Tendance', ma
 // motifs de signalement d'un joueur
 export const REPORT_REASONS = { harass: 'Harcèlement ou insultes', spam: 'Messages répétés ou indésirables', explicit: 'Contenu déplacé ou explicite', fake: 'Faux profil ou usurpation', minor: 'Semble mineur(e)', other: 'Autre raison' };
 export const GENDERS = { femme: 'Femme', homme: 'Homme', autre: 'Autre' };
+
+/* ---------------- Niveau du duo (Livrable 5) ----------------
+   1 point par manche jouée ensemble, ×2 quand la partie est terminée. Niveaux 1 à 30, noms doux. */
+export const DUO_LEVELS = ['Premiers pas', 'Curieux', 'Complices', 'Connectés', 'Accordés', 'Fusionnels', 'Inséparables', 'Âmes sœurs'];
+export function duoLevel(xp) {
+  const at = l => 12 * (l - 1) ** 2;
+  const level = Math.min(30, Math.floor(Math.sqrt(Math.max(0, xp) / 12)) + 1);
+  return { level, name: DUO_LEVELS[Math.min(DUO_LEVELS.length - 1, Math.floor((level - 1) / 4))], xp, from: at(level), next: level >= 30 ? null : at(level + 1) };
+}
+
+/* ---------------- Défi de la semaine (Livrable 5) ----------------
+   Un jeu imposé et un objectif, le même pour tous, qui change chaque lundi (heure UTC). Jamais un jeu 18+.
+   goal : finish (parties terminées), wins (manches ou parties gagnées), score (points dans une partie), play (parties lancées ou rejointes). */
+export const WEEKLY = [
+  { mode: 'sync', goal: 'score', n: 500, t: '500 points à Même longueur d\'onde' },
+  { mode: 'ttt', goal: 'wins', n: 3, t: 'Gagner 3 manches de Morpion' },
+  { mode: 'q36', goal: 'finish', n: 1, t: 'Ouvrir les six portes des 36 questions' },
+  { mode: 'tot', goal: 'finish', n: 2, t: 'Terminer 2 parties de Ceci ou cela' },
+  { mode: 'c4', goal: 'wins', n: 2, t: 'Gagner 2 manches de Puissance 4' },
+  { mode: 'know', goal: 'score', n: 400, t: '400 points à Tu me connais ?' },
+  { mode: 'who', goal: 'finish', n: 1, t: 'Terminer une partie de Qui de nous deux ?' },
+  { mode: 'hang', goal: 'wins', n: 3, t: 'Trouver 3 mots au Pendu' },
+  { mode: 'compli', goal: 'finish', n: 1, t: 'Terminer un Défi des compliments' },
+  { mode: 'riddle', goal: 'score', n: 300, t: '300 points aux Énigmes et devinettes' },
+  { mode: 'never', goal: 'play', n: 2, t: 'Jouer 2 parties de Je n\'ai jamais' },
+  { mode: 'rps', goal: 'wins', n: 1, t: 'Gagner un duel de Pierre, feuille, ciseaux' },
+];
+const WEEK = 7 * 86400000, MONDAY0 = Date.UTC(2024, 0, 1); // lundi 1er janvier 2024
+export function weekOf(t = Date.now()) {
+  const i = Math.floor((t - MONDAY0) / WEEK);
+  const start = MONDAY0 + i * WEEK;
+  return { i, key: new Date(start).toISOString().slice(0, 10), start, end: start + WEEK, challenge: WEEKLY[((i % WEEKLY.length) + WEEKLY.length) % WEEKLY.length] };
+}

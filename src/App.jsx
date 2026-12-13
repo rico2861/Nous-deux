@@ -7,6 +7,7 @@ import MyGames from './screens/MyGames.jsx';
 import Profile from './screens/Profile.jsx';
 import Players from './screens/Players.jsx';
 import PlayerProfile from './screens/PlayerProfile.jsx';
+import Duo from './screens/Duo.jsx';
 import { useNotifications, NotifBell, NotifPanel, registerSW, syncPush, disablePush } from './components/Notifications.jsx';
 
 // chargés seulement quand on en a besoin : premier affichage plus rapide
@@ -26,11 +27,11 @@ function parsePath(p = location.pathname) {
   if (seg[0] === 'partie' && seg[1]) return { game: normId(seg[1]) };
   const tab = Object.keys(PATHS).find(k => PATHS[k] === '/' + (seg[0] || '')) || (seg.length ? null : 'home');
   if (!tab) return { tab: null };
-  if (tab === 'players' && seg[1]) return { tab, sub: PSUB[seg[1]] || null, pseudo: PSUB[seg[1]] ? null : seg[1].toLowerCase() };
+  if (tab === 'players' && seg[1]) return { tab, sub: PSUB[seg[1]] || (seg[2] === 'carnet' ? 'carnet' : null), pseudo: PSUB[seg[1]] ? null : seg[1].toLowerCase() };
   return { tab, sub: seg.slice(1).join('/') || null };
 }
 export function pathOf(tab, sub, pseudo) {
-  if (tab === 'players') return '/joueurs' + (pseudo ? '/' + pseudo : sub && sub !== 'online' ? '/' + PSUB_PATH[sub] : '');
+  if (tab === 'players') return '/joueurs' + (pseudo ? '/' + pseudo + (sub === 'carnet' ? '/carnet' : '') : sub && sub !== 'online' ? '/' + PSUB_PATH[sub] : '');
   return (PATHS[tab] || '/') + (sub ? '/' + sub : '');
 }
 const start = parsePath();
@@ -121,7 +122,7 @@ export default function App() {
           {current === 'home' && <Home me={me} setMe={setMe} onOpen={openGame} goGames={() => go('games')} goFind={() => nav0('players', 'find')} goPlayer={ps => nav0('players', null, ps)} />}
           {current === 'games' && <Games me={me} setMe={setMe} onOpen={openGame} canPlay={!admin} />}
           {current === 'parties' && <MyGames onOpen={openGame} goPlay={() => go('games')} />}
-          {current === 'players' && (pseudo ? <PlayerProfile pseudo={pseudo} me={me} setMe={setMe} onOpen={openGame} onBack={() => nav0('players')} />
+          {current === 'players' && (pseudo ? (sub === 'carnet' ? <Duo pseudo={pseudo} me={me} onOpen={openGame} onBack={() => nav0('players', null, pseudo)} /> : <PlayerProfile pseudo={pseudo} me={me} setMe={setMe} onOpen={openGame} onBack={() => nav0('players')} onDuo={() => nav0('players', 'carnet', pseudo)} />)
             : <Players me={me} setMe={setMe} onOpen={openGame} sub={sub} onTab={k => nav0('players', k)} onProfile={ps => nav0('players', null, ps)} />)}
           {current === 'profile' && <Profile me={me} setMe={setMe} onLogout={logout} />}
           {current === 'admin' && admin && <Suspense fallback={<div className="skeleton" />}><Admin sub={sub} onNav={s => nav0('admin', s)} /></Suspense>}

@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { api, useToast, Icon } from '../lib.jsx';
 
 // Réduit la photo (1600 px max, JPEG) avant l'envoi : plus rapide, et les données cachées
@@ -58,6 +59,7 @@ export function Photo({ mid, caption, own, name }) {
   const toast = useToast();
   const [gone, setGone] = useState(false);
   const [reported, setReported] = useState(false);
+  const [big, setBig] = useState(false);
   if (!mid || mid === 'pending') return <div className="photo-box pending"><span className="pulse">Envoi de la photo…</span></div>;
   async function del() {
     try { await api(`/media/${mid}/delete`, {}); setGone(true); toast('Photo supprimée'); } catch (x) { toast(x.message, false); }
@@ -68,7 +70,8 @@ export function Photo({ mid, caption, own, name }) {
   return (
     <figure className="photo-box">
       {gone ? <div className="photo-gone">Photo supprimée</div>
-        : <img src={`/api/media/${mid}`} alt={caption ? caption : 'Photo de ' + (name || 'un joueur')} loading="lazy" onError={() => setGone(true)} />}
+        : <button className="photo-open" onClick={() => setBig(true)} aria-label="Voir la photo en plein écran"><img src={`/api/media/${mid}`} alt={caption ? caption : 'Photo de ' + (name || 'un joueur')} loading="lazy" onError={() => setGone(true)} /></button>}
+      {big && <Lightbox src={`/api/media/${mid}`} caption={caption} alt={caption || 'Photo de ' + (name || 'un joueur')} onClose={() => setBig(false)} />}
       {(caption || !gone) && <figcaption>
         {caption && <span>{caption}</span>}
         {!gone && (own
@@ -77,4 +80,29 @@ export function Photo({ mid, caption, own, name }) {
       </figcaption>}
     </figure>
   );
+}
+
+/* Plein écran : glisser vers le bas (ou le haut) pour fermer, toucher le fond, Échap ou le bouton ✕ */
+export function Lightbox({ src, alt, caption, onClose }) {
+  const [dy, setDy] = useState(0);
+  const start = useRef(null);
+  const closeBtn = useRef(null);
+  useEffect(() => {
+    const prev = document.activeElement; closeBtn.current?.focus();
+    const key = e => { if (e.key === 'Escape') onClose(); };
+    addEventListener('keydown', key); document.body.style.overflow = 'hidden';
+    return () => { removeEventListener('keydown', key); document.body.style.overflow = ''; prev?.focus?.(); };
+  }, [onClose]);
+  const down = e => { start.current = e.clientY; e.currentTarget.setPointerCapture?.(e.pointerId); };
+  const move = e => { if (start.current != null) setDy(e.clientY - start.current); };
+  const up = () => { if (start.current == null) return; start.current = null; if (Math.abs(dy) > 110) onClose(); else setDy(0); };
+  const fade = Math.max(0.25, 1 - Math.abs(dy) / 500);
+  return createPortal(
+    <div className="lightbox" role="dialog" aria-modal="true" aria-label="Photo en plein écran" style={{ background: `rgba(8,6,12,${0.94 * fade})` }} onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+      <button ref={closeBtn} className="lightbox-x" onClick={onClose} aria-label="Fermer">✕</button>
+      <img src={src} alt={alt} draggable={false} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
+        style={{ transform: `translateY(${dy}px) scale(${1 - Math.min(Math.abs(dy), 300) / 1500})`, transition: start.current == null ? 'transform .25s ease' : 'none' }} />
+      {caption && <p className="lightbox-cap">{caption}</p>}
+      <p className="lightbox-hint">Glisse vers le bas pour fermer</p>
+    </div>, document.body);
 }

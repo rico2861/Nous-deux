@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { MODES, MODE, range, itemOf, labelOf, compute } from '../../shared/content.js';
 import { api, usePages, Pager, Icon, Avatar, GameIcon, artOf, useToast } from '../lib.jsx';
 import { Photo } from '../components/Photo.jsx';
-import { Intelligence, AiCenter, Moderation, ContentEditor, Dossier, AdminGameState } from './AdminIntel.jsx';
+import { Intelligence, AiCenter, Moderation, ContentEditor, Dossier, AdminGameState, Forecast, Lab } from './AdminIntel.jsx';
 
 /* ==========================================================================
    Administration : réservée au compte admin (vérifié par le serveur).
@@ -18,7 +18,7 @@ const InvBadge = ({ s }) => { const [l, c] = INV[s] || INV.pending; return <span
 const top = () => window.scrollTo(0, 0);
 
 // adresse de chaque section : /admin, /admin/intelligence, /admin/utilisateurs/<id>…
-const SLUG = { overview: '', intel: 'intelligence', ai: 'ia', moderation: 'moderation', content: 'contenu', users: 'utilisateurs', games: 'parties', reports: 'photos', tools: 'outils' };
+const SLUG = { overview: '', intel: 'intelligence', forecast: 'previsions', lab: 'laboratoire', ai: 'ia', moderation: 'moderation', content: 'contenu', users: 'utilisateurs', games: 'parties', reports: 'photos', tools: 'outils' };
 export default function Admin({ sub = '', onNav = () => {} }) {
   const [data, setData] = useState(null);
   const [err, setErr] = useState('');
@@ -37,6 +37,8 @@ export default function Admin({ sub = '', onNav = () => {} }) {
   const tabs = [
     ['overview', 'Vue d\'ensemble', Icon.chart],
     ['intel', 'Statistiques des jeux', Icon.chart],
+    ['forecast', 'Prévisions', Icon.chart],
+    ['lab', 'Laboratoire A/B', Icon.spark],
     ['ai', 'IA et rapports', Icon.spark],
     ['moderation', 'Modération', Icon.flag],
     ['content', 'Questions', Icon.book],
@@ -59,7 +61,7 @@ export default function Admin({ sub = '', onNav = () => {} }) {
 
       {err && <div className="card"><p className="err">{err}</p><button className="btn sm" onClick={load}>Réessayer</button></div>}
       {!data && !err && <><div className="skeleton short" /><div className="skeleton" /></>}
-      {section === 'intel' ? <Intelligence onUser={openUser} /> : section === 'ai' ? <AiCenter /> : section === 'moderation' ? <Moderation onUser={openUser} /> : section === 'content' ? <ContentEditor /> : data && (gameId ? <GamePage id={gameId} onBack={() => go('games')} onUser={openUser} />
+      {section === 'intel' ? <Intelligence onUser={openUser} /> : section === 'forecast' ? <Forecast onUser={openUser} /> : section === 'lab' ? <Lab /> : section === 'ai' ? <AiCenter /> : section === 'moderation' ? <Moderation onUser={openUser} /> : section === 'content' ? <ContentEditor /> : data && (gameId ? <GamePage id={gameId} onBack={() => go('games')} onUser={openUser} />
         : userId ? <UserPage id={userId} onBack={() => go('users')} onGame={openGame} onChanged={load} />
         : section === 'overview' ? <Overview data={data} reported={reported} onUser={openUser} onGame={openGame} go={go} />
         : section === 'users' ? <Users data={data} onUser={openUser} />
@@ -382,6 +384,25 @@ function Reports({ reported, onGame, onUser }) {
 }
 
 /* ---------------- Outils ---------------- */
+// photos des vieilles parties : effacées automatiquement après 90 jours, ou maintenant à la demande
+function Purge() {
+  const [days, setDays] = useState(90);
+  const [r, setR] = useState(null);
+  const [busy, setBusy] = useState(false);
+  async function run() { if (!confirm(`Effacer définitivement les photos des parties terminées depuis plus de ${days} jours ?`)) return; setBusy(true); try { setR(await api('/admin/media/purge', { days })); } catch (x) { setR({ error: x.message }); } setBusy(false); }
+  return (
+    <div className="card">
+      <h2 className="h3">Effacer les anciennes photos</h2>
+      <p className="muted">Chaque jour, les photos des parties terminées depuis plus de 90 jours sont effacées du stockage. Tu peux le faire maintenant avec un autre délai.</p>
+      <div className="row" style={{ marginTop: 12 }}>
+        <select className="field" style={{ width: 'auto' }} value={days} onChange={e => setDays(Number(e.target.value))}>{[7, 30, 60, 90, 180, 365].map(d => <option key={d} value={d}>{d} jours</option>)}</select>
+        <button className="btn sm ghost" disabled={busy} onClick={run}><Icon.trash />{busy ? 'Effacement…' : 'Effacer'}</button>
+      </div>
+      {r && <p className="small" style={{ marginTop: 8 }}>{r.error || `${r.purged} photo${r.purged > 1 ? 's' : ''} effacée${r.purged > 1 ? 's' : ''}.`}</p>}
+    </div>
+  );
+}
+
 function Tools() {
   const [r, setR] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -401,6 +422,7 @@ function Tools() {
           <li className={r.ok ? 'ok' : 'ko'}><b>{r.ok ? `Tout fonctionne (${r.ms} ms)` : r.simulated && !r.error ? 'Test simulé : ajoute les variables R2 dans Vercel' : 'Problème : ' + (r.error || 'voir les étapes')}</b></li>
         </ul>}
       </div>
+      <Purge />
       <div className="card">
         <h2 className="h3">État du service</h2>
         <p className="muted">Vérifie en un clic la base de données, les emails, le stockage et le compte admin.</p>

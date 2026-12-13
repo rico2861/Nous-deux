@@ -340,3 +340,27 @@ create index if not exists results_winner_idx on nous_deux.results (winner);
 create index if not exists results_loser_idx on nous_deux.results (loser);
 create index if not exists results_game_idx on nous_deux.results (game_id);
 alter table nous_deux.results enable row level security;
+
+-- carnet du duo : souvenirs retirés (par l'un des deux, pour les deux)
+create table if not exists nous_deux.duo_hidden (
+  pair text not null,
+  k text not null,
+  by_user text not null references nous_deux.users(id) on delete cascade,
+  at bigint not null,
+  primary key (pair, k)
+);
+alter table nous_deux.duo_hidden enable row level security;
+
+-- laboratoire A/B : une expérience active par type, groupe attribué de façon stable à chaque joueur
+create table if not exists nous_deux.experiments (
+  id text primary key,
+  name text not null,
+  kind text not null,
+  b_text text,
+  metric text not null,
+  status text not null default 'on' check (status in ('on', 'off')),
+  created_by text,
+  created_at bigint not null,
+  ended_at bigint
+);
+alter table nous_deux.experiments enable row level security;

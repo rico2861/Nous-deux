@@ -33,13 +33,24 @@ export default function GameRoom({ id, me, setMe, onExit, onOpen, bell }) {
   const cheered = useRef('');
   const exitRef = useRef(onExit); exitRef.current = onExit;
   const fast = useRef(false);
+  const base = useRef(1500);
+  const idle = useRef(0);
+  const view0 = useRef(false);
   const finished = useRef(false); // partie terminée : on rafraîchit moins souvent // 25 questions : rafraîchissement plus rapide, comme une messagerie
 
   const setIdx = v => { setIdxState(v); store.set('nd-v-' + id, v); window.scrollTo(0, 0); };
   const apply = useCallback(d => {
-    if (!d.member || d.same) return;
+    if (d.same) { idle.current++; return; }
+    if (!d.member) return;
+    idle.current = 0;
     ver.current = d.game.updatedAt || 0;
     fast.current = MODE[d.game.mode]?.k === 'q25' || MODE[d.game.mode]?.k === 'board' || isDuel(d.game) || (!!d.live && d.live.phase !== 'results');
+    // rythme selon la phase : rapide quand une manche est ouverte, plus lent quand on attend quelqu'un
+    const L = d.live;
+    base.current = d.game.status === 'lobby' ? 2000
+      : L ? (L.phase === 'results' ? 5000 : L.phase === 'paused' || (L.rhythm === 'async' && L.phase === 'open' && L.mine) ? 3000 : 900)
+        : fast.current ? 900 : 1500;
+    view0.current = !!L && L.phase !== 'results'; // manche en direct : jamais ralentie (les chronos comptent)
     finished.current = d.game.status === 'done' && !d.game.nextId;
     setView(d);
     setPending(p => { const mine = d.players.find(x => x.id === me.id); const q = { ...p }; for (const k of Object.keys(q)) if (mine?.answered.includes(+k)) delete q[k]; return q; });
@@ -56,7 +67,8 @@ export default function GameRoom({ id, me, setMe, onExit, onOpen, bell }) {
         try { apply(await api(`/games/${id}?v=${ver.current}`)); setOnline(true); }
         catch (x) { setOnline(false); if (x.status === 401) return exitRef.current(); }
       }
-      t = setTimeout(tick, finished.current ? 5000 : fast.current ? 900 : 1500);
+      // sans changement depuis longtemps : on ralentit doucement (jusqu'à ×3), et on revient vite au moindre changement
+      t = setTimeout(tick, finished.current ? 6000 : Math.round(base.current * (base.current < 1000 && view0.current ? 1 : Math.min(3, 1 + Math.max(0, idle.current - 15) / 15))));
     };
     t = setTimeout(tick, 1500);
     return () => { stop = true; clearTimeout(t); };
@@ -428,7 +440,7 @@ function Reveal({ G, m, i, it, players, valOf, label, targetOf, cheered, me }) {
   );
 }
 
-function Results({ G, players, view, has, valOf, label, aiBusy, aiErr, onAI, onMail, onReplay, onSolo, onExit }) {
+function Results({ G, players, view, me, has, valOf, label, aiBusy, aiErr, onAI, onMail, onReplay, onSolo, onExit }) {
   const m = MODE[G.mode], N = G.qs.length, r = compute(G, players);
   const d = view.analysis?.data;
   const head = r.headline != null ? r.headline : d ? d.score : null;

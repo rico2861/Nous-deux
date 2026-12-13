@@ -110,7 +110,10 @@ function SystemHealth({ s }) {
         <div className={'kpi' + (s.errors24h ? ' warn' : '')}><b>{s.errors24h} · {s.errors7d}</b><span>erreurs serveur 24 h · 7 j</span></div>
         <div className="kpi"><b>{s.stalledGames}</b><span>parties bloquées (sans activité depuis 24 h)</span></div>
         <div className="kpi"><b>{s.ai ? `${s.aiCalls30d} appels` : 'non configurée'}</b><span>IA · 30 j · {s.aiTokens30d} jetons · {s.aiFailures30d} échecs</span></div>
+        <div className={'kpi' + (s.clientErrors24h ? ' warn' : '')}><b>{s.clientErrors24h}</b><span>erreurs navigateur 24 h</span></div>
+        <div className="kpi"><b>≈ {s.polls24h}</b><span>lectures de suivi 24 h{s.polledGames24h ? ` · ≈ ${Math.round(s.polls24h / Math.max(1, s.polledGames24h))} par partie` : ''}{s.polls24h ? ` · ${Math.round(100 * s.pollSame24h * 50 / s.polls24h)} % légères` : ''}</span></div>
       </div>
+      {s.recentErrors?.length > 0 && <details className="err-log"><summary>Dernières erreurs ({s.recentErrors.length})</summary><ul className="admin-log">{s.recentErrors.map((e, i) => <li key={i}><b>{e.side}</b><span className="av-val"><span>{e.msg}</span><span><small>où</small> {e.where}</span><span><small>le</small> {fmt(e.at)}</span></span></li>)}</ul></details>}
     </section>
   );
 }
@@ -450,5 +453,90 @@ export function AdminGameState({ x }) {
         {(st.history || []).length > 0 && <ol className="admin-log">{st.history.map((h, k) => <li key={k}><b>Manche {h.round}{h.match > 1 ? ` (match ${h.match})` : ''}</b><span className="av-val"><span>{h.winner === 'draw' ? 'Égalité' : `🏆 ${name(x.pl[h.winner]?.id)}`}</span>{h.points != null && <span><small>points</small> {h.points}</span>}{h.matchWon != null && <span><small>match pour</small> {name(x.pl[h.matchWon]?.id)}</span>}</span></li>)}</ol>}
       </div>
     </>
+  );
+}
+
+/* ---------------- Prévisions : activité à venir avec fourchette, risque d'abandon, joueurs qui décrochent ---------------- */
+const pc = x => (x == null ? '—' : Math.round(100 * x) + ' %');
+const dshort = s => new Date(s + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric' });
+export function Forecast({ onUser }) {
+  const [d, setD] = useState(null);
+  const [err, setErr] = useState('');
+  useEffect(() => { api('/admin/forecast').then(setD).catch(e => setErr(e.message)); }, []);
+  if (err) return <p className="card">{err}</p>;
+  if (!d) return <div className="skeleton" />;
+  const all = [...d.history.map(h => ({ ...h, past: true })), ...d.days.map(x => ({ day: x.day, n: x.mean ?? 0, low: x.low, high: x.high }))];
+  const m = Math.max(1, ...all.map(x => x.high ?? x.n));
+  return (
+    <div className="intel">
+      <section className="card">
+        <div className="card-head"><h2 className="h3">Parties créées : 4 dernières semaines et 7 prochains jours</h2></div>
+        {d.enough && d.week ? <p className="fc-sum">Semaine prochaine : environ <b>{d.week.mean}</b> parties <span className="muted">(entre {d.week.low} et {d.week.high})</span> · tendance <b>{d.trend.label}</b>{d.trend.change != null && d.trend.prev >= 5 ? ` (${d.trend.change > 0 ? '+' : ''}${Math.round(100 * d.trend.change)} % sur 14 jours)` : ''}</p>
+          : <p className="fc-sum muted">Données insuffisantes pour prévoir : il faut au moins 14 jours d'activité (actuellement {d.age}). Les barres hachurées s'afficheront ensuite.</p>}
+        <div className="fc-chart" role="img" aria-label="Parties par jour et prévision">
+          {all.map((x, i) => (
+            <span key={x.day} className={(x.past ? '' : 'fut') + (i === d.history.length ? ' fc-start' : '')} title={x.past ? `${x.day} : ${x.n}` : `${x.day} : ${x.n} prévu (${x.low ?? '?'} à ${x.high ?? '?'})`}>
+              {!x.past && x.high != null && <em style={{ bottom: (100 * (x.low || 0) / m) + '%', height: (100 * ((x.high || 0) - (x.low || 0)) / m) + '%' }} />}
+              <i style={{ height: (100 * x.n / m) + '%' }} />
+              {(x.past ? i % 7 === 6 : i === all.length - 1) && <small>{i === d.history.length - 1 ? 'aujourd\'hui' : dshort(x.day)}</small>}
+            </span>))}
+        </div>
+        <p className="small muted">{d.method}</p>
+      </section>
+      <div className="cols">
+        <section className="card">
+          <h2 className="h3">Risque d'abandon par jeu</h2>
+          <p className="small muted">90 derniers jours, jeux commencés au moins 3 fois. « Élevé » seulement si même l'estimation basse dépasse 30 %.</p>
+          {d.risk.length ? <ul className="fc-risk">{d.risk.map(r => (
+            <li key={r.mode}><span><b>{r.title}</b><small className="muted"> {r.abandoned}/{r.started}</small></span>
+              <span className="fc-ci" title={`entre ${pc(r.lo)} et ${pc(r.hi)}`}><i style={{ left: 100 * r.lo + '%', width: 100 * (r.hi - r.lo) + '%' }} /><b style={{ left: 100 * r.rate + '%' }} /></span>
+              <span className={'fc-lvl ' + (r.level === 'élevé' ? 'ko' : r.level === 'faible' ? 'ok' : '')}>{pc(r.rate)} · {r.level}</span></li>))}</ul>
+            : <p className="muted">Pas encore assez de parties commencées.</p>}
+        </section>
+        <section className="card">
+          <h2 className="h3">Joueurs qui décrochent ({d.drifting.length})</h2>
+          <p className="small muted">Ont joué entre 8 et 28 jours, plus rien depuis 7 jours.</p>
+          {d.drifting.length ? <ul className="wl-list">{d.drifting.map(x => <li key={x.id}><button className="link" onClick={() => onUser(x.id)}>{x.prenom} @{x.pseudo}</button><small className="muted">dernière partie le {fmt(x.last)}</small></li>)}</ul> : <p className="muted">Personne pour l'instant.</p>}
+        </section>
+      </div>
+    </div>
+  );
+}
+
+/* ---------------- Laboratoire d'expériences (tests A/B) ---------------- */
+export function Lab() {
+  const toast = useToast();
+  const [d, setD] = useState(null);
+  const [f, setF] = useState({ name: '', kind: 'home_title', b: '', metric: 'game_create' });
+  const load = () => api('/admin/lab').then(setD).catch(e => toast(e.message, false));
+  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!d) return <div className="skeleton" />;
+  const K = d.kinds[f.kind];
+  async function create(e) { e.preventDefault(); try { await api('/admin/lab', f); setF({ ...f, name: '', b: '' }); load(); toast('Expérience lancée'); } catch (x) { toast(x.message, false); } }
+  return (
+    <div className="intel">
+      <section className="card">
+        <h2 className="h3">Nouvelle expérience</h2>
+        <p className="muted">La moitié des joueurs voit la version A, l'autre la version B ; chacun garde toujours la même. On compare ensuite combien font l'action mesurée après l'avoir vue.</p>
+        <form className="lab-form" onSubmit={create}>
+          <label>Nom<input className="field" maxLength={80} value={f.name} onChange={e => setF({ ...f, name: e.target.value })} placeholder="Ex : titre plus direct" /></label>
+          <label>Ce qui change<select className="field" value={f.kind} onChange={e => setF({ ...f, kind: e.target.value })}>{Object.entries(d.kinds).map(([k, v]) => <option key={k} value={k}>{v.t}</option>)}</select></label>
+          <p className="small">A (actuel) : <b>{K.a}</b></p>
+          {K.text ? <label>B<input className="field" maxLength={80} value={f.b} onChange={e => setF({ ...f, b: e.target.value })} placeholder="Nouvelle version" /></label> : <p className="small">B : <b>{K.b}</b></p>}
+          <label>Mesure<select className="field" value={f.metric} onChange={e => setF({ ...f, metric: e.target.value })}>{Object.entries(d.metrics).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+          <button className="btn">Lancer</button>
+        </form>
+      </section>
+      {d.experiments.map(x => (
+        <section key={x.id} className="card lab-exp">
+          <div className="card-head"><h2 className="h3">{x.name} <span className={'badge ' + (x.status === 'on' ? 'done' : '')}>{x.status === 'on' ? 'en cours' : 'terminée'}</span></h2><span className="small">{x.kindTitle} · {x.metricTitle}</span></div>
+          <div className="lab-arms">{['A', 'B'].map(v => { const a = x[v]; return (
+            <div key={v} className="lab-arm"><small>Version {v}</small><b>« {v === 'A' ? x.a : x.b} »</b>
+              <span className="lab-rate">{pc(a.rate)}</span><small className="muted">{a.k} sur {a.n} joueur{a.n > 1 ? 's' : ''} · entre {pc(a.lo)} et {pc(a.hi)}</small></div>); })}</div>
+          <p className={'lab-verdict' + (x.enough && x.p < 0.05 ? ' sig' : '')}>{x.verdict}</p>
+          <div className="row">{x.status === 'on' && <button className="btn sm ghost" onClick={async () => { await api(`/admin/lab/${x.id}/stop`, {}); load(); }}>Arrêter</button>}<button className="btn sm ghost" onClick={async () => { if (confirm('Supprimer cette expérience ?')) { await api(`/admin/lab/${x.id}/delete`, {}); load(); } }}>Supprimer</button></div>
+        </section>))}
+      {!d.experiments.length && <p className="muted center">Aucune expérience pour l'instant.</p>}
+    </div>
   );
 }

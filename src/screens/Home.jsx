@@ -10,6 +10,14 @@ import { track } from '../components/Social.jsx';
 export default function Home({ me, setMe, onOpen, goGames, goFind }) {
   const [recs, setRecs] = useState(null);
   useEffect(() => { api('/recommendations').then(d => { setRecs(d.recs); d.recs.forEach(r => track('rec_shown', r.mode)); }).catch(() => setRecs([])); }, []);
+  // laboratoire A/B : variante attribuée par le serveur, exposition notée quand l'élément est réellement affiché
+  const [exp, setExp] = useState({});
+  useEffect(() => { api('/me/experiments').then(d => setExp(d.experiments || {})).catch(() => {}); }, []);
+  const seenExp = useRef(new Set());
+  const expose = k => { const e = exp[k]; if (e && !seenExp.current.has(e.id)) { seenExp.current.add(e.id); api('/me/experiments/seen', { id: e.id }).catch(() => {}); } };
+  const [wk, setWk] = useState(null);
+  useEffect(() => { api('/me/weekly').then(d => setWk(d.weekly)).catch(() => {}); }, []);
+  useEffect(() => { expose('home_title'); if (wk) expose('weekly_pos'); if (recs?.length) expose('rec_label'); }, [exp, wk, recs]); // eslint-disable-line react-hooks/exhaustive-deps
   const [live, setLive] = useState(null);
   useEffect(() => { const f = () => api('/lobby').then(d => setLive(d.open.length)).catch(() => {}); f(); const t = setInterval(f, 15000); return () => clearInterval(t); }, []);
   const toast = useToast();
@@ -53,14 +61,15 @@ export default function Home({ me, setMe, onOpen, goGames, goFind }) {
     <>
       <section className="hero-hello">
         <p className="eyebrow">{greet()}, {me.prenom}</p>
-        <h1 className="h1">À quoi on joue ce soir ?</h1>
+        <h1 className="h1">{exp.home_title?.text || 'À quoi on joue ce soir ?'}</h1>
         <p className="lead">Choisis un jeu, invite ton amour, et répondez chacun de votre côté. Vos réponses se dévoilent quand vous avez tous les deux répondu.</p>
       </section>
 
       <InvitesInbox onOpen={onOpen} />
+      {wk && exp.weekly_pos?.v !== 'B' && <Weekly w={wk} onPlay={() => play(wk.mode)} busy={busy} />}
       {recs?.length > 0 && (
         <section className="recs">
-          <h2 className="sect">Pour toi</h2>
+          <h2 className="sect">{exp.rec_label?.text || 'Pour toi'}</h2>
           <div className="rec-list">{recs.map(r => (
             <button key={r.mode} className="rec-item" onClick={() => { track('rec_click', r.mode); play(r.mode); }}>
               <span className="mini-ic" style={{ background: artOf(r.mode) }}><GameIcon mode={r.mode} /></span>
@@ -69,6 +78,7 @@ export default function Home({ me, setMe, onOpen, goGames, goFind }) {
           ))}</div>
         </section>
       )}
+      {wk && exp.weekly_pos?.v === 'B' && <Weekly w={wk} onPlay={() => play(wk.mode)} busy={busy} />}
       <section className="invite-cta">
         <div><h2 className="h3">Inviter quelqu'un à jouer</h2><p>Par son pseudo ou par un lien. Tu choisis le jeu, ou vous le choisissez ensemble.</p></div>
         <button className="btn light" onClick={() => setInviting(true)}><Icon.users />Inviter à jouer</button>
@@ -144,5 +154,22 @@ export function GameCard({ m, back, style, dragging, stamp = 0, onPlay, busy }) 
         {!back && <button className="btn full light" onClick={onPlay} disabled={busy}>{busy ? 'Création de la partie…' : 'Lancer une partie'}</button>}
       </div>
     </article>
+  );
+}
+
+/* Défi de la semaine : un jeu imposé et un objectif, le même pour tout le monde, renouvelé chaque lundi */
+function Weekly({ w, onPlay, busy }) {
+  const pct = Math.round(100 * w.got / w.n), left = Math.max(0, Math.ceil((w.ends - Date.now()) / 86400000));
+  return (
+    <section className={'card weekly' + (w.done ? ' done' : '')}>
+      <span className="mini-ic" style={{ background: artOf(w.mode) }}><GameIcon mode={w.mode} /></span>
+      <div className="weekly-body">
+        <p className="eyebrow">Défi de la semaine{w.total > 0 ? ` · ${w.total} réussi${w.total > 1 ? 's' : ''}` : ''}</p>
+        <h2 className="h3">{w.t}</h2>
+        <div className="bar" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}><i style={{ width: pct + '%' }} /></div>
+        <small className="muted">{w.done ? '🏆 Défi relevé ! Un nouveau défi arrive lundi.' : `${w.got} / ${w.n} · encore ${left} jour${left > 1 ? 's' : ''}`}</small>
+      </div>
+      {!w.done && <button className="btn sm" disabled={busy} onClick={onPlay}>Jouer</button>}
+    </section>
   );
 }

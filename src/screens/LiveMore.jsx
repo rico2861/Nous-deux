@@ -488,6 +488,31 @@ function MashReveal({ res, it, players, me }) {
     </div>
   );
 }
+/* Récit illustré : une étape par carte et par réponse retenue, chacune avec son icône */
+export function mashSteps(L, G, itemOf) {
+  const cards = L.stats?.cards || itemOf(G, 0).cards || {};
+  const got = L.results.map(x => ({ q: itemOf(G, x.r).q, v: itemOf(G, x.r).o?.[x.mash?.retained] })).filter(x => x.v);
+  const pick = re => got.find(x => re.test(x.q))?.v;
+  const steps = [];
+  if (cards.moment) steps.push(['🕰️', 'Quand', cards.moment]);
+  if (cards.lieu) steps.push(['📍', 'Où', cards.lieu]);
+  if (cards.budget) steps.push(['💸', 'Budget', cards.budget]);
+  const order = [[/mange/, '🍽️', 'On commence par'], [/activité/, '🎳', 'Ensuite'], [/musique/, '🎵', 'En fond sonore'], [/tenue/, '👗', 'Tenue'], [/comment/, '🚗', 'Pour y aller'], [/ambiance/, '🕯️', 'Ambiance'], [/dessert/, '🍰', 'Au dessert'], [/fin/, '🌙', 'Pour finir']];
+  const used = new Set();
+  for (const [re, ic, label] of order) { const x = got.find(y => re.test(y.q) && !used.has(y)); if (x) { used.add(x); steps.push([ic, label, x.v]); } }
+  for (const x of got) if (!used.has(x)) steps.push(['✨', x.q, x.v]);
+  return steps;
+}
+export function MashStory({ L, G, itemOf }) {
+  const steps = mashSteps(L, G, itemOf);
+  if (!steps.length) return <p className="lv-story">{mashStory(L, G, itemOf)}</p>;
+  return (
+    <ol className="mash-story" aria-label="Votre rendez-vous">
+      {steps.map(([ic, label, v], k) => <li key={k} style={{ animationDelay: `${k * 90}ms` }}><span className="ms-ic" aria-hidden="true">{ic}</span><span><small>{label}</small><b>{v}</b></span></li>)}
+    </ol>
+  );
+}
+
 export function mashStory(L, G, itemOf) {
   const cards = L.stats?.cards || itemOf(G, 0).cards || {};
   const got = L.results.map(x => ({ q: itemOf(G, x.r).q, v: itemOf(G, x.r).o?.[x.mash?.retained] })).filter(x => x.v);

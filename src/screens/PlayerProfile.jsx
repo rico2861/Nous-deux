@@ -4,7 +4,7 @@ import InviteFlow from '../components/Invite.jsx';
 import { ReportModal, LevelCard, GameChip, genderLabel, ago } from '../components/Social.jsx';
 
 /* Profil public d'un joueur, à son propre lien : /joueurs/<pseudo> */
-export default function PlayerProfile({ pseudo, me, setMe, onOpen, onBack }) {
+export default function PlayerProfile({ pseudo, me, setMe, onOpen, onBack, onDuo }) {
   const toast = useToast();
   const [d, setD] = useState(null);
   const [err, setErr] = useState('');
@@ -35,6 +35,7 @@ export default function PlayerProfile({ pseudo, me, setMe, onOpen, onBack }) {
       {!d.me && (
         <div className="row" style={{ margin: '12px 0' }}>
           <button className="btn" onClick={() => setInvite(true)}><Icon.send />Proposer une partie</button>
+          {d.common > 0 && <a className="btn ghost" href={`/joueurs/${pseudo}/carnet`} onClick={e => { e.preventDefault(); onDuo?.(); }}>📖 Notre carnet</a>}
           <button className="btn ghost" onClick={() => setReport(true)}><Icon.flag />Signaler</button>
           <button className="btn ghost" onClick={() => block(!d.iBlocked)}>{d.iBlocked ? 'Débloquer' : 'Bloquer'}</button>
         </div>

@@ -311,3 +311,14 @@ function suggestionRaw(kind, { hot = false, mode, level, rel } = {}) {
   return '';
 }
 export { cap };
+
+/* Questions fixes (étapes de M.A.S.H., carte « Pose-moi une question », les 36 questions dans leur ordre) :
+   jamais marquées « vues », elles reviennent toujours à l'identique et gonfleraient seen_q pour rien. */
+export const NO_SEEN_MODES = new Set(['mash', 'askme', 'q36']);
+export const FIXED_KEYS = [...new Set([...MASH_STAGES.map(s => s[0]), MASH_AMBIANCE[0], ...Q36, 'Pose-moi une question'].map(qkey))];
+// clés à retenir pour une partie : pour Pose-moi une question, les questions des cartes (elles varient), pas l'intitulé
+export function seenKeysOf(mode, items) {
+  if (mode === 'askme') return items.flatMap(it => (it?.cards || []).map(c => qkey(c.q)));
+  if (NO_SEEN_MODES.has(mode)) return [];
+  return items.filter(x => x && typeof x === 'object' && x.q).map(itemKey);
+}

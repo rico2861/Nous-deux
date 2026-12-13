@@ -87,6 +87,8 @@ function Extras({ toast }) {
           <h2 className="h3">Sexe</h2>
           <p className="muted">Facultatif. S'il est renseigné, il est visible sur ton profil public et dans le réseau.</p>
           <div className="chips wrap">{[[null, 'Ne pas préciser'], ...Object.entries(GENDERS)].map(([k, l]) => <button key={l} className="chip" aria-pressed={d.settings.gender === k} onClick={() => setting({ gender: k })}>{l}</button>)}</div>
+          <h2 className="h3" style={{ marginTop: 18 }}>Apparence</h2>
+          <Theme />
         </section>
         <LevelCard level={d.level} trophies={d.trophies} />
       </div>
@@ -126,4 +128,11 @@ function Extras({ toast }) {
       </div>
     </>
   );
+}
+
+// thème : automatique (comme le téléphone), clair ou sombre ; gardé sur cet appareil
+export function applyTheme(t) { try { if (t === 'light' || t === 'dark') { localStorage.setItem('nd-theme', t); document.documentElement.dataset.theme = t; } else { localStorage.removeItem('nd-theme'); delete document.documentElement.dataset.theme; } } catch { /* stockage indisponible */ } }
+function Theme() {
+  const [t, setT] = useState(() => { try { return localStorage.getItem('nd-theme') || 'auto'; } catch { return 'auto'; } });
+  return <div className="chips wrap" role="group" aria-label="Apparence">{[['auto', 'Automatique'], ['light', '☀️ Clair'], ['dark', '🌙 Sombre']].map(([k, l]) => <button key={k} className="chip" aria-pressed={t === k} onClick={() => { setT(k); applyTheme(k); }}>{l}</button>)}</div>;
 }

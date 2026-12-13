@@ -8,10 +8,12 @@ import { sendMail, templates, mailReady } from '../lib/mail.js';
 import { analyze, aiReady } from '../lib/ai.js';
 import { MODE, compute, titleFor, validAnswer, pickQs, isAdult, isDuel, duelVariant, canCustom, twoOnly, seatsOf, itemOf, roundQ } from '../shared/content.js';
 import { initBoard, applyMove, publicBoard, tickBoard, drawGoals } from '../shared/boards.js';
-import { generate, itemKey, qkey, COUNT, LIVE_FINAL, LIVE_GEN } from '../shared/gen.js';
+import { generate, itemKey, qkey, seenKeysOf, COUNT, LIVE_FINAL, LIVE_GEN } from '../shared/gen.js';
 import { init as liveInit, advance as liveAdvance, act as liveAct, view as liveView, turnOf as liveTurn, stats as liveStats, RULES as LIVE_RULES } from '../shared/live.js';
 import { putObject, deleteObject, signedUrl, localObject, sniff, PREFIX, storageReady } from '../lib/storage.js';
 import { pushReady, publicKey, saveSub, removeSub, sendPush } from '../lib/push.js';
+import { duoRoutes } from '../lib/duo.js';
+import { labUserRoutes, labAdminRoutes } from '../lib/lab.js';
 import { track, userRoutes, adminRoutes, dailyJob, blockedIds, isBlocked, applyContent, countFlagVotes, flagCrowd } from '../lib/intel.js';
 
 class HttpError extends Error { constructor(status, msg, code) { super(msg); this.status = status; this.code = code; } }
@@ -467,8 +469,8 @@ async function seenKeys(ids) {
   if (!ids.length) return new Set();
   return new Set((await all('select k from nous_deux.seen_q where user_id = any($1::text[])', [ids])).map(r => r.k));
 }
-async function markSeen(ids, items) {
-  const keys = items.filter(x => x && typeof x === 'object').map(itemKey);
+async function markSeen(ids, items, mode) {
+  const keys = seenKeysOf(mode, items);
   if (!keys.length) return;
   for (const uid of ids) {
     await q('insert into nous_deux.seen_q (user_id, k, at) select $1, unnest($2::text[]), $3 on conflict do nothing', [uid, keys, now()]);
@@ -478,18 +480,18 @@ async function markSeen(ids, items) {
 async function buildQs(mode, ids, wanted, rel = 'couple') {
   const m = MODE[mode];
   if (m && LIVE_RULES[mode] && LIVE_RULES[mode].items) return LIVE_RULES[mode].items(LIVE_RULES[mode].rounds); // ex. pierre-feuille-ciseaux, action ou vérité : pas de questions tirées
-  if (m && LIVE_RULES[mode] && LIVE_GEN[mode]) { const seen = await seenKeys(ids); const items = await applyContent(mode, LIVE_GEN[mode](LIVE_RULES[mode].rounds, seen, rel), seen); await markSeen(ids, items); return items; }
+  if (m && LIVE_RULES[mode] && LIVE_GEN[mode]) { const seen = await seenKeys(ids); const items = await applyContent(mode, LIVE_GEN[mode](LIVE_RULES[mode].rounds, seen, rel), seen); await markSeen(ids, items, mode); return items; }
   if (!m || m.k === 'q25' || m.k === 'open' || m.k === 'duel') return [];
   if (m.order) return m.items.map((_, i) => i); // 36 questions, 5-4-3-2-1 : un ordre qui a du sens
   if (LIVE_RULES[mode]) { // jeux du moteur « en direct » : nombre de manches fixé par leurs règles
     const seen = await seenKeys(ids);
     const items = await applyContent(mode, generate(mode, m.items, LIVE_RULES[mode].rounds - 1, seen, rel).concat([LIVE_FINAL[mode](seen, rel)]), seen);
-    await markSeen(ids, items);
+    await markSeen(ids, items, mode);
     return items;
   }
   const n = Math.min(12, Math.max(3, wanted || COUNT[mode] || (m.k === 'text' ? 8 : 10)));
   const items = generate(mode, m.items, n, await seenKeys(ids), rel);
-  await markSeen(ids, items);
+  await markSeen(ids, items, mode);
   return items;
 }
 
@@ -1407,8 +1409,10 @@ export default async function handler(req, res) {
       await q('update nous_deux.games set host_name = $2 where host = $1', [u.id, row.prenom]);
       return json(res, 200, { user: publicUser(toUser(row)) });
     }
+    if (roleOf(u) !== 'admin' && path.startsWith('/me/experiments')) { if ((await labUserRoutes({ method, path, b, u, res, json })) !== false) return; }
+    if (roleOf(u) !== 'admin' && (path.startsWith('/duo/') || path === '/me/weekly')) { if ((await duoRoutes({ method, path, b, u, res, json, fail, str })) !== false) return; }
     if (roleOf(u) !== 'admin' || !path.startsWith('/admin/')) { if ((await userRoutes({ method, path, b, u, res, url, json, fail, str, limit, notify })) !== false) return; }
-    if (path.startsWith('/admin/')) { await needAdmin(req); if ((await adminRoutes({ method, path, b, admin: u.id, res, url, json, fail, str, notify })) !== false) return; }
+    if (path.startsWith('/admin/')) { await needAdmin(req); if ((await labAdminRoutes({ method, path, b, admin: u.id, res, json, fail, str })) !== false) return; if ((await adminRoutes({ method, path, b, admin: u.id, res, url, json, fail, str, notify })) !== false) return; }
     if (method === 'GET' && path === '/games/mine') return await myGames(req, res, u);
     if (method === 'GET' && path === '/users/search') return await searchUsers(req, res, u, url.searchParams.get('q'));
     if (method === 'GET' && path === '/invites') return await myInvites(req, res, u);
@@ -1432,6 +1436,7 @@ export default async function handler(req, res) {
         if (!head) fail(404, 'Partie introuvable.');
         if (head.engine === 'live' && head.status === 'play') await tickLive(id); // échéances, pauses, révélations
         const row = await one('select updated_at from nous_deux.games where id = $1', [id]);
+        if (Math.random() < 0.02) track('poll', { mode: row.mode || null, gameId: id, data: { same: !!(v && row.updated_at === v) } }).catch(() => {}); // échantillon de 2 % : coût du suivi
         if (v && row.updated_at === v) return json(res, 200, { same: true, v });
         return json(res, 200, await gameView(await loadGame(id), u));
       }
