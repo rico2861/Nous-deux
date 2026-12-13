@@ -242,6 +242,7 @@ export const Icon = {
   chart: () => <I><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></I>,
   back: () => <I><path d="M15 5l-7 7 7 7" /></I>,
   x: () => <I><path d="M6 6l12 12M18 6L6 18" /></I>,
+  play: () => <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 5.5v13a1 1 0 0 0 1.5.86l10.4-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z" /></svg>,
   heart: () => <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 21s-7.5-4.6-9.6-9.3C.9 8.2 3 4.5 6.6 4.5c2.1 0 3.6 1.2 4.4 2.6.8-1.4 2.3-2.6 4.4-2.6 3.6 0 5.7 3.7 4.2 7.2C19.5 16.4 12 21 12 21z" /></svg>,
   prev: () => <I><path d="M9 14l-5-5 5-5" /><path d="M4 9h11a5 5 0 0 1 0 10h-3" /></I>,
   chev: () => <I><path d="M9 5l7 7-7 7" /></I>,
@@ -311,4 +312,16 @@ const MODE_ICON = { tttx: 'grid', domino: 'swords' };
 export function GameIcon({ mode, className }) {
   const Ic = Icon[MODE_ICON[mode] || CAT_ICON[META[mode]?.cat] || 'heart'] || Icon.heart;
   return <span className={'game-ic ' + (className || '')} aria-hidden="true"><Ic /></span>;
+}
+
+/* Symbole Nous Deux : deux triangles de jeu qui se rejoignent (deux joueurs, une connexion, du mouvement). */
+export function LogoMark({ title }) {
+  return (
+    <svg viewBox="0 0 64 64" role={title ? 'img' : undefined} aria-hidden={title ? undefined : true} aria-label={title}>
+      <rect width="64" height="64" rx="16" fill="#0e1120" />
+      <path d="M13 18 L33 32 L13 46 Z" fill="#6366f1" stroke="#6366f1" strokeWidth="4" strokeLinejoin="round" />
+      <path d="M25 18 L45 32 L25 46 Z" fill="#22d3ee" stroke="#22d3ee" strokeWidth="4" strokeLinejoin="round" />
+      <path d="M25 26.4 L33 32 L25 37.6 Z" fill="#fff" stroke="#fff" strokeWidth="1.5" strokeLinejoin="round" />
+    </svg>
+  );
 }

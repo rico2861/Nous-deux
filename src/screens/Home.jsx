@@ -61,8 +61,8 @@ export default function Home({ me, setMe, onOpen, goGames, goFind }) {
     <>
       <section className="hero-hello">
         <p className="eyebrow">{greet()}, {me.prenom}</p>
-        <h1 className="h1">{exp.home_title?.text || 'À quoi on joue ce soir ?'}</h1>
-        <p className="lead">Choisis un jeu, invite ton amour, et répondez chacun de votre côté. Vos réponses se dévoilent quand vous avez tous les deux répondu.</p>
+        <h1 className="h1">{exp.home_title?.text || 'On joue à quoi ?'}</h1>
+        <p className="lead">Choisis un jeu, invite tes amis ou trouve des adversaires en ligne. À deux ou à plusieurs, chacun joue sur son téléphone.</p>
       </section>
 
       <InvitesInbox onOpen={onOpen} />
@@ -95,7 +95,7 @@ export default function Home({ me, setMe, onOpen, goGames, goFind }) {
           <div className="guide-head"><h2 className="h3">Comment ça marche</h2><button className="link sm" onClick={() => { setGuide(false); store.set('nd-guide-closed', true); }}>Masquer</button></div>
           <ol className="steps">
             <li><span>1</span><div><b>Choisis un jeu</b><p>Glisse la carte vers la droite, ou parcours la liste complète.</p></div></li>
-            <li><span>2</span><div><b>Invite ton amour</b><p>Envoie le lien : il ou elle entre directement dans la partie.</p></div></li>
+            <li><span>2</span><div><b>Invite qui tu veux</b><p>Envoie le lien ou le code : chacun entre directement dans la partie.</p></div></li>
             <li><span>3</span><div><b>Jouez et découvrez</b><p>Chacun répond en secret, puis vous comparez vos réponses et votre score.</p></div></li>
           </ol>
         </section>
@@ -109,7 +109,7 @@ export default function Home({ me, setMe, onOpen, goGames, goFind }) {
           </div>
           <div className="deckctl">
             <button className="round" onClick={() => move(-1)} aria-label="Jeu précédent"><Icon.prev /></button>
-            <button className="round big" onClick={() => play(m.id)} aria-label={'Jouer à ' + m.t} disabled={busy}><Icon.heart /></button>
+            <button className="round big" onClick={() => play(m.id)} aria-label={'Jouer à ' + m.t} disabled={busy}><Icon.play /></button>
             <button className="round" onClick={() => move(1)} aria-label="Jeu suivant"><Icon.x /></button>
           </div>
           <p className="hint">Glisse à droite pour jouer, à gauche pour passer</p>
@@ -119,7 +119,7 @@ export default function Home({ me, setMe, onOpen, goGames, goFind }) {
         <aside className="home-side">
           <div className="card">
             <h2 className="h3">Tu as reçu un code ?</h2>
-            <p className="muted">Entre le code envoyé par ton amour pour rejoindre sa partie.</p>
+            <p className="muted">Entre le code reçu pour rejoindre la partie.</p>
             <form className="join" onSubmit={join} noValidate>
               <label htmlFor="code" className="sr">Code de la partie</label>
               <input id="code" className="field" placeholder="ND-XXXXX" maxLength={20} value={code} onChange={e => setCode(e.target.value.toUpperCase())} autoComplete="off" />

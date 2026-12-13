@@ -5,8 +5,8 @@ import { Outcome } from '../components/Social.jsx';
 
 /* Nous Deux Arena : Morpion Arena (N×N, 2 à 6 joueurs, équipes) et Domino Arena (Block, Draw, All Fives).
    L'écran n'affiche que ce que le serveur lui envoie : jamais les pièces des adversaires. */
-const COLORS = ['#ff4f6d', '#3b82f6', '#16a34a', '#f59e0b', '#8b5cf6', '#0ea5e9'];
-const TEAM_COLORS = ['#ff4f6d', '#3b82f6'];
+const COLORS = ['#ef4444', '#3b82f6', '#16a34a', '#f59e0b', '#8b5cf6', '#0ea5e9'];
+const TEAM_COLORS = ['#ef4444', '#3b82f6'];
 const REACTS = ['👏', '😂', '🔥', '😮', '😤', '❤️', '🤝', '👀'];
 const buzz = ms => { try { navigator.vibrate?.(ms); } catch { /* ignore */ } };
 
@@ -85,7 +85,7 @@ export default function Arena({ id, view, me, apply, top, onOpen, onExit }) {
       <History A={A} />
       {A.over && (
         <div className="ar-end">
-          <button className="btn" onClick={async () => { try { const d = await api(`/games/${id}/rematch`, {}); onOpen(d.id); } catch (x) { toast(x.message, false); } }}>Revanche</button>
+          {!view.game.money && <button className="btn" onClick={async () => { try { const d = await api(`/games/${id}/rematch`, {}); onOpen(d.id); } catch (x) { toast(x.message, false); } }}>Revanche</button>}
           <button className="btn ghost" onClick={onExit}>Retour</button>
         </div>
       )}

@@ -80,7 +80,7 @@ export default function Find({ me, setMe, onOpen }) {
           <span className="av-wrap"><Avatar id={x.host.pseudo} name={x.host.prenom} />{x.host.online && <i className="dot-online" title="En ligne" />}</span>
           <span className="oi-main">
             <b>{x.host.prenom} <span className="pseudo">@{x.host.pseudo}</span></b>
-            <span className="oi-game"><span className="mini-ic xs" style={{ background: artOf(x.mode) }}><GameIcon mode={x.mode} /></span>{MODE[x.mode].t}{x.adult && <span className="badge soft">18+</span>}</span>
+            <span className="oi-game"><span className="mini-ic xs" style={{ background: artOf(x.mode) }}><GameIcon mode={x.mode} /></span>{MODE[x.mode].t}{x.adult && <span className="badge soft">18+</span>}{x.stake && <span className="badge money">Mise {x.stake} HTG</span>}</span>
             <small>{x.players}/{x.max} joueurs · {since(x.at)}{x.why?.length ? ' · ' + x.why.join(' · ') : ''}</small>
           </span>
           <span className="oi-side">

@@ -19,6 +19,7 @@ export default function GameRoom({ id, me, setMe, onExit, onOpen, bell }) {
   const toast = useToast();
   const [view, setView] = useState(null); // { game, players, analysis, ai, mail }
   const [err, setErr] = useState('');
+  const [stakeOffer, setStakeOffer] = useState(null);
   const [online, setOnline] = useState(true);
   const [idx, setIdxState] = useState(() => store.get('nd-v-' + id, 0));
   const [pending, setPending] = useState({}); // réponses envoyées pas encore confirmées
@@ -64,6 +65,8 @@ export default function GameRoom({ id, me, setMe, onExit, onOpen, bell }) {
     api('/notifications/read', { gameId: id }).catch(() => {}); // ouvrir la partie = ses notifications sont lues
     api(`/games/${id}/join`, {}).then(apply).catch(async x => {
       if (x.code === 'adult_required') return setNeedAdult(true);
+      // partie avec mise : on montre d'abord les conditions ; on n'entre qu'après acceptation explicite
+      if (x.code === 'TERMS_REQUIRED') { try { const v = await api(`/games/${id}`); if (v.money) return setStakeOffer(v); } catch { /* on affiche l'erreur */ } }
       // match de tournoi public : on le regarde en spectateur
       try { const v = await api(`/games/${id}`); if (v.spectator) return apply(v); } catch { /* pas spectateur */ }
       setErr({ msg: x.message, code: x.code });
@@ -81,6 +84,11 @@ export default function GameRoom({ id, me, setMe, onExit, onOpen, bell }) {
     return () => { stop = true; clearTimeout(t); };
   }, [id, apply, joinKey]);
 
+  if (stakeOffer && !view) return (
+    <div className="room"><Top title={MODE[stakeOffer.game.mode]?.t || 'Partie'} sub={id} onBack={onExit} />
+      <StakeJoin offer={stakeOffer} onCancel={onExit} onJoin={async () => { const r = await api(`/games/${id}/join`, { acceptStake: stakeOffer.money.stake, acceptTerms: true }); setStakeOffer(null); apply(r); }} />
+    </div>
+  );
   if (needAdult) return (
     <div className="room"><Top title="Jeu 18+" sub={id} onBack={onExit} />
       <AgeGate onCancel={onExit} onDone={u => { setMe?.(u); setNeedAdult(false); setJoinKey(k => k + 1); }} />
@@ -142,6 +150,7 @@ export default function GameRoom({ id, me, setMe, onExit, onOpen, bell }) {
   }
   if (G.status === 'lobby') return (
     <div className="room">{top}
+      {view.money && <MoneyBanner money={view.money} me={me} players={players} lobby isHost={G.host === me.id} onLeave={async () => { if (!confirm('Quitter ce salon ? Ta mise te sera rendue.')) return; try { await api(`/games/${id}/leave`, {}); toast('Mise rendue sur ton solde disponible'); onExit(); } catch (x) { toast(x.message, false); } }} />}
       <Lobby G={G} players={players} me={me} mail={view.mail} arena={view.arena} onChoose={choose} onSettings={async body => { try { apply(await api(`/games/${id}/settings`, body)); } catch (x) { toast(x.message, false); } }} onStart={async () => { try { apply(await api(`/games/${id}/start`, {})); } catch (x) { toast(x.message, false); } }}
         onCancel={async () => { try { await api(`/games/${id}/cancel`, {}); toast('Partie annulée'); onExit(); } catch (x) { toast(x.message, false); } }} />
       {chooseGate && <AgeGate onCancel={() => setChooseGate(null)} onDone={u => { setMe?.(u); const g = chooseGate; setChooseGate(null); setTimeout(() => choose(g, true), 0); }} />}
@@ -155,7 +164,7 @@ export default function GameRoom({ id, me, setMe, onExit, onOpen, bell }) {
 
   /* ----- à tour de rôle : action ou vérité, défi photo, questions libres ou écrites par vous ----- */
   if (view.live) return <><Live id={id} view={view} me={me} apply={apply} top={top} onOpen={onOpen} onExit={onExit} />{after}</>;
-  if (m.k === 'arena') return <><Arena id={id} view={view} me={me} apply={apply} top={top} onOpen={onOpen} onExit={onExit} />{after}</>;
+  if (m.k === 'arena') return <><Arena id={id} view={view} me={me} apply={apply} top={view.money ? <>{top}<MoneyBanner money={view.money} me={me} players={players} done={G.status === 'done'} /></> : top} onOpen={onOpen} onExit={onExit} />{after}</>;
   if (m.k === 'board') return <><Board id={id} view={view} me={me} apply={apply} top={top} onOpen={onOpen} onExit={onExit} />{after}</>;
   if (isDuel(G) && view.duel) return <><Duel id={id} view={view} me={me} apply={apply} top={top} onOpen={onOpen} onExit={onExit} />{after}</>;
 
@@ -394,7 +403,8 @@ function Lobby({ G, players, me, mail, arena, onStart, onChoose, onSettings, onC
             </div>
           </div>
         )}
-        {m.k === 'arena' && <ArenaSetup cfg={arena?.config} label={arena?.label} players={players.length} onChange={c => onSettings({ config: c })} />}
+        {m.k === 'arena' && G.money && <div className="rs-row"><div className="rs-txt"><b>{arena?.label}</b><span>Réglages fixés à la création : chacun a accepté ces conditions.</span></div></div>}
+        {m.k === 'arena' && !G.money && <ArenaSetup cfg={arena?.config} label={arena?.label} players={players.length} onChange={c => onSettings({ config: c })} />}
         {!twoOnly(G.mode) && !open && m.k !== 'arena' && (
           <div className="rs-row">
             <div className="rs-txt"><b>Nombre de joueurs</b><span>{players.length}/{max} · la partie démarre quand c'est complet</span></div>
@@ -408,7 +418,9 @@ function Lobby({ G, players, me, mail, arena, onStart, onChoose, onSettings, onC
       </section>
 
       <div className="lb-foot">
-        {m.k === 'arena' && players.length < (arena?.config?.players || 2)
+        {m.k === 'arena' && G.money && players.length < (arena?.config?.players || 2)
+          ? <p className="lb-wait"><span className="typing"><i /><i /><i /></span>Partie avec mise : elle démarre seule quand les {arena?.config?.players} joueurs ont misé (pas de robot).</p>
+          : m.k === 'arena' && players.length < (arena?.config?.players || 2)
           ? <><button className="btn full" onClick={onStart}>{players.length >= 2 ? `Lancer à ${players.length}` : 'Jouer maintenant'} · {(arena?.config?.players || 2) - players.length} robot{(arena?.config?.players || 2) - players.length > 1 ? 's' : ''} IA</button>
             <p className="lb-wait small">Ou attends tes amis : la partie démarre seule quand les {arena?.config?.players} places sont prises.</p></>
           : players.length >= 2 && !open
@@ -551,3 +563,58 @@ function ArenaSetup({ cfg, label, players, onChange }) {
     </div>
   );
 }
+
+/* ----- parties avec mise réelle ----- */
+const htg = n => `${Number(n || 0).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} HTG`;
+function Terms({ t }) {
+  return (
+    <table className="tbl terms"><tbody>
+      <tr><td>Ta mise</td><td className="num"><b>{htg(t.stake)}</b></td></tr>
+      <tr><td>Joueurs</td><td className="num">{t.players}</td></tr>
+      <tr><td>Pot (toutes les mises)</td><td className="num">{htg(t.pot)}</td></tr>
+      <tr><td>Commission Nous Deux ({t.commissionPct} % du pot)</td><td className="num">− {htg(t.commission)}</td></tr>
+      <tr><td>Si tu gagnes{t.winners > 1 ? ` (partagé entre ${t.winners})` : ''} : tu reçois</td><td className="num"><b>{htg(t.netPerWinner)}</b></td></tr>
+      <tr><td>Soit un gain net de</td><td className="num">{htg(t.profitPerWinner)}</td></tr>
+      <tr><td>Si tu perds</td><td className="num">− {htg(t.stake)}</td></tr>
+    </tbody></table>
+  );
+}
+function StakeJoin({ offer, onJoin, onCancel }) {
+  const toast = useToast();
+  const [ok, setOk] = useState(false), [busy, setBusy] = useState(false), [bal, setBal] = useState(null);
+  useEffect(() => { api('/wallet').then(w => setBal(w.balances)).catch(() => {}); }, []);
+  const M = offer.money, t = M.terms, short = bal && bal.available < M.stake;
+  return (
+    <div className="card stake-join">
+      <p className="eyebrow">Partie avec mise réelle</p>
+      <h2 className="h2">{offer.game.hostName} t'invite à jouer pour {htg(M.stake)}</h2>
+      {offer.arenaLabel && <p className="muted">{offer.arenaLabel} · chrono obligatoire</p>}
+      <Terms t={t} />
+      <ul className="small">{t.rules.map(r => <li key={r}>{r}</li>)}</ul>
+      <p className="small">Ton solde disponible : <b>{bal ? htg(bal.available) : '…'}</b>{short && <> — insuffisant. <a href="/wallet">Ajouter de l'argent</a></>}</p>
+      <label className="check-row"><input type="checkbox" checked={ok} onChange={e => setOk(e.target.checked)} /> J'accepte de miser {htg(M.stake)} selon ces règles. La somme sera réservée sur mon solde jusqu'à la fin de la partie.</label>
+      <div className="row start"><button className="btn" disabled={!ok || busy || short} onClick={async () => { setBusy(true); try { await onJoin(); } catch (x) { toast(x.message, false); setBusy(false); } }}>{busy ? 'Réservation…' : `Miser ${htg(M.stake)} et rejoindre`}</button><button className="btn ghost" onClick={onCancel}>Non merci</button></div>
+      <p className="small muted">Tu préfères sans argent ? Propose une partie gratuite : elles restent toujours disponibles.</p>
+    </div>
+  );
+}
+function MoneyBanner({ money, me, players, lobby, isHost, onLeave, done }) {
+  const S = money.settlement;
+  if (S) {
+    const mine = S.winners.find(w => w.userId === me.id);
+    return <div className={'money-banner ' + (mine ? 'win' : S.outcome === 'win' ? 'lose' : '')}>
+      {S.outcome === 'win' ? <><b>{mine ? `Tu remportes ${htg(mine.net)}` : 'Partie réglée'}</b><span>Pot {htg(S.pot)} · commission {S.commissionPct} % ({htg(S.commission)}) · {S.winners.length > 1 ? `${S.winners.length} gagnants` : 'gain net versé au gagnant'}</span></>
+        : <><b>{S.outcome === 'draw' ? 'Égalité : mises rendues' : 'Partie annulée : mises rendues'}</b><span>{S.reason}</span></>}
+    </div>;
+  }
+  return (
+    <div className="money-banner">
+      <b>Mise : {htg(money.stake)} par joueur · pot {htg(money.terms.pot)}</b>
+      <span>{lobby ? `${money.reserved.length}/${money.terms.players} mises réservées · la partie démarre quand tout le monde a misé` : done ? 'Règlement en cours…' : `Gagnant : ${htg(money.terms.netPerWinner)} après commission ${money.commissionPct} %`}</span>
+      {lobby && !isHost && money.mine === 'RESERVED' && <button className="link sm" onClick={onLeave}>Quitter et récupérer ma mise</button>}
+      {lobby && isHost && <small className="muted">Annuler la partie rembourse tout le monde.</small>}
+      {players && null}
+    </div>
+  );
+}
+

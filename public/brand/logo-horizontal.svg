@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 72" role="img" aria-label="Nous Deux"><title>Nous Deux</title><g transform="translate(4 4)"><rect width="64" height="64" rx="16" fill="#0e1120"/>
+  <path d="M13 18 L33 32 L13 46 Z" fill="#6366f1" stroke="#6366f1" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M25 18 L45 32 L25 46 Z" fill="#22d3ee" stroke="#22d3ee" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M25 26.4 L33 32 L25 37.6 Z" fill="#ffffff" stroke="#ffffff" stroke-width="1.5" stroke-linejoin="round"/></g>
+  <text x="84" y="40" font-family="'Space Grotesk', 'Inter', system-ui, sans-serif" font-weight="700" font-size="30" letter-spacing="2" fill="#0e1120">NOUS DEUX</text>
+  <text x="85" y="60" font-family="'Space Grotesk', 'Inter', system-ui, sans-serif" font-weight="700" font-size="11" letter-spacing="3.2" fill="#4f46e5">PLAY · CONNECT · COMPETE</text></svg>

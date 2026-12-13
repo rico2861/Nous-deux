@@ -105,7 +105,7 @@ export default function Games({ me, setMe, onOpen, canPlay = true }) {
   return (
     <>
       <header className="page-head">
-        <div><p className="eyebrow">Jouer</p><h1 className="h1">À quoi on joue ce soir&nbsp;?</h1></div>
+        <div><p className="eyebrow">Jouer</p><h1 className="h1">On joue à quoiÀ quoi on joue ce soir&nbsp;?nbsp;?</h1></div>
         {canPlay && <button className="btn" onClick={() => setInvite(true)}><Icon.users />Inviter à jouer</button>}
       </header>
 

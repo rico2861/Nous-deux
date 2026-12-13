@@ -1,4 +1,4 @@
-// Plateforme multijoueur : Arena (Morpion, Domino), tournois, wallet et MonCash, administration.
+// Plateforme multijoueur : Arena (Morpion, Domino), tournois, administration. (Paiements et mises : payments.test.mjs)
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -79,73 +79,6 @@ test('Domino Arena : les mains des adversaires ne quittent jamais le serveur', a
   assert.equal((await call(who, `/games/${id}/arena`, { move: { type: 'play', tile: [9, 9] } })).s, 400);
 });
 
-/* ---------------- Wallet et MonCash (faux MonCash, jamais le vrai) ---------------- */
-const fake = { payments: {}, next: 9000 }; // orderId → { cost, message, transaction_id }
-async function fakeMoncash(url, opts) {
-  const body = opts.body && opts.body.startsWith('{') ? JSON.parse(opts.body) : {};
-  const ok = d => ({ ok: true, status: 200, json: async () => d, text: async () => JSON.stringify(d) });
-  if (url.endsWith('/oauth/token')) return ok({ access_token: 'tok' });
-  if (url.endsWith('/v1/CreatePayment')) { fake.payments[body.orderId] = { reference: body.orderId, cost: body.amount, message: 'pending', transaction_id: String(fake.next++) }; return ok({ payment_token: { token: 'pt_' + body.orderId } }); }
-  if (url.endsWith('/v1/RetrieveOrderPayment')) { const p = fake.payments[body.orderId]; return p ? ok({ payment: p }) : { ok: false, status: 404, text: async () => '' }; }
-  if (url.endsWith('/v1/RetrieveTransactionPayment')) { const p = Object.values(fake.payments).find(x => x.transaction_id === body.transactionId) || fake.foreign?.[body.transactionId]; return p ? ok({ payment: p }) : { ok: false, status: 404, text: async () => '' }; }
-  return { ok: false, status: 500, text: async () => 'inconnu' };
-}
-
-test('wallet : dépôts fermés par défaut, éligibilité, crédit seulement après confirmation MonCash, jamais deux fois', async () => {
-  process.env.MONCASH_CLIENT_ID = 'test-id'; process.env.MONCASH_CLIENT_SECRET = 'test-secret';
-  (await import('../lib/moncash.js')).__setTransport(fakeMoncash);
-  let w = (await call('A', '/wallet')).d;
-  assert.equal(w.balances.cash, 0); assert.equal(w.features.deposits, false); assert.equal(w.features.withdrawals, false); assert.equal(w.features.coinsToCash, false);
-  assert.equal((await call('A', '/wallet/deposit', { amount: 500 })).d.code, 'DEPOSITS_DISABLED');
-  assert.equal((await call('ADM', '/admin/settings', { 'finance.depositsEnabled': true })).s, 200);
-  assert.equal((await call('A', '/wallet/deposit', { amount: 500 })).d.code, 'NOT_ELIGIBLE', 'âge et pays requis');
-  await call('A', '/profile/adult', { confirm: true }); await call('A', '/wallet/profile', { country: 'HT' });
-  assert.equal((await call('A', '/wallet/deposit', { amount: 10 })).s, 400, 'minimum 25 HTG');
-  const d = (await call('A', '/wallet/deposit', { amount: 500 })).d;
-  assert.match(d.redirectUrl, /Payment\/Redirect\?token=pt_NDW-/); assert.match(d.id, /^NDW-/);
-  // retour navigateur falsifié / paiement pas encore payé : rien n'est crédité
-  assert.equal((await call('A', `/wallet/deposit/${d.id}/verify`, {})).d.status, 'PENDING');
-  const fakeReturn = await fetch(B + '/moncash/return?transactionId=123456', { redirect: 'manual' });
-  assert.equal(fakeReturn.status, 302); assert.match(fakeReturn.headers.get('location'), /depot=(inconnu|attente)/);
-  assert.equal((await call('A', '/wallet')).d.balances.cash, 0);
-  assert.equal((await call('A', '/wallet')).d.balances.cash_pending, 50000, 'montant en attente affiché');
-  // MonCash confirme : crédit atomique, puis idempotence (retour + vérification + réconciliation)
-  fake.payments[d.id].message = 'successful';
-  const back = await fetch(B + `/moncash/return?transactionId=${fake.payments[d.id].transaction_id}`, { redirect: 'manual' });
-  assert.match(back.headers.get('location'), /depot=ok/);
-  assert.equal((await call('A', `/wallet/deposit/${d.id}/verify`, {})).d.changed, false, 'déjà crédité');
-  await call('ADM', '/admin/moncash/reconcile', {});
-  w = (await call('A', '/wallet')).d;
-  assert.equal(w.balances.cash, 50000, '500 HTG une seule fois'); assert.equal(w.history[0].kind, 'deposit');
-  // un autre joueur ne peut pas vérifier le paiement de A
-  assert.equal((await call('B', `/wallet/deposit/${d.id}/verify`, {})).s, 404);
-  // montant payé inférieur : mis en revue, pas de crédit
-  await call('B', '/profile/adult', { confirm: true }); await call('B', '/wallet/profile', { country: 'HT' });
-  const d2 = (await call('B', '/wallet/deposit', { amount: 1000 })).d;
-  Object.assign(fake.payments[d2.id], { message: 'successful', cost: 100 });
-  assert.equal((await call('B', `/wallet/deposit/${d2.id}/verify`, {})).d.status, 'REVIEW');
-  assert.equal((await call('B', '/wallet')).d.balances.cash, 0);
-  // paiement d'une autre application sur le compte marchand partagé : refusé
-  fake.foreign = { 7777: { reference: 'sub-123', cost: 500, message: 'successful', transaction_id: '7777' } };
-  assert.match((await fetch(B + '/moncash/return?transactionId=7777', { redirect: 'manual' })).headers.get('location'), /depot=inconnu/);
-});
-
-test('wallet : pièces achetées avec le solde, conversion et retraits désactivés, registre équilibré et immuable', async () => {
-  const pk = (await call('A', '/wallet')).d.packages[0];
-  const r = await call('A', '/wallet/coins', { pkg: pk.id });
-  assert.equal(r.s, 200); assert.equal(r.d.coins, pk.coins);
-  const w = (await call('A', '/wallet')).d;
-  assert.equal(w.balances.cash, 50000 - pk.htg * 100); assert.equal(w.balances.coins_bought, pk.coins);
-  assert.equal((await call('C', '/wallet/coins', { pkg: pk.id })).d.code, 'INSUFFICIENT_FUNDS', 'pas de solde, pas de pièces');
-  assert.equal((await call('A', '/wallet/convert', { coins: 1000 })).d.code, 'CONVERSION_DISABLED');
-  assert.equal((await call('A', '/wallet/withdraw', { amount: 100, phone: '50937000000' })).d.code, 'WITHDRAWALS_DISABLED');
-  const rec = (await call('ADM', '/admin/moncash/reconcile', {})).d;
-  assert.equal(rec.ok, true, JSON.stringify(rec)); assert.ok(rec.balanced.every(x => x.total === 0), 'somme de tous les comptes = 0 par devise');
-  const { q, one } = await import('../lib/db.js');
-  await q('update nous_deux.ledger_entries set amount = amount * 10'); await q('delete from nous_deux.ledger_txns');
-  assert.ok(Number((await one('select count(*)::int as n from nous_deux.ledger_txns')).n) >= 2, 'le registre ne se modifie ni ne s\'efface');
-});
-
 /* ---------------- Tournament Arena ---------------- */
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 // joue une partie de Morpion Arena 3×3 : `who` gagne (ligne du haut), l'autre joue en bas
@@ -166,7 +99,7 @@ test('tournoi gratuit à élimination directe : de la création au champion, ré
   const t0 = Date.now();
   assert.equal((await call('A', '/admin/tournaments', { name: 'Pirate' })).s, 403, 'un joueur ne crée pas de tournoi');
   assert.equal((await call('ADM', '/admin/tournaments', { name: 'Coupe payante', mode: 'tttx', entryFee: 100, regCloseAt: t0 + 1000, startAt: t0 + 2000 })).d.code, 'PAID_DISABLED');
-  const c = await call('ADM', '/admin/tournaments', { name: 'Coupe Kompa du Morpion', mode: 'tttx', format: 'single_elim', config: { size: 3, k: 3, target: 1 }, minPlayers: 3, maxPlayers: 8, prizeMode: 'coins', prizeCoins: 1000, prizeSplit: [70, 30], regOpenAt: t0 - 1000, regCloseAt: t0 + 700, startAt: t0 + 800, matchMinutes: 30 });
+  const c = await call('ADM', '/admin/tournaments', { name: 'Coupe Kompa du Morpion', mode: 'tttx', format: 'single_elim', config: { size: 3, k: 3, target: 1 }, minPlayers: 3, maxPlayers: 8, prizeMode: 'trophy', prizeSplit: [70, 30], regOpenAt: t0 - 1000, regCloseAt: t0 + 700, startAt: t0 + 800, matchMinutes: 30 });
   assert.equal(c.s, 201, JSON.stringify(c.d)); const id = c.d.id;
   assert.equal((await call('A', `/tournaments/${id}/register`, {})).s, 409, 'brouillon : pas d\'inscription');
   await call('ADM', `/admin/tournaments/${id}/publish`, {});
@@ -188,10 +121,12 @@ test('tournoi gratuit à élimination directe : de la création au champion, ré
   await winGame(final.gameId, key(final.b));
   T = (await call('A', '/tournaments/' + id)).d.tournament;
   assert.equal(T.status, 'COMPLETED'); assert.equal(T.champion, final.b); assert.equal(T.standings[0].userId, final.b);
-  const w = (await call(key(final.b), '/wallet')).d.balances, s2 = (await call(key(final.a), '/wallet')).d.balances;
-  assert.equal(w.coins_won, 700); assert.equal(s2.coins_won, 300);
+  const { all } = await import('../lib/db.js');
+  const tro = async uid => (await all(`select trophy from nous_deux.user_trophies where user_id = $1 and trophy like $2`, [uid, `tournament:${id}:%`])).map(r => r.trophy);
+  assert.deepEqual(await tro(final.b), [`tournament:${id}:1`]); assert.deepEqual(await tro(final.a), [`tournament:${id}:2`]);
   await call('ADM', `/admin/tournaments/${id}/close`, {});
-  assert.equal((await call(key(final.b), '/wallet')).d.balances.coins_won, 700, 'jamais deux fois');
+  assert.equal((await tro(final.b)).length, 1, 'jamais deux fois');
+  assert.equal((await call(key(final.b), '/wallet')).d.balances.available, 0, 'aucune pièce, aucun argent pour un tournoi gratuit');
 });
 
 test('tournoi : annulé si le minimum n\'est pas atteint ; privé = lien d\'invitation révocable ; litige', async () => {

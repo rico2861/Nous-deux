@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, greet, burst, useToast, Avatar, artOf } from '../lib.jsx';
+import { api, greet, burst, useToast, Avatar, artOf, LogoMark, GameIcon } from '../lib.jsx';
 
 function strength(p) { let s = 0; if (p.length >= 8) s++; if (p.length >= 12) s++; if (/[A-Z]/.test(p) && /[a-z]/.test(p)) s++; if (/\d/.test(p)) s++; if (/[^A-Za-z0-9]/.test(p)) s++; return Math.min(4, s); }
 
@@ -13,7 +13,6 @@ export function Password({ id, value, onChange, placeholder, autoComplete }) {
   );
 }
 
-const Heart = props => <svg viewBox="0 0 24 24" aria-hidden="true" {...props}><path fill="currentColor" d="M12 21s-7.5-4.6-9.6-9.3C.9 8.2 3 4.5 6.6 4.5c2.1 0 3.6 1.2 4.4 2.6.8-1.4 2.3-2.6 4.4-2.6 3.6 0 5.7 3.7 4.2 7.2C19.5 16.4 12 21 12 21z" /></svg>;
 
 export default function Auth({ invite, resetToken, offline, onDone }) {
   const toast = useToast();
@@ -61,28 +60,30 @@ export default function Auth({ invite, resetToken, offline, onDone }) {
 
   const titles = {
     login: [`${greet()} !`, 'Content de te revoir. Connecte-toi pour retrouver tes parties.'],
-    register: [inv && inv.status !== 'done' ? `Rejoins ${inv.hostName}` : 'Bienvenue sur Nous deux', 'Trois infos et c\'est parti. Gratuit, en 30 secondes.'],
+    register: [inv && inv.status !== 'done' ? `Rejoins ${inv.hostName}` : 'Crée ton compte joueur', 'Trois infos et c\'est parti. Gratuit, en 30 secondes.'],
     forgot: ['Mot de passe oublié', 'On t\'envoie un lien pour en choisir un nouveau.'],
     reset: ['Nouveau mot de passe', 'Choisis un mot de passe que tu retiendras.'],
   };
 
   return (
+    <>
     <div className="auth2">
       <div className="blob b1" /><div className="blob b2" /><div className="blob b3" />
 
-      <section className="showcase" aria-hidden="true">
-        <div className="side-brand"><span className="logo-mark light"><Heart /></span><span className="wordmark">Nous deux</span></div>
-        <h1>Les jeux qui rapprochent les couples.</h1>
-        <p>Répondez chacun sur votre téléphone, découvrez vos réponses ensemble, et voyez à quel point vous vous connaissez.</p>
-        <div className="floaters">
-          {[['q25', '25 questions', 'Devine son mot secret'], ['fid', 'Test de fidélité', 'Que ferait-il, que ferait-elle ?'], ['know', 'Tu me connais ?', 'Qui connaît le mieux l\'autre ?']].map(([id, t, d], k) => (
+      <section className="showcase">
+        <div className="side-brand"><span className="logo-mark light"><LogoMark /></span><span className="wordmark">Nous Deux</span></div>
+        <p className="tagline">Play. Connect. Compete.</p>
+        <h1>Joue en ligne, à deux ou à plusieurs.</h1>
+        <p>Morpion géant, domino, quiz, défis, jeux de soirée : entre amis, en famille, en couple ou contre la communauté. Tournois, classements, et toujours un mode gratuit.</p>
+        <div className="floaters" aria-hidden="true">
+          {[['domino', 'Domino Arena', '2 à 4 joueurs · équipes'], ['tttx', 'Morpion Arena', 'jusqu\'à 10×10 · 6 joueurs'], ['q25', 'Mot mystère', 'duel de déduction']].map(([id, t, d], k) => (
             <div key={id} className={'floater f' + k}><span style={{ background: artOf(id) }} />{t}<small>{d}</small></div>
           ))}
         </div>
       </section>
 
       <section className="panel">
-        <div className="panel-brand"><span className="logo-mark"><Heart /></span><span className="brand">Nous deux</span></div>
+        <div className="panel-brand"><span className="logo-mark"><LogoMark /></span><span className="brand">Nous Deux</span></div>
 
         {inv && tab !== 'reset' && (
           <div className="invite-card fade">
@@ -126,5 +127,39 @@ export default function Auth({ invite, resetToken, offline, onDone }) {
         <p className="secure"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10V7a5 5 0 0 1 10 0v3" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" /><rect x="4.5" y="10" width="15" height="11" rx="3" fill="currentColor" /></svg>Connexion sécurisée · Mot de passe chiffré, jamais stocké en clair</p>
       </section>
     </div>
+    <Landing onPlay={() => { go('register'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} />
+    </>
   );
 }
+
+/* Présentation de la plateforme, sous le formulaire : ce qu'on peut faire, gratuitement ou avec de l'argent réel. */
+function Landing({ onPlay }) {
+  const cats = [['Stratégie', 'Morpion Arena, Domino, Puissance 4, Mot mystère', ['tttx', 'domino', 'c4']], ['Réflexion', 'Énigmes, quiz, devine le nombre', ['riddle', 'guessnum', 'hang']], ['Social', 'Action ou vérité, Je n\'ai jamais, Qui de nous', ['truth', 'never', 'who']], ['Rapidité', 'Pierre-feuille-ciseaux, défis chronométrés', ['rps', 'know', 'flag']]];
+  return (
+    <main className="landing">
+      <section className="ld-hero">
+        <p className="tagline">Play. Connect. Compete.</p>
+        <h2 className="h1">Une plateforme de jeux, pour tout le monde.</h2>
+        <p className="lead">Amis, familles, couples, collègues, communautés : crée un salon en dix secondes, partage le code, joue sur le téléphone de chacun.</p>
+        <button className="btn big" onClick={onPlay}>Jouer maintenant — gratuit</button>
+      </section>
+      <section className="ld-grid">
+        {cats.map(([t, d, ids]) => <article key={t} className="ld-card"><div className="ld-icons">{ids.map(id => <span key={id} className="mini-ic" style={{ background: artOf(id) }}><GameIcon mode={id} /></span>)}</div><h3 className="h3">{t}</h3><p className="small">{d}</p></article>)}
+      </section>
+      <section className="ld-feat">
+        {[['Multijoueur en temps réel', 'De 2 à 6 joueurs, en équipes ou chacun pour soi. Le serveur arbitre chaque coup : personne ne peut tricher.'],
+          ['Jouer avec ses amis', 'Salons privés, invitations par lien ou par code, salons publics pour trouver des adversaires.'],
+          ['Tournois et compétitions', 'Élimination directe ou championnat, tableau en direct, trophées sur le profil.'],
+          ['Classements', 'Les meilleurs joueurs de la semaine, du mois et de la saison, jeu par jeu.'],
+          ['Entraînement contre l\'IA', 'Des robots de niveau facile à expert pour s\'échauffer avant un match.'],
+          ['Sécurité', 'Connexion chiffrée, pseudo unique, signalement et modération.']].map(([t, d]) => <article key={t}><h3 className="h3">{t}</h3><p className="small">{d}</p></article>)}
+      </section>
+      <section className="ld-money">
+        <div><h2 className="h2">Gratuit, toujours.</h2><p>Tous les jeux se jouent sans argent. Les classements et trophées gratuits sont ouverts à tous.</p></div>
+        <div><h2 className="h2">Argent réel : transparent, jamais obligatoire.</h2><p>Quand il est ouvert, le mode avec mise affiche avant de jouer la mise, le pot, la commission de la plateforme et le gain net possible. Réservé aux adultes, avec un wallet en gourdes alimenté par MonCash.</p></div>
+      </section>
+      <footer className="ld-foot"><span className="logo-mark"><LogoMark /></span><span className="brand">Nous Deux</span><span className="small">Play. Connect. Compete.</span></footer>
+    </main>
+  );
+}
+

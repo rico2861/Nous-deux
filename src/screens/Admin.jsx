@@ -21,7 +21,7 @@ const top = () => window.scrollTo(0, 0);
 
 // adresse de chaque section : /admin, /admin/intelligence, /admin/utilisateurs/<id>…
 const SLUG = { overview: '', intel: 'intelligence', forecast: 'previsions', lab: 'laboratoire', ai: 'ia', moderation: 'moderation', content: 'contenu', users: 'utilisateurs', games: 'parties', reports: 'photos', tools: 'outils' };
-const PLATFORM = ['catalogue', 'tournois', 'wallets', 'retraits', 'moncash', 'registre', 'finance', 'fraude', 'parametres', 'roles', 'audit'];
+const PLATFORM = ['catalogue', 'tournois', 'finance', 'transactions', 'depots', 'retraits', 'commissions', 'tresorerie', 'wallets', 'registre', 'paiement', 'rapports', 'fraude', 'parametres', 'roles', 'audit'];
 export default function Admin({ sub = '', me, perms = [], onNav = () => {} }) {
   const [data, setData] = useState(null);
   const [err, setErr] = useState('');

@@ -3,31 +3,31 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <title>Nous deux</title>
-  <meta name="description" content="Jeux de couple en direct : test de fidélité, Tu me connais, 36 questions, action ou vérité, et une analyse de votre relation.">
-  <meta name="theme-color" content="#ff5a6e">
+  <title>Nous Deux — Play. Connect. Compete.</title>
+  <meta name="description" content="Nous Deux, la plateforme de jeux multijoueurs : morpion géant, domino, quiz, défis et jeux de soirée entre amis, en famille ou en couple. Tournois, classements, mode gratuit.">
+  <meta name="theme-color" content="#0e1120">
   <script>try{var t=localStorage.getItem('nd-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <meta name="apple-mobile-web-app-title" content="Nous Deux">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 120 110%22%3E%3Cpath d=%22M60 100C20 72 6 50 12 30 18 10 44 6 60 28 76 6 102 10 108 30c6 20-8 42-48 70z%22 fill=%22%23ff5a6e%22/%3E%3C/svg%3E">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Nunito:wght@400;600;800;900&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
   <style>
     /* Écran d'ouverture : affiché le temps que l'application démarre, puis s'efface. */
-    #splash { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: linear-gradient(150deg, #ff5a6e 0%, #ff7a63 55%, #ff9a5b 100%); color: #fff; transition: opacity .45s ease, visibility .45s; font-family: Nunito, system-ui, -apple-system, 'Segoe UI', sans-serif; }
+    #splash { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: radial-gradient(120% 90% at 20% 0%, #1f2357 0%, #0b0d14 60%); color: #fff; transition: opacity .45s ease, visibility .45s; font-family: 'Space Grotesk', Inter, system-ui, -apple-system, 'Segoe UI', sans-serif; }
     #splash.out { opacity: 0; visibility: hidden; }
     #splash .in { display: grid; justify-items: center; gap: 18px; transform: translateY(-4vh); }
-    #splash .logo { width: 96px; height: 96px; border-radius: 30px; display: grid; place-items: center; background: rgba(255,255,255,.18); box-shadow: inset 0 0 0 1px rgba(255,255,255,.35), 0 20px 40px -14px rgba(120,20,40,.45); backdrop-filter: blur(8px); }
-    #splash .logo svg { width: 52px; animation: beat 1.2s ease-in-out infinite; transform-origin: 50% 60%; }
-    #splash h1 { margin: 0; font-size: 34px; font-weight: 900; letter-spacing: -.01em; }
-    #splash p { margin: -10px 0 0; font-size: 15px; opacity: .9; }
+    #splash .logo { width: 96px; height: 96px; display: grid; place-items: center; filter: drop-shadow(0 18px 30px rgba(79,70,229,.45)); }
+    #splash .logo svg { width: 96px; animation: beat 1.4s ease-in-out infinite; }
+    #splash h1 { margin: 0; font-size: 30px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+    #splash p { margin: -10px 0 0; font-size: 12px; letter-spacing: .28em; text-transform: uppercase; color: #22d3ee; }
     #splash .bar { width: 120px; height: 4px; border-radius: 9px; background: rgba(255,255,255,.3); overflow: hidden; margin-top: 6px; }
-    #splash .bar i { display: block; width: 40%; height: 100%; border-radius: 9px; background: #fff; animation: slide 1s ease-in-out infinite; }
-    @keyframes beat { 0%, 100% { transform: scale(1); } 15% { transform: scale(1.14); } 30% { transform: scale(1); } 45% { transform: scale(1.08); } }
+    #splash .bar i { display: block; width: 40%; height: 100%; border-radius: 9px; background: linear-gradient(90deg, #6366f1, #22d3ee); animation: slide 1s ease-in-out infinite; }
+    @keyframes beat { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.05); } }
     @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
     @media (prefers-reduced-motion: reduce) { #splash * { animation: none !important; } #splash { transition: none; } }
   </style>
@@ -53,11 +53,11 @@
   </script>
 </head>
 <body>
-  <div id="splash" role="status" aria-label="Chargement de Nous deux">
+  <div id="splash" role="status" aria-label="Chargement de Nous Deux">
     <div class="in">
-      <div class="logo"><svg viewBox="0 0 120 110" aria-hidden="true"><path d="M60 100C20 72 6 50 12 30 18 10 44 6 60 28 76 6 102 10 108 30c6 20-8 42-48 70z" fill="#fff"/></svg></div>
-      <h1>Nous deux</h1>
-      <p>Des jeux à deux pour mieux se connaître</p>
+      <div class="logo"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#0e1120"/><path d="M13 18 L33 32 L13 46 Z" fill="#6366f1" stroke="#6366f1" stroke-width="4" stroke-linejoin="round"/><path d="M25 18 L45 32 L25 46 Z" fill="#22d3ee" stroke="#22d3ee" stroke-width="4" stroke-linejoin="round"/><path d="M25 26.4 L33 32 L25 37.6 Z" fill="#fff" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg></div>
+      <h1>Nous Deux</h1>
+      <p>Play · Connect · Compete</p>
       <div class="bar"><i></i></div>
     </div>
   </div>

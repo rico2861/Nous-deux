@@ -1,12 +1,12 @@
 {
   "name": "Nous Deux",
   "short_name": "Nous Deux",
-  "description": "Des jeux à deux, en direct.",
+  "description": "Play. Connect. Compete. Jeux multijoueurs, tournois et classements.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#fff7f5",
-  "theme_color": "#ff5a6e",
+  "background_color": "#0b0d14",
+  "theme_color": "#0e1120",
   "lang": "fr",
   "icons": [
     { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },

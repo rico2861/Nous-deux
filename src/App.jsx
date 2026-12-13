@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { api, normId, setUrl, store, useToast, Icon, Avatar } from './lib.jsx';
+import { api, normId, setUrl, store, useToast, Icon, Avatar, LogoMark } from './lib.jsx';
 import Auth from './screens/Auth.jsx';
 import Home from './screens/Home.jsx';
 import Games from './screens/Games.jsx';
@@ -118,7 +118,7 @@ export default function App() {
   return (
     <div className="app">
       <aside className="side" aria-label="Menu">
-        <div className="side-brand"><span className="logo-mark"><Icon.heart /></span><span className="brand">Nous deux</span>{!admin && <NotifBell count={notif.count} onClick={() => setNotifOpen(true)} />}</div>
+        <div className="side-brand"><span className="logo-mark"><LogoMark /></span><span className="brand">Nous Deux</span>{!admin && <NotifBell count={notif.count} onClick={() => setNotifOpen(true)} />}</div>
         <nav className="side-nav">
           {nav.filter(n => !(admin && n[0] === 'admin')).map(([id, label, Ic]) => (
             <a key={id} href={pathOf(id)} className="side-link" aria-current={current === id && !(staff && id === 'admin') ? 'page' : undefined} onClick={e => { e.preventDefault(); go(id); }}><Ic />{label}</a>
@@ -134,7 +134,7 @@ export default function App() {
 
       <div className="main">
         <header className="mtop">
-          <div className="side-brand"><span className="logo-mark"><Icon.heart /></span><span className="brand">Nous deux</span></div>
+          <div className="side-brand"><span className="logo-mark"><LogoMark /></span><span className="brand">Nous Deux</span></div>
           <div className="mtop-act">{!admin && <NotifBell count={notif.count} onClick={() => setNotifOpen(true)} />}<button className="avatar-btn" onClick={() => go('profile')} aria-label="Mon profil"><Avatar id={me.id} name={me.prenom} /></button></div>
         </header>
         {offline && <div className="offline">Connexion perdue. Les données se mettront à jour dès le retour du réseau.</div>}

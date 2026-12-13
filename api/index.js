@@ -17,7 +17,10 @@ import { pushReady, publicKey, saveSub, removeSub, sendPush } from '../lib/push.
 import { duoRoutes } from '../lib/duo.js';
 import { labUserRoutes, labAdminRoutes } from '../lib/lab.js';
 import { nudgeList, nudgeSend, mailStop } from '../lib/nudge.js';
-import { walletRoutes, verifyReturn } from '../lib/wallet.js';
+import { walletRoutes, handleWebhook, openSession, sweepPayments, setPaymentNotifier } from '../lib/wallet.js';
+import * as stakes from '../lib/stakes.js';
+import { commissionBp } from '../lib/commission.js';
+import { can } from '../lib/roles.js';
 import { financeAdminRoutes } from '../lib/finance-admin.js';
 import { tournamentRoutes, setTournamentHooks, onGameDone, tick as tournamentTick } from '../lib/tournaments.js';
 import { track, userRoutes, adminRoutes, dailyJob, blockedIds, isBlocked, applyContent, countFlagVotes, flagCrowd } from '../lib/intel.js';
@@ -220,7 +223,7 @@ async function verify(req, res, params) {
 }
 
 /* ---------- parties ---------- */
-const toGame = r => r && { id: r.id, mode: r.mode, qs: r.qs, status: r.status, host: r.host, hostName: r.host_name, setter: r.setter || r.host, isPublic: !!r.public, maxPlayers: r.max_players || 2, custom: !!r.custom, rel: r.rel || 'couple', state: r.state || null, createdAt: r.created_at, startedAt: r.started_at, doneAt: r.done_at, secret: r.secret, result: r.result, nextId: r.next_id, updatedAt: r.updated_at };
+const toGame = r => r && { id: r.id, mode: r.mode, qs: r.qs, status: r.status, host: r.host, hostName: r.host_name, setter: r.setter || r.host, isPublic: !!r.public, maxPlayers: r.max_players || 2, custom: !!r.custom, rel: r.rel || 'couple', state: r.state || null, createdAt: r.created_at, startedAt: r.started_at, doneAt: r.done_at, secret: r.secret, result: r.result, nextId: r.next_id, updatedAt: r.updated_at, money: !!r.money, stake: r.stake == null ? null : Number(r.stake), commissionBp: r.commission_bp == null ? null : Number(r.commission_bp) };
 async function loadGame(id) {
   if (!GID_RE.test(id)) fail(404, 'Partie introuvable.');
   const g = toGame(await one('select * from nous_deux.games where id = $1', [id]));
@@ -250,6 +253,13 @@ async function createGame(req, res, u, b) {
     if (arena.error) fail(400, arena.error);
     if (m.id === 'domino' && !S['arena.dominoVariants'].includes(arena.variant)) fail(400, 'Cette variante de domino est désactivée.');
   }
+  // partie avec mise réelle : choisie AVANT la création, montant fixé ici par le serveur, chrono obligatoire (abandon ≠ blocage)
+  let money = null;
+  if (b.money === true) {
+    if (!arena) fail(400, 'Ce jeu ne se joue pas avec mise.');
+    if (!arena.timer) arena.timer = 30;
+    money = await stakes.checkCreate(u, m.id, arena, b.stake);
+  }
   // questions tirées au hasard côté serveur, parmi des milliers, sans reprendre celles déjà vues
   // en public, on joue souvent avec quelqu'un qu'on ne connaît pas encore
   const rel = b.rel === 'new' || b.rel === 'couple' ? b.rel : b.public ? 'new' : 'couple';
@@ -270,7 +280,14 @@ async function createGame(req, res, u, b) {
   await track('game_create', { userId: u.id, mode: g.mode, gameId: g.id, id: 'create:' + g.id });
   if (arena) {
     await q('update nous_deux.games set state = $2::jsonb where id = $1', [g.id, JSON.stringify({ engine: 'arena', pending: true, config: arena })]);
-    if (seats === 1) await startNow(g.id, u); // entraînement contre l'IA : on joue tout de suite
+    if (money) {
+      await q('update nous_deux.games set money = true, stake = $2, commission_bp = $3 where id = $1', [g.id, money.stake, money.bp]);
+      // la mise de l'hôte est réservée tout de suite ; si son solde ne suffit pas, la partie n'existe pas
+      try { await stakes.reserve(u, await loadGame(g.id), b.acceptStake, b.acceptTerms === true); }
+      catch (e) { await q('delete from nous_deux.games where id = $1 and not exists (select 1 from nous_deux.game_stakes where game_id = $1)', [g.id]); throw e; }
+      await track('stake_game_create', { userId: u.id, mode: g.mode, gameId: g.id, id: 'stake:' + g.id });
+    }
+    if (seats === 1 && !money) await startNow(g.id, u); // entraînement contre l'IA : on joue tout de suite
     return json(res, 201, await gameView(await loadGame(g.id), u));
   }
   json(res, 201, await gameView(g, u));
@@ -286,7 +303,7 @@ async function gameView(g, u) {
   if (!mine && !isAdmin && g.state?.engine === 'arena' && !g.state.pending && (await one(`select 1 from nous_deux.games g join nous_deux.tournaments t on t.id = g.tournament_id where g.id = $1 and t.visibility = 'public'`, [g.id]))) {
     return { game: (({ secret, state, ...x }) => x)(g), players: pl.map(p => ({ id: p.id, name: p.name })), member: false, spectator: true, arena: { ...arenaView(g.state, null, false), label: describeConfig(g.state.config) }, serverNow: now() };
   }
-  if (!mine && !isAdmin) return { game: { id: g.id, mode: g.mode, status: g.status, hostName: g.hostName }, players: pl.map(p => ({ id: p.id, name: p.name })), member: false };
+  if (!mine && !isAdmin) return { game: { id: g.id, mode: g.mode, status: g.status, hostName: g.hostName, money: g.money }, players: pl.map(p => ({ id: p.id, name: p.name })), member: false, ...(g.money ? { money: await stakes.stakeView(g, u), arenaLabel: g.state?.config ? describeConfig(g.state.config) : null } : {}) };
   const done = g.status === 'done';
   const live = g.state && g.state.engine === 'live';
   const players = pl.map(p => {
@@ -305,6 +322,7 @@ async function gameView(g, u) {
   if (live && state.phase !== 'results' && Array.isArray(pub.qs)) pub.qs = pub.qs.map(it => (it && typeof it === 'object' && 'ok' in it ? (({ ok, ...x }) => x)(it) : it));
   return {
     game: pub, players, analysis: an && { by: an.by_user, at: an.created_at, data: an.data }, member: true, ai: true, mail: mailReady(),
+    ...(g.money ? { money: await stakes.stakeView(g, u) } : {}),
     ...(live ? { live: { ...liveView(state, u.id), ...(state.phase === 'results' ? { stats: liveStats(state), record: await liveRecord(g, state), title: LIVE_RULES[state.game].title?.(state.score.total, state) } : {}) }, serverNow: now() } : {}),
     ...(MODE[g.mode].k === 'q25' ? { q25: await q25View(g, u, isAdmin) } : {}),
     ...(g.mode === 'flag' && live ? { crowd: await flagCrowd(g) } : {}),
@@ -357,6 +375,49 @@ async function finish(g, result) {
   const r = await one(`update nous_deux.games set status = 'done', done_at = $2, result = $3, updated_at = $2 where id = $1 and status <> 'done' returning id, tournament_id`, [g.id, now(), result]);
   if (r) await notifyDone(g.id);
   if (r?.tournament_id) await onGameDone(g.id).catch(e => console.error('[tournoi]', e.message));
+  if (r) await settleMoney(g.id).catch(e => console.error('[mises]', e.message));
+}
+setPaymentNotifier((uid2, text) => notify(uid2, 'wallet', 'Wallet', text, null, null));
+/* ---------- parties avec mise : règlement à partir du seul état serveur du moteur de jeu ---------- */
+async function settleMoney(id) {
+  const g = await loadGame(id);
+  if (!g.money) return null;
+  if (g.result === 'cancelled') return stakes.cancelAll(id, 'partie annulée');
+  const st = g.state;
+  if (!st || st.engine !== 'arena' || st.pending || !st.over) return null;
+  const seats = st.winner ? (st.winner.team != null ? st.seats.map((_, i) => i).filter(i => i % 2 === st.winner.team) : [st.winner.seat]) : [];
+  const winners = seats.map(i => st.seats[i]).filter(x => x && !isBot(x));
+  return stakes.settle(g, winners, st.roundWinner?.how === 'forfait' ? 'forfait' : winners.length ? 'jeu' : 'égalité');
+}
+// annule une partie avec mise (jamais commencée, interrompue ou invalidée) : chaque mise est rendue
+async function cancelMoneyGame(id, reason, by) {
+  await q(`update nous_deux.games set status = 'done', done_at = $2, result = 'cancelled', updated_at = $2 where id = $1 and status <> 'done'`, [id, now()]);
+  const r = await stakes.cancelAll(id, reason, by);
+  for (const p of await loadPlayers(id)) await notify(p.id, 'done', 'Partie avec mise annulée', `${reason} : ta mise t'a été rendue.`, id, null);
+  return r;
+}
+// entretien : salons avec mise jamais complétés (24 h), parties figées (le chrono avance), règlements manquants
+async function moneyMaintenance() {
+  const t = now();
+  for (const r of await all(`select id from nous_deux.games where money and status = 'lobby' and created_at < $1 limit 20`, [t - 24 * 3600_000])) await cancelMoneyGame(r.id, 'partie jamais complétée', null).catch(() => {});
+  for (const r of await all(`select id from nous_deux.games where money and status = 'play' and updated_at < $1 limit 20`, [t - 120_000])) {
+    const g = await loadGame(r.id); const st = g.state;
+    if (!st || st.pending) continue;
+    const nx = arenaTick(st, t);
+    if (nx !== st && await one(`update nous_deux.games set state = $2::jsonb, updated_at = $4 where id = $1 and (state->>'seq')::int = $3 returning id`, [g.id, JSON.stringify(nx), st.seq, t])) await arenaRecord(g, st, nx).catch(() => {});
+  }
+  for (const r of await all(`select g.id from nous_deux.games g where g.money and g.status = 'done' and not exists (select 1 from nous_deux.game_settlements s where s.game_id = g.id and (s.ledger_txn is not null or s.outcome <> 'win')) limit 20`)) await settleMoney(r.id).catch(() => {});
+}
+// un joueur quitte un salon avec mise avant le début : sa mise lui est rendue
+async function leaveLobby(req, res, u, id) {
+  const g = await loadGame(id);
+  if (g.status !== 'lobby') fail(409, 'La partie a commencé : tu peux abandonner depuis la partie.');
+  if (g.host === u.id) fail(409, 'Tu as créé la partie : annule-la pour rembourser tout le monde.');
+  const r = await one('delete from nous_deux.players where game_id = $1 and user_id = $2 and (select status from nous_deux.games where id = $1) = \'lobby\' returning user_id', [id, u.id]);
+  if (!r) fail(409, 'Tu ne fais pas partie de ce salon.');
+  if (g.money) await stakes.refundOne(id, u.id, 'salon quitté', u.id);
+  await touch(id);
+  json(res, 200, { ok: true });
 }
 /* ---------- tournois : le moteur demande au serveur de créer les parties et de lire leur vainqueur ---------- */
 setTournamentHooks({
@@ -442,6 +503,7 @@ async function gameSettings(req, res, u, id, b) {
   const g = await loadGame(id);
   if (g.host !== u.id) fail(403, 'Seule la personne qui a lancé la partie peut changer ces réglages.');
   if (g.status !== 'lobby') fail(409, 'La partie a déjà commencé.');
+  if (g.money && (b.config || b.maxPlayers != null)) fail(409, 'Les réglages d\'une partie avec mise sont fixés à sa création : chacun a accepté ces conditions.');
   const count = (await one('select count(*)::int as n from nous_deux.players where game_id = $1', [id])).n;
   let seats = g.maxPlayers;
   if (b.maxPlayers != null) {
@@ -476,7 +538,7 @@ async function gameSettings(req, res, u, id, b) {
 async function lobby(req, res, u) {
   const t = now();
   const rows = await all(
-    `select g.id, g.mode, g.created_at, g.max_players, g.host, h.prenom, h.pseudo, hp.last_seen,
+    `select g.id, g.mode, g.created_at, g.max_players, g.host, g.money, g.stake, h.prenom, h.pseudo, hp.last_seen,
             (select count(*)::int from nous_deux.players p where p.game_id = g.id) as n,
             exists (select 1 from nous_deux.players p where p.game_id = g.id and p.user_id = $1) as mine
      from nous_deux.games g join nous_deux.users h on h.id = g.host
@@ -493,7 +555,7 @@ async function lobby(req, res, u) {
     if (!MODE[r.mode] || block.has(r.host)) continue;
     const seen = Number(r.last_seen || 0), online = t - seen < 60_000;
     const max = twoOnly(r.mode) ? 2 : r.max_players;
-    const item = { id: r.id, mode: r.mode, at: Number(r.created_at), host: { prenom: r.prenom, pseudo: r.pseudo, online, known: known.has(r.host) }, players: r.n, max, adult: isAdult(r.mode) };
+    const item = { id: r.id, mode: r.mode, at: Number(r.created_at), host: { prenom: r.prenom, pseudo: r.pseudo, online, known: known.has(r.host) }, players: r.n, max, adult: isAdult(r.mode), stake: r.money ? Number(r.stake) / 100 : null };
     if (r.host === u.id) { mine.push(item); continue; }
     if (r.mine || r.n >= max || t - seen > 15 * 60_000) continue;
     if (item.adult && !u.adultAt) continue; // 18+ : visible seulement pour les adultes confirmés
@@ -563,6 +625,8 @@ async function buildQs(mode, ids, wanted, rel = 'couple') {
 
 /* ---------- départ d'une partie (bouton, ou automatiquement quand toutes les places sont prises) ---------- */
 async function startNow(id, by) {
+  const g0 = await loadGame(id);
+  if (g0.money && !(await stakes.ready(g0))) return false;   // toutes les places prises, toutes les mises réservées
   const s = await one(`update nous_deux.games set status = 'play', started_at = $2, updated_at = $2 where id = $1 and status = 'lobby' and mode <> 'open' returning id`, [id, now()]);
   if (!s) return false;
   const g = await loadGame(id);
@@ -970,6 +1034,7 @@ async function rematch(req, res, u, id) {
   if (!(await one('select 1 from nous_deux.players where game_id = $1 and user_id = $2', [id, u.id]))) fail(403, 'Tu ne fais pas partie de cette partie.');
   await limit('rematch:' + u.id, 30, 3600);
   if (g.status !== 'done') fail(409, 'Termine d\'abord cette partie.');
+  if (g.money) fail(409, 'Pour rejouer avec mise, crée une nouvelle partie : chacun doit accepter la mise à nouveau.', 'STAKE_REMATCH');
   if (g.nextId) return json(res, 200, { id: g.nextId });
   const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const nid = 'ND-' + Array.from(crypto.randomBytes(5), x => A[x % A.length]).join('');
@@ -1249,7 +1314,7 @@ async function preview(req, res, id) {
   json(res, 200, { id: g.id, title: MODE[g.mode].t, desc: MODE[g.mode].s, hostName: g.hostName, players: count, max: seatsOf(g), status: g.status, adult: isAdult(g.mode) });
 }
 
-async function joinGame(req, res, u, id) {
+async function joinGame(req, res, u, id, b = {}) {
   await limit('join:' + u.id, 60, 600);
   const g = await loadGame(id);
   needAdult(u, g.mode);
@@ -1262,12 +1327,18 @@ async function joinGame(req, res, u, id) {
     if (g.status !== 'lobby') fail(409, 'Cette partie a déjà commencé sans toi.', 'started');
     const block = await blockedIds(u.id);
     if ((await loadPlayers(id)).some(p => block.has(p.id))) fail(403, 'Tu ne peux pas rejoindre cette partie.', 'blocked');
+    // partie avec mise : la mise est réservée AVANT d'entrer (solde vérifié en base, conditions acceptées)
+    if (g.money) {
+      if ((await one('select count(*)::int as n from nous_deux.players where game_id = $1', [id])).n >= max) fail(409, `Cette partie est déjà complète (${max} joueurs).`, 'full');
+      await stakes.reserve(u, g, b.acceptStake, b.acceptTerms === true);
+    }
     // insertion conditionnelle : deux arrivées simultanées ne peuvent pas dépasser la limite
     const r = await one(
       `insert into nous_deux.players (game_id, user_id, name, joined_at, last_seen)
        select $1, $2, $3, $4, $4 where (select count(*) from nous_deux.players where game_id = $1) < $5
+         and (select status from nous_deux.games where id = $1) = 'lobby'
        on conflict do nothing returning user_id`, [id, u.id, u.prenom, now(), max]);
-    if (!r) fail(409, `Cette partie est déjà complète (${max} joueurs).`, 'full');
+    if (!r) { if (g.money) await stakes.refundOne(id, u.id, 'place déjà prise'); fail(409, `Cette partie est déjà complète (${max} joueurs).`, 'full'); }
     await track('game_join', { userId: u.id, mode: g.mode, gameId: id, id: `join:${id}:${u.id}` });
     await q(`update nous_deux.invites set status = 'accepted', answered_at = $3 where game_id = $1 and to_user = $2 and status = 'pending'`, [id, u.id, now()]);
     await touch(id);
@@ -1315,6 +1386,7 @@ async function startGame(req, res, u, id) {
   const { count } = await one('select count(*)::int as count from nous_deux.players where game_id = $1', [id]);
   // Arena : on peut lancer seul ; les places libres sont prises par des robots
   if (count < 2 && !isArena(g.mode)) fail(409, 'Attends qu\'au moins une autre personne rejoigne.');
+  if (g.money && !(await stakes.ready(g))) fail(409, 'Partie avec mise : toutes les places doivent être prises par des joueurs dont la mise est réservée.', 'STAKES_NOT_READY');
   await startNow(id, u);
   json(res, 200, await gameView(await loadGame(id), u));
 }
@@ -1369,7 +1441,7 @@ async function emailResults(req, res, u, id) {
 async function myGames(req, res, u) {
   // toutes mes parties, avec les autres joueurs et surtout : à qui c'est le tour
   const rows = await all(
-    `select g.id, g.mode, g.status, g.host, g.host_name, g.created_at, g.done_at, g.updated_at, g.result, g.custom, g.state, g.max_players,
+    `select g.id, g.mode, g.status, g.host, g.host_name, g.created_at, g.done_at, g.updated_at, g.result, g.custom, g.state, g.max_players, g.money, g.stake,
             coalesce(g.setter, g.host) as setter, (g.secret is not null) as has_secret, jsonb_array_length(coalesce(g.qs, '[]'::jsonb)) as nq, p.joined_at,
             (select coalesce(json_agg(json_build_object('id', o.user_id, 'name', o.name, 'n', (select count(*) from jsonb_object_keys(o.ans))) order by o.joined_at), '[]'::json)
                from nous_deux.players o where o.game_id = g.id) as players,
@@ -1412,7 +1484,7 @@ async function myGames(req, res, u) {
       const [turn, turnText] = turnOf(r);
       return {
         id: r.id, mode: r.mode, status: r.status, at: r.created_at, updatedAt: Number(r.updated_at) || r.created_at, joinedAt: r.joined_at, doneAt: r.done_at,
-        mine: r.host === u.id, hostName: r.host_name, turn, turnText, canCancel: r.host === u.id && r.status === 'lobby' && (r.players || []).length < 2,
+        mine: r.host === u.id, hostName: r.host_name, turn, turnText, canCancel: r.host === u.id && r.status === 'lobby' && ((r.players || []).length < 2 || r.money), stake: r.money ? Number(r.stake) / 100 : null,
         players: (r.players || []).map(x => ({ id: x.id, name: x.name })), others: (r.players || []).filter(x => x.id !== u.id).map(x => x.name),
       };
     }),
@@ -1423,6 +1495,7 @@ async function cancelGame(req, res, u, id) {
   const g = await loadGame(id);
   if (g.host !== u.id) fail(403, 'Seule la personne qui a lancé la partie peut l\'annuler.');
   if (g.status !== 'lobby') fail(409, 'La partie a déjà commencé : tu peux la terminer, mais plus l\'annuler.');
+  if (g.money) { await cancelMoneyGame(id, 'partie annulée par son créateur', u.id); return json(res, 200, { ok: true, refunded: true }); }
   const ok = await one(`delete from nous_deux.games where id = $1 and status = 'lobby' and (select count(*) from nous_deux.players where game_id = $1) < 2 returning id`, [id]);
   if (!ok) fail(409, 'Quelqu\'un vient de rejoindre la partie : elle ne peut plus être annulée.');
   await q('delete from nous_deux.notifications where game_id = $1', [id]);
@@ -1485,9 +1558,21 @@ export default async function handler(req, res) {
     if (method === 'GET' && (mm = path.match(/^\/games\/(ND-[A-Z0-9]{5})\/preview$/))) { await limit('preview:' + ip(req), 60, 60); return await preview(req, res, mm[1]); }
     // tâche quotidienne lancée par Vercel Cron (protégée par CRON_SECRET)
     // retour du navigateur depuis MonCash : on vérifie chez MonCash (jamais sur la seule foi de l'URL), puis on renvoie vers le wallet
+    // notification signée de DealPAM (serveur à serveur) : vérifiée, dédupliquée, jamais crue sur parole
+    if (method === 'POST' && path === '/pay/webhook') {
+      try { return json(res, 200, await handleWebhook(req.headers, b)); }
+      catch (e) { return json(res, e.status || 500, { error: e.status === 401 ? 'Notification refusée.' : 'Erreur.' }); }
+    }
+    if (path === '/cron/payments') {
+      const secret = process.env.CRON_SECRET;
+      if (!secret || req.headers.authorization !== 'Bearer ' + secret) fail(401, 'Non autorisé.');
+      const checked = await sweepPayments(40);
+      await moneyMaintenance();
+      return json(res, 200, { ok: true, checked });
+    }
     if (method === 'GET' && path === '/moncash/return') {
-      let to = '/wallet?depot=echec';
-      try { const r = await verifyReturn(url.searchParams.get('transactionId') || url.searchParams.get('transaction_id')); to = `/wallet?depot=${r.status === 'CONFIRMED' ? 'ok' : r.status === 'REVIEW' ? 'revue' : 'attente'}`; } catch (e) { to = `/wallet?depot=${e.status === 404 || e.status === 400 ? 'inconnu' : 'attente'}`; }
+      // retour du navigateur depuis MonCash : ce n'est jamais une preuve de paiement ; le wallet revérifie côté serveur
+      const to = '/wallet?depot=retour';
       res.statusCode = 302; res.setHeader('Location', to); res.setHeader('Cache-Control', 'no-store'); return res.end();
     }
     // désabonnement des rappels (lien signé dans l'e-mail, sans connexion)
@@ -1499,10 +1584,20 @@ export default async function handler(req, res) {
     if (path === '/cron/daily') {
       const secret = process.env.CRON_SECRET;
       if (!secret || req.headers.authorization !== 'Bearer ' + secret) fail(401, 'Non autorisé.');
-      return json(res, 200, await dailyJob(adminEmail()));
+      const out = await dailyJob(adminEmail());
+      await sweepPayments(40).catch(() => {}); await moneyMaintenance().catch(() => {});
+      return json(res, 200, out);
     }
     if (method === 'GET' && path === '/auth/me') { const u = await currentUser(req); return json(res, 200, { user: u ? publicUser(u) : null }); }
 
+    // lien de paiement à usage unique : propriétaire, statut et échéance vérifiés, puis consommé
+    if (method === 'GET' && /^\/pay\/go\/NDW-[0-9a-f-]{36}$/.test(path)) {
+      const pu = await currentUser(req);
+      let to = '/wallet?depot=session';
+      if (!pu) to = '/?login=1';
+      else { try { to = await openSession(pu, path.slice(8)); } catch (e) { to = `/wallet?depot=${({ SESSION_USED: 'session', EXPIRED: 'expire', NOT_PENDING: 'termine' })[e.code] || 'inconnu'}`; } }
+      res.statusCode = 302; res.setHeader('Location', to); res.setHeader('Cache-Control', 'no-store'); res.setHeader('Referrer-Policy', 'no-referrer'); return res.end();
+    }
     const u = await needUser(req);
     if (method === 'POST' && path === '/auth/resend') {
       await limit('resend:' + u.id, 3, 3600);
@@ -1529,11 +1624,21 @@ export default async function handler(req, res) {
       return json(res, 200, { user: publicUser(toUser(row)) });
     }
     if (path === '/tournaments' || path === '/leaderboards' || path.startsWith('/tournaments/') || path.startsWith('/admin/tournaments')) { if ((await tournamentRoutes({ method, path, b, u, res, json, url })) !== false) return; }
-    if (path === '/wallet' || path.startsWith('/wallet/')) { if ((await walletRoutes({ method, path, b, u, res, json, url })) !== false) return; }
+    if (path === '/wallet' || path.startsWith('/wallet/')) { if ((await walletRoutes({ method, path, b, u, res, json, url, req })) !== false) return; }
     if (roleOf(u) !== 'admin' && path.startsWith('/me/experiments')) { if ((await labUserRoutes({ method, path, b, u, res, json })) !== false) return; }
     if (roleOf(u) !== 'admin' && (path.startsWith('/duo/') || path === '/me/weekly')) { if ((await duoRoutes({ method, path, b, u, res, json, fail, str })) !== false) return; }
     if (roleOf(u) !== 'admin' || !path.startsWith('/admin/')) { if ((await userRoutes({ method, path, b, u, res, url, json, fail, str, limit, notify })) !== false) return; }
     // administration par rôles (propriétaire et équipe) : chaque route vérifie sa permission
+    // partie avec mise invalidée ou interrompue techniquement : annulation et remboursement intégral, motivés et audités
+    if (method === 'POST' && /^\/admin\/games\/ND-[A-Z0-9]{5}\/cancel-stakes$/.test(path)) {
+      if (!can(u, 'finance.manage')) fail(403, 'Permission requise : finances.');
+      const reason = String(b.reason || '').trim();
+      if (reason.length < 10) fail(400, 'Justification obligatoire (10 caractères minimum).');
+      const id = path.split('/')[3], g = await loadGame(id);
+      if (!g.money) fail(400, 'Cette partie n\'est pas jouée avec mise.');
+      if (await one(`select 1 from nous_deux.game_settlements where game_id = $1 and outcome = 'win' and ledger_txn is not null`, [id])) fail(409, 'Partie déjà réglée : une correction passe par une écriture compensatoire.');
+      return json(res, 200, await cancelMoneyGame(id, 'annulée par l\'administration : ' + reason, u.id));
+    }
     if (path.startsWith('/admin/') && (roleOf(u) === 'admin' || u.adminRole)) { if ((await financeAdminRoutes({ method, path, b, u, res, json, url })) !== false) return; }
     if (path.startsWith('/admin/mail/nudge')) {
       await needAdmin(req);
@@ -1552,6 +1657,16 @@ export default async function handler(req, res) {
     if (method === 'POST' && path === '/push/unsubscribe') { await removeSub(u.id, b.endpoint); return json(res, 200, { ok: true }); }
     if ((mm = path.match(/^\/invites\/(i_[A-Za-z0-9_-]{8,20})\/(accept|decline)$/)) && method === 'POST') return await answerInvite(req, res, u, mm[1], mm[2] === 'accept');
     if (method === 'POST' && path === '/games') return await createGame(req, res, u, b);
+    // conditions d'une partie avec mise, calculées par le serveur AVANT la création (taux en vigueur, pot, gain net)
+    if (method === 'GET' && path === '/stakes/terms') {
+      const S = await settings(), mode = url.searchParams.get('mode') || 'tttx';
+      const players = Math.max(2, Math.min(6, Number(url.searchParams.get('players')) || 2)), teams = url.searchParams.get('teams') === '1';
+      const stake = Math.round(Number(url.searchParams.get('stake')) || S['stakes.min']);
+      const bp = await commissionBp({ mode, competition: 'stake' });
+      const { balancesHtg } = await import('../lib/wallet.js');
+      return json(res, 200, { enabled: S['finance.stakesEnabled'] && S['stakes.games'].includes(mode), min: S['stakes.min'], max: S['stakes.max'], balance: await balancesHtg(u.id),
+        terms: stakes.terms({ stake: stake * 100, players, bp, teams: teams && players % 2 === 0 }) });
+    }
     if ((mm = path.match(/^\/games\/(ND-[A-Z0-9]{5})(\/[a-z-]+)?$/))) {
       const [, id, action = ''] = mm;
       if (method === 'GET' && !action) {
@@ -1571,7 +1686,8 @@ export default async function handler(req, res) {
       if (method === 'POST' && action === '/photo') return await uploadPhoto(req, res, u, id, b);
       if (method === 'POST' && action === '/choose') return await chooseGame(req, res, u, id, b);
       if (method === 'POST' && action === '/invite-user') return await inviteUser(req, res, u, id, b);
-      if (method === 'POST' && action === '/join') return await joinGame(req, res, u, id);
+      if (method === 'POST' && action === '/join') return await joinGame(req, res, u, id, b);
+      if (method === 'POST' && action === '/leave') return await leaveLobby(req, res, u, id);
       if (method === 'POST' && action === '/start') return await startGame(req, res, u, id);
       if (method === 'POST' && action === '/answer') return await answerQ(req, res, u, id, b);
       if (method === 'POST' && action === '/action') return await liveAction(req, res, u, id, b);
@@ -1609,7 +1725,7 @@ export default async function handler(req, res) {
     if (e.status >= 400 && e.status < 500 && e.message) return json(res, e.status, { error: e.message, ...(e.code ? { code: e.code } : {}) });
     console.error(e);
     if (!(e.status >= 500 && e.status < 600 && e.message)) track('error', { data: { path: String(req.url || '').split('?')[0].slice(0, 80), msg: String(e.message || '').slice(0, 120) } }).catch(() => {});
-    if (e.status === 503 || e.status === 502) return json(res, e.status, { error: e.message });
+    if (e.status === 503 || e.status === 502) return json(res, e.status, { error: e.message, ...(e.code && /^[A-Z_]+$/.test(e.code) ? { code: e.code } : {}) });
     // base injoignable ou mal configurée : message clair au lieu d'une erreur générique
     const dbDown = ['ENOTFOUND', 'ECONNREFUSED', 'ETIMEDOUT', 'ECONNRESET', '28P01', '28000', '3D000', 'XX000'].includes(e.code) || /DATABASE_URL|connect|timeout|tenant|password authentication/i.test(e.message || '');
     if (dbDown) return json(res, 503, { error: 'Service momentanément indisponible (base de données). Réessaie dans un instant.' });

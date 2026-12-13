@@ -43,7 +43,7 @@ function Card({ t, onPick }) {
         <b>{t.name}</b>
         <small className="muted">{t.game} · {t.formatLabel}</small>
         <small>{t.status === 'REGISTRATION_OPEN' ? `Clôture ${dt(t.regCloseAt)}` : `Début ${dt(t.startAt)}`}</small>
-        <div className="t-meta"><span><Icon.users />{t.registered}/{t.maxPlayers}</span><span>{t.entryFee ? `${g(t.entryFee)} HTG` : 'Gratuit'}</span><span>{t.prizeMode === 'coins' ? `🪙 ${t.prizeCoins}` : t.prizeMode === 'cash' ? `💰 ${g(t.finance.gross)} HTG` : '🏆 Trophée'}</span></div>
+        <div className="t-meta"><span><Icon.users />{t.registered}/{t.maxPlayers}</span><span>{t.entryFee ? `${g(t.entryFee)} HTG` : 'Gratuit'}</span><span>{t.prizeMode === 'cash' ? `💰 ${g(t.finance.gross)} HTG` : '🏆 Trophée'}</span></div>
       </div>
     </a>
   );
@@ -100,7 +100,6 @@ function Event({ slug, me, onBack, onOpen }) {
           {t.me && ['PUBLISHED', 'REGISTRATION_OPEN'].includes(t.status) && <button className="btn ghost full" onClick={() => { if (confirm('Te désinscrire ?' + (t.entryFee ? ' Tes frais te seront rendus.' : ''))) act('unregister'); }}>Me désinscrire</button>}
           <h3 className="sect">Récompenses</h3>
           {t.prizeMode === 'trophy' && <p>Un trophée pour {t.prizeSplit.length > 1 ? `les ${t.prizeSplit.length} premiers` : 'le champion'}, affiché sur le profil.</p>}
-          {t.prizeMode === 'coins' && <ul className="small">{t.prizeSplit.map((p, i) => <li key={i}>{i + 1}e place : 🪙 {Math.floor(t.prizeCoins * p / 100)} pièces</li>)}</ul>}
           {(t.prizeMode === 'cash' || t.entryFee > 0) && <div className="fin-box">
             <p className="small"><b>Répartition transparente</b> (selon les inscriptions réellement payées)</p>
             <table className="tbl small"><tbody>
