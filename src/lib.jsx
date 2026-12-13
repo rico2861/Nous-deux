@@ -174,7 +174,7 @@ export const setUrl = q => { try { history.replaceState(null, '', location.pathn
 export const ART = {
   photo: ['#0ea5e9', '#6366f1'], flirt: ['#e11d48', '#f97316'], avhot: ['#be123c', '#7c3aed'], wyrhot: ['#db2777', '#f43f5e'],
   wyl: ['#ff6a88', '#ff99ac'], flag: ['#e53935', '#43a047'], tot: ['#2563eb', '#ec4899'], mash: ['#f59e0b', '#ef4444'], guessnum: ['#10b981', '#3b82f6'], f54321: ['#a855f7', '#f472b6'],
-  q25: ['#7f5af0', '#ff4f6d'],
+  q25: ['#7f5af0', '#ff4f6d'], tttx: ['#2563eb', '#06b6d4'], domino: ['#166534', '#ca8a04'],
   fid: ['#ff416c', '#ff4b2b'], know: ['#f857a6', '#ff5858'], q36: ['#f7971e', '#ffd200'], truth: ['#11998e', '#38ef7d'],
   never: ['#8e2de2', '#f15f79'], sync: ['#ff5a6e', '#ff8a5b'], who: ['#2193b0', '#6dd5ed'], blind: ['#cc2b5e', '#753a88'],
   askme: ['#6d5dfc', '#c084fc'], ttt: ['#4f46e5', '#ec4899'], c4: ['#e11d48', '#f59e0b'], hang: ['#db2777', '#9333ea'], rps: ['#059669', '#0ea5e9'], compli: ['#ee9ca7', '#f6a35b'], emoji: ['#56ab2f', '#a8e063'], riddle: ['#4568dc', '#b06ab3'],
@@ -250,6 +250,12 @@ export const Icon = {
   dice: () => <I><rect x="4" y="4" width="16" height="16" rx="4" /><path d="M9 9h.01M15 9h.01M12 12h.01M9 15h.01M15 15h.01" /></I>,
   trophy: () => <I><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z" /><path d="M7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4" /></I>,
   plus: () => <I><path d="M12 5v14M5 12h14" /></I>,
+  wallet: () => <I><path d="M3 7a2 2 0 0 1 2-2h13v4" /><rect x="3" y="7" width="18" height="13" rx="2" /><path d="M16 13.5h2" /></I>,
+  card: () => <I><rect x="2" y="5" width="20" height="14" rx="2" /><path d="M2 10h20M6 15h4" /></I>,
+  gear: () => <I><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-2.7 1.1V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-2.7-1.1l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.6 1.6 0 0 0 3.5 14H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.1-2.7l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.6 1.6 0 0 0 9.7 3.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 2.7 1.1l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0 1.1 2.7H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1.3z" /></I>,
+  swords: () => <I><path d="M14.5 17.5L3 6V3h3l11.5 11.5M13 19l6-6M16 16l4 4M19 21l2-2M9.5 6.5L13 3h3v3l-3.5 3.5M5 14l-2 2 4 4 2-2" /></I>,
+  medal: () => <I><circle cx="12" cy="15" r="6" /><path d="M8.5 10L6 3h4l2 5 2-5h4l-2.5 7" /></I>,
+  menu: () => <I><path d="M4 6h16M4 12h16M4 18h16" /></I>,
   bell: () => <I><path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8" /><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0" /></I>,
   send: () => <I><path d="M22 2L11 13" /><path d="M22 2l-7 20-4-9-9-4 20-7z" /></I>,
   home: () => <I><path d="M3 11l9-7 9 7" /><path d="M5 10v10h14V10" /><path d="M10 20v-6h4v6" /></I>,
@@ -301,7 +307,8 @@ export async function copyText(text) {
 
 /* ---------- icône d'un jeu (à la place des lettres) ---------- */
 const CAT_ICON = { Devinette: 'chat', Tendance: 'spark', Confiance: 'shield', Connaissance: 'users', Intime: 'heart', Soirée: 'flame', Complicité: 'heart', Souvenirs: 'music', Tendresse: 'heart', Texto: 'chat', Réflexion: 'bulb', Photo: 'camera', 'Coquin 18+': 'flame', 'À tour de rôle': 'spark', Classiques: 'grid' };
+const MODE_ICON = { tttx: 'grid', domino: 'swords' };
 export function GameIcon({ mode, className }) {
-  const Ic = Icon[CAT_ICON[META[mode]?.cat] || 'heart'] || Icon.heart;
+  const Ic = Icon[MODE_ICON[mode] || CAT_ICON[META[mode]?.cat] || 'heart'] || Icon.heart;
   return <span className={'game-ic ' + (className || '')} aria-hidden="true"><Ic /></span>;
 }

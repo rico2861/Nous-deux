@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { MODES, MODE, range, itemOf, labelOf, compute } from '../../shared/content.js';
 import { api, usePages, Pager, Icon, Avatar, GameIcon, artOf, useToast } from '../lib.jsx';
 import { Photo } from '../components/Photo.jsx';
 import { Intelligence, AiCenter, Moderation, ContentEditor, Dossier, AdminGameState, Forecast, Lab } from './AdminIntel.jsx';
+import { adminTitle } from '../adminMenu.js';
+const Platform = lazy(() => import('./AdminPlatform.jsx'));
 
 /* ==========================================================================
    Administration : réservée au compte admin (vérifié par le serveur).
@@ -19,49 +21,38 @@ const top = () => window.scrollTo(0, 0);
 
 // adresse de chaque section : /admin, /admin/intelligence, /admin/utilisateurs/<id>…
 const SLUG = { overview: '', intel: 'intelligence', forecast: 'previsions', lab: 'laboratoire', ai: 'ia', moderation: 'moderation', content: 'contenu', users: 'utilisateurs', games: 'parties', reports: 'photos', tools: 'outils' };
-export default function Admin({ sub = '', onNav = () => {} }) {
+const PLATFORM = ['catalogue', 'tournois', 'wallets', 'retraits', 'moncash', 'registre', 'finance', 'fraude', 'parametres', 'roles', 'audit'];
+export default function Admin({ sub = '', me, perms = [], onNav = () => {} }) {
   const [data, setData] = useState(null);
   const [err, setErr] = useState('');
   const parts = String(sub || '').split('/');
-  const section = Object.keys(SLUG).find(k => SLUG[k] === parts[0]) || 'overview';
+  const owner = me?.role === 'admin';
+  const platform = PLATFORM.includes(parts[0]) ? parts[0] : null;
+  const section = platform ? 'platform' : Object.keys(SLUG).find(k => SLUG[k] === parts[0]) || 'overview';
   const userId = section === 'users' && parts[1] ? parts[1] : null;
   const gameId = section === 'games' && parts[1] ? parts[1] : null;
-  const load = () => { setErr(''); api('/admin/overview').then(d => setData({ games: d.games.map(x => ({ ...x, r: compute(x.g, x.pl) })), users: d.users })).catch(x => setErr(x.message)); };
-  useEffect(load, []);
+  // les pages historiques chargent la vue d'ensemble (propriétaire seulement)
+  const needData = owner && ['overview', 'users', 'games', 'reports', 'tools'].includes(section);
+  const load = () => { if (!needData) return; setErr(''); api('/admin/overview').then(d => setData({ games: d.games.map(x => ({ ...x, r: compute(x.g, x.pl) })), users: d.users })).catch(x => setErr(x.message)); };
+  useEffect(load, [needData]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const openUser = id => { onNav('utilisateurs/' + id); top(); };
   const openGame = id => { onNav('parties/' + id); top(); };
   const go = s => { onNav(SLUG[s] || null); top(); };
-
   const reported = useMemo(() => !data ? [] : data.games.flatMap(x => (x.media || []).filter(m => m.reported && !m.deleted).map(m => ({ ...m, g: x.g, pl: x.pl }))), [data]);
-  const tabs = [
-    ['overview', 'Vue d\'ensemble', Icon.chart],
-    ['intel', 'Statistiques des jeux', Icon.chart],
-    ['forecast', 'Prévisions', Icon.chart],
-    ['lab', 'Laboratoire A/B', Icon.spark],
-    ['ai', 'IA et rapports', Icon.spark],
-    ['moderation', 'Modération', Icon.flag],
-    ['content', 'Questions', Icon.book],
-    ['users', 'Utilisateurs', Icon.users, data?.users.length],
-    ['games', 'Parties', Icon.list, data?.games.length],
-    ['reports', 'Signalements', Icon.flag, reported.length || null],
-    ['tools', 'Outils', Icon.spark],
-  ];
-  const inDetail = !!(userId || gameId);
+  const head = adminTitle(platform ? (parts[0] === 'tournois' && parts[1] === 'nouveau' ? 'tournois/nouveau' : parts[0]) : SLUG[section] ?? '') || ['Administration', 'Tableau de bord'];
+  if (!owner && !platform) return <div className="card"><p>Cette page est réservée au propriétaire. Utilise le menu pour ouvrir les pages de ton rôle.</p></div>;
 
   return (
     <div className="admin">
       <header className="page-head">
-        <div><p className="eyebrow">Administration</p><h1 className="h1">Tableau de bord</h1><p className="lead">Tout ce qui se passe sur Nous deux. Ces informations ne sont visibles que par toi.</p></div>
-        <button className="btn ghost sm" onClick={load}>Actualiser</button>
+        <div><p className="eyebrow">{head[0]}</p><h1 className="h1">{head[1]}</h1></div>
+        {needData && <button className="btn ghost sm" onClick={load}>Actualiser</button>}
       </header>
-      <nav className="admin-tabs" aria-label="Sections de l'administration">{tabs.map(([k, l, Ic, n]) => (
-        <a key={k} href={'/admin' + (SLUG[k] ? '/' + SLUG[k] : '')} aria-current={section === k && !inDetail ? 'page' : undefined} className={section === k ? 'on' : ''} onClick={e => { e.preventDefault(); go(k); }}><Ic /><span>{l}</span>{n ? <em className={k === 'reports' ? 'alert' : ''}>{n}</em> : null}</a>
-      ))}</nav>
-
       {err && <div className="card"><p className="err">{err}</p><button className="btn sm" onClick={load}>Réessayer</button></div>}
-      {!data && !err && <><div className="skeleton short" /><div className="skeleton" /></>}
-      {section === 'intel' ? <Intelligence onUser={openUser} /> : section === 'forecast' ? <Forecast onUser={openUser} /> : section === 'lab' ? <Lab /> : section === 'ai' ? <AiCenter /> : section === 'moderation' ? <Moderation onUser={openUser} /> : section === 'content' ? <ContentEditor /> : data && (gameId ? <GamePage id={gameId} onBack={() => go('games')} onUser={openUser} />
+      {needData && !data && !err && <><div className="skeleton short" /><div className="skeleton" /></>}
+      {platform ? <Suspense fallback={<div className="skeleton" />}><Platform page={parts[0]} rest={parts.slice(1)} me={me} perms={perms} onNav={onNav} onUser={openUser} onGame={openGame} /></Suspense>
+        : section === 'intel' ? <Intelligence onUser={openUser} /> : section === 'forecast' ? <Forecast onUser={openUser} /> : section === 'lab' ? <Lab /> : section === 'ai' ? <AiCenter /> : section === 'moderation' ? <Moderation onUser={openUser} /> : section === 'content' ? <ContentEditor /> : data && (gameId ? <GamePage id={gameId} onBack={() => go('games')} onUser={openUser} />
         : userId ? <UserPage id={userId} onBack={() => go('users')} onGame={openGame} onChanged={load} />
         : section === 'overview' ? <Overview data={data} reported={reported} onUser={openUser} onGame={openGame} go={go} />
         : section === 'users' ? <Users data={data} onUser={openUser} />

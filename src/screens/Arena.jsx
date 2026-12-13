@@ -69,6 +69,7 @@ export default function Arena({ id, view, me, apply, top, onOpen, onExit }) {
         <div><p className="eyebrow">{MODE[G.mode].t} · manche {A.round}</p><p className="ar-cfg">{A.label}</p></div>
         <button className="ar-sound" onClick={() => { const v = !sound; setSound(v); try { localStorage.setItem('nd-sound', v ? 'on' : 'off'); } catch { /* ignore */ } if (v) tone(660); }} aria-label={sound ? 'Couper le son' : 'Activer le son'} aria-pressed={sound}>{sound ? '🔊' : '🔈'}</button>
       </div>
+      {view.spectator && <p className="notice small">👀 Tu regardes ce match en spectateur.</p>}
       <Players A={A} now={now} left={left} />
       <p className={'ar-status' + (myTurn ? ' mine' : '')} aria-live="polite">
         {A.over ? `🏆 ${who(A, A.winner)} gagne la partie` : A.phase === 'roundover' ? roundText(A) : myTurn ? (A.game === 'domino' ? 'À toi de jouer' : `À toi : place ton ${A.symbols[A.me]}`) : `Au tour de ${nameOf(A, A.turn)}…`}

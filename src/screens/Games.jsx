@@ -1,6 +1,7 @@
 import { track } from '../components/Social.jsx';
 import { useEffect, useMemo, useState } from 'react';
 import { MODES, MODE, isAdult } from '../../shared/content.js';
+import { FAMILIES, GAME_FAMILY, GAME_INFO } from '../../shared/profile.js';
 import { generate, suggestion } from '../../shared/gen.js';
 import { api, artOf, META, useToast, Icon, usePages, Pager, GameIcon } from '../lib.jsx';
 import Rules from '../components/Rules.jsx';
@@ -9,7 +10,11 @@ import Modal from '../components/Modal.jsx';
 import InviteFlow from '../components/Invite.jsx';
 import { Launch } from './Find.jsx';
 
-const CATS = ['Tous', 'Tendance', ...new Set(MODES.map(m => META[m.id]?.cat).filter(c => c && c !== 'Tendance'))];
+// catégories : grandes familles de jeux, plus « Multijoueur » (3 à 6 joueurs) et « Tendance »
+const famOf = id => GAME_FAMILY[id] || (isAdult(id) ? 'hot' : 'couple');
+const CATS = ['Tous', 'Tendance', 'Multijoueur', ...Object.keys(FAMILIES).filter(f => MODES.some(m => famOf(m.id) === f))];
+const catLabel = c => FAMILIES[c] || c;
+const inCat = (m, c) => c === 'Tous' || (c === 'Tendance' ? META[m.id]?.cat === 'Tendance' || m.trend : c === 'Multijoueur' ? m.k === 'arena' || ['social', 'competition'].includes(famOf(m.id)) : famOf(m.id) === c);
 
 /* L'accroche de chaque jeu : une phrase qui donne envie */
 const HOOK = {
@@ -76,7 +81,7 @@ export default function Games({ me, setMe, onOpen, canPlay = true }) {
   const [tease, setTease] = useState(() => teaser(today));
   const adultOk = !!me?.adult;
   const s = q.trim().toLowerCase();
-  const list = MODES.filter(m => (cat === 'Tous' || META[m.id].cat === cat) && (!s || (m.t + ' ' + m.s + ' ' + META[m.id].cat + ' ' + (HOOK[m.id] || '')).toLowerCase().includes(s)));
+  const list = MODES.filter(m => inCat(m, cat) && (!s || (m.t + ' ' + m.s + ' ' + META[m.id].cat + ' ' + (HOOK[m.id] || '')).toLowerCase().includes(s)));
   const pg = usePages(list, 9);
   // entonnoir réel : jeux affichés, puis jeu consulté (règles ouvertes ou bouton Jouer)
   const shownKey = pg.items.map(m => m.id).join(',');
@@ -137,7 +142,7 @@ export default function Games({ me, setMe, onOpen, canPlay = true }) {
       <div className="toolbar">
         <div className="search"><Icon.search /><label htmlFor="gq" className="sr">Rechercher un jeu</label><input id="gq" className="field" placeholder="Rechercher un jeu" value={q} onChange={e => { setQ(e.target.value); pg.setPage(0); }} /></div>
         <div className="chips" role="group" aria-label="Catégories">{CATS.map(c => (
-          <button key={c} className={'chip' + (c === 'Tendance' ? ' hot' : '')} aria-pressed={cat === c} onClick={() => pick(c)}>{c}</button>
+          <button key={c} className={'chip' + (c === 'Tendance' ? ' hot' : '')} aria-pressed={cat === c} onClick={() => pick(c)}>{catLabel(c)}</button>
         ))}</div>
       </div>
       {!list.length && <div className="empty card"><p>Aucun jeu ne correspond à ta recherche.</p><button className="btn ghost sm" onClick={() => { setQ(''); pick('Tous'); }}>Tout afficher</button></div>}
@@ -154,7 +159,7 @@ export default function Games({ me, setMe, onOpen, canPlay = true }) {
 }
 
 function Badges({ m }) {
-  return <>{m.adult ? <em>18+</em> : m.k === 'board' ? <em>Classique</em> : m.k === 'duel' ? <em>Chacun son tour</em> : m.trend ? <em>Tendance</em> : m.hot ? <em>Populaire</em> : null}</>;
+  return <>{m.adult ? <em>18+</em> : m.k === 'arena' ? <em>Multijoueur</em> : m.k === 'board' ? <em>Classique</em> : m.k === 'duel' ? <em>Chacun son tour</em> : m.trend ? <em>Tendance</em> : m.hot ? <em>Populaire</em> : null}</>;
 }
 
 /* carte d'une collection : grande, colorée, avec un avant-goût */
@@ -165,7 +170,7 @@ function MiniCard({ id, locked, onPlay, onRules, busy, canPlay }) {
     <article className="mcard" role="listitem" style={{ '--g': artOf(id) }}>
       <button type="button" className="mcard-art" onClick={onRules} aria-label={'Règles de ' + m.t}>
         <GameIcon mode={id} className="lg" /><span className="mcard-badge"><Badges m={m} /></span>
-        <span className="mcard-meta">{meta.min} min · {m.k === 'q25' || m.k === 'board' ? '2 joueurs' : m.k === 'duel' ? 'à tour de rôle' : `${meta.q} questions`}</span>
+        <span className="mcard-meta">{meta.min} min · {GAME_INFO[id]?.players ? GAME_INFO[id].players + ' joueurs' : m.k === 'q25' || m.k === 'board' ? '2 joueurs' : m.k === 'duel' ? 'à tour de rôle' : `${meta.q} questions`}</span>
       </button>
       <div className="mcard-b">
         <h3>{m.t}</h3>
@@ -189,7 +194,7 @@ function Tile({ m, locked, busy, canPlay, onPlay, onRules }) {
         <h2 className="h3">{m.t}</h2>
         <p className="tile-hook">{HOOK[m.id] || meta.how}</p>
         {t && <button type="button" className="teaser" onClick={() => setT(teaser(m.id))} title="Une autre question"><span>« {t} »</span><small><Icon.dice />Une autre</small></button>}
-        <ul className="facts"><li><Icon.clock />{meta.min} min</li><li><Icon.users />{m.k === 'q25' || m.k === 'board' ? '2 joueurs' : '2 à 8'}</li><li><Icon.list />{m.k === 'duel' || m.k === 'board' ? 'Sans fin' : m.k === 'q25' ? '25 questions' : `${meta.q} questions`}</li></ul>
+        <ul className="facts"><li><Icon.clock />{meta.min} min</li><li><Icon.users />{GAME_INFO[m.id]?.players || (m.k === 'q25' || m.k === 'board' ? '2 joueurs' : '2 à 8')}</li><li><Icon.list />{m.k === 'arena' ? 'Manches' : m.k === 'duel' || m.k === 'board' ? 'Sans fin' : m.k === 'q25' ? '25 questions' : `${meta.q} questions`}</li></ul>
         <div className="tile-actions">
           <button className="btn ghost sm" onClick={onRules}><Icon.book />Règles</button>
           {canPlay && <button className="btn sm grow" disabled={busy} onClick={onPlay}>{busy ? 'Création…' : 'Jouer'}</button>}

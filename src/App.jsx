@@ -8,18 +8,23 @@ import Profile from './screens/Profile.jsx';
 import Players from './screens/Players.jsx';
 import PlayerProfile from './screens/PlayerProfile.jsx';
 import Duo from './screens/Duo.jsx';
+import { ADMIN_MENU, allowed } from './adminMenu.js';
 import { useNotifications, NotifBell, NotifPanel, registerSW, syncPush, disablePush } from './components/Notifications.jsx';
 
 // chargés seulement quand on en a besoin : premier affichage plus rapide
 const loadRoom = () => import('./screens/GameRoom.jsx');
 const GameRoom = lazy(loadRoom);
 const Admin = lazy(() => import('./screens/Admin.jsx'));
+const Wallet = lazy(() => import('./screens/Wallet.jsx'));
+const Tournaments = lazy(() => import('./screens/Tournaments.jsx'));
+const Multi = lazy(() => import('./screens/Multi.jsx'));
+const Ranks = lazy(() => import('./screens/Ranks.jsx'));
 const Wait = () => <div className="page"><div className="skeleton" /><div className="skeleton short" /></div>;
 
 const params = new URLSearchParams(location.search);
 
 /* Chaque page a son adresse : /jeux, /parties, /joueurs, /joueurs/<pseudo>, /profil, /admin/<section>, /partie/<code> */
-const PATHS = { home: '/', games: '/jeux', parties: '/parties', players: '/joueurs', profile: '/profil', admin: '/admin' };
+const PATHS = { home: '/', games: '/jeux', multi: '/multijoueur', tournaments: '/tournois', ranks: '/classements', wallet: '/wallet', parties: '/parties', players: '/joueurs', profile: '/profil', admin: '/admin' };
 const PSUB = { tous: 'all', 'parties-ouvertes': 'find', 'mes-joueurs': 'mine' };
 const PSUB_PATH = { all: 'tous', find: 'parties-ouvertes', mine: 'mes-joueurs' };
 function parsePath(p = location.pathname) {
@@ -76,6 +81,11 @@ export default function App() {
   // une invitation ouvre directement la partie une fois connecté
   useEffect(() => { if (me && invite) { setGameId(invite); setInvite(null); } }, [me, invite]);
 
+  // menu de l'administration selon le rôle (propriétaire ou membre de l'équipe)
+  const [perms, setPerms] = useState(null);
+  const staff = !!me && (me.role === 'admin' || !!me.adminRole);
+  useEffect(() => { if (staff) api('/admin/me').then(d => setPerms(d.perms)).catch(() => setPerms([])); else setPerms(null); }, [staff, me?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [more, setMore] = useState(false);
   const nav0 = (t, s = null, ps = null) => { setTab(t); setSub(s); setPseudo(ps); store.set('nd-tab', t); const url = pathOf(t, s, ps); if (location.pathname + location.search !== url) history.pushState(null, '', url); window.scrollTo(0, 0); };
   const go = t => nav0(t);
   const openGame = id => { setGameId(id); history.pushState(null, '', '/partie/' + id); window.scrollTo(0, 0); };
@@ -93,18 +103,28 @@ export default function App() {
     bell={me.role !== 'admin' ? <NotifBell count={notif.count} onClick={() => setNotifOpen(true)} /> : null} /></Suspense>{panel}</>;
 
   const admin = me.role === 'admin';
-  const nav = admin
-    ? [['admin', 'Tableau de bord', Icon.chart], ['games', 'Les jeux', Icon.grid], ['profile', 'Compte', Icon.user]]
-    : [['home', 'Accueil', Icon.home], ['games', 'Les jeux', Icon.grid], ['parties', 'Mes parties', Icon.list], ['players', 'Mes joueurs', Icon.users], ['profile', 'Profil', Icon.user]];
+  // menu joueur (cahier, partie 13) ; l'administrateur a son propre menu de pages groupées
+  const playerNav = [['home', 'Accueil', Icon.home], ['games', 'Jeux', Icon.grid], ['multi', 'Multijoueur', Icon.swords], ['tournaments', 'Tournois', Icon.trophy], ['ranks', 'Classements', Icon.medal], ['players', 'Joueurs', Icon.users], ['wallet', 'Wallet', Icon.wallet], ['parties', 'Mes parties', Icon.list], ['profile', 'Profil', Icon.user]];
+  const nav = admin ? [['admin', 'Administration', Icon.chart], ['games', 'Les jeux', Icon.grid], ['tournaments', 'Tournois', Icon.trophy], ['profile', 'Compte', Icon.user]] : staff ? [...playerNav, ['admin', 'Administration', Icon.shield]] : playerNav;
   const current = nav.some(n => n[0] === tab) ? tab : nav[0][0];
+  const tabbar = admin ? [['admin', 'Admin', Icon.chart], ['tournaments', 'Tournois', Icon.trophy], ['games', 'Jeux', Icon.grid]] : [['home', 'Accueil', Icon.home], ['games', 'Jeux', Icon.grid], ['tournaments', 'Tournois', Icon.trophy], ['parties', 'Parties', Icon.list]];
+  const adminMenu = staff && perms ? ADMIN_MENU.map(g => ({ ...g, items: g.items.filter(it => allowed(me, perms, it[3])) })).filter(g => g.items.length) : [];
+  const adminSub = current === 'admin' ? (sub || '') : null;
+  const AdminLinks = ({ onPick }) => adminMenu.map(g => (
+    <div key={g.group} className="side-group"><p className="side-gt">{g.group}</p>
+      {g.items.map(([slug, label, ic]) => { const Ic = Icon[ic] || Icon.chart; return <a key={slug} href={'/admin' + (slug ? '/' + slug : '')} className="side-link sm" aria-current={adminSub != null && (adminSub === slug || (slug && adminSub.startsWith(slug + '/') && slug !== 'tournois')) ? 'page' : undefined} onClick={e => { e.preventDefault(); nav0('admin', slug || null); onPick?.(); }}><Ic />{label}</a>; })}
+    </div>));
 
   return (
     <div className="app">
       <aside className="side" aria-label="Menu">
         <div className="side-brand"><span className="logo-mark"><Icon.heart /></span><span className="brand">Nous deux</span>{!admin && <NotifBell count={notif.count} onClick={() => setNotifOpen(true)} />}</div>
-        <nav>{nav.map(([id, label, Ic]) => (
-          <a key={id} href={pathOf(id)} className="side-link" aria-current={current === id ? 'page' : undefined} onClick={e => { e.preventDefault(); go(id); }}><Ic />{label}</a>
-        ))}</nav>
+        <nav className="side-nav">
+          {nav.filter(n => !(admin && n[0] === 'admin')).map(([id, label, Ic]) => (
+            <a key={id} href={pathOf(id)} className="side-link" aria-current={current === id && !(staff && id === 'admin') ? 'page' : undefined} onClick={e => { e.preventDefault(); go(id); }}><Ic />{label}</a>
+          ))}
+          {staff && <AdminLinks />}
+        </nav>
         <div className="side-user">
           <Avatar id={me.id} name={me.prenom} />
           <div className="who"><b>{me.prenom} {me.nom}</b><span>{admin ? 'Administrateur' : '@' + me.pseudo}</span></div>
@@ -125,13 +145,27 @@ export default function App() {
           {current === 'players' && (pseudo ? (sub === 'carnet' ? <Duo pseudo={pseudo} me={me} onOpen={openGame} onBack={() => nav0('players', null, pseudo)} /> : <PlayerProfile pseudo={pseudo} me={me} setMe={setMe} onOpen={openGame} onBack={() => nav0('players')} onDuo={() => nav0('players', 'carnet', pseudo)} />)
             : <Players me={me} setMe={setMe} onOpen={openGame} sub={sub} onTab={k => nav0('players', k)} onProfile={ps => nav0('players', null, ps)} />)}
           {current === 'profile' && <Profile me={me} setMe={setMe} onLogout={logout} />}
-          {current === 'admin' && admin && <Suspense fallback={<div className="skeleton" />}><Admin sub={sub} onNav={s => nav0('admin', s)} /></Suspense>}
+          {current === 'admin' && staff && <Suspense fallback={<div className="skeleton" />}><Admin sub={sub} me={me} perms={perms || []} onNav={s => nav0('admin', s)} /></Suspense>}
+          {current === 'wallet' && <Suspense fallback={<Wait />}><Wallet /></Suspense>}
+          {current === 'tournaments' && <Suspense fallback={<Wait />}><Tournaments sub={sub} me={me} onNav={s => nav0('tournaments', s)} onOpen={openGame} /></Suspense>}
+          {current === 'multi' && <Suspense fallback={<Wait />}><Multi me={me} onOpen={openGame} goPlayers={s => nav0('players', s)} /></Suspense>}
+          {current === 'ranks' && <Suspense fallback={<Wait />}><Ranks me={me} goPlayer={ps => nav0('players', null, ps)} /></Suspense>}
         </main>
       </div>
 
-      <nav className="tabbar" aria-label="Navigation">{nav.map(([id, label, Ic]) => (
-        <a key={id} href={pathOf(id)} aria-current={current === id ? 'page' : undefined} onClick={e => { e.preventDefault(); go(id); }}><Ic /><span>{label.replace('Tableau de bord', 'Admin').replace('Mes parties', 'Parties').replace('Les jeux', 'Jeux').replace('Mes joueurs', 'Joueurs')}</span></a>
-      ))}</nav>
+      <nav className="tabbar" aria-label="Navigation">{tabbar.map(([id, label, Ic]) => (
+        <a key={id} href={pathOf(id)} aria-current={current === id ? 'page' : undefined} onClick={e => { e.preventDefault(); setMore(false); go(id); }}><Ic /><span>{label}</span></a>
+      ))}<button type="button" aria-expanded={more} aria-current={!tabbar.some(t => t[0] === current) ? 'page' : undefined} onClick={() => setMore(v => !v)}><Icon.menu /><span>{admin ? 'Menu' : 'Plus'}</span></button></nav>
+      {more && (
+        <div className="more-sheet" role="dialog" aria-label="Menu" onClick={() => setMore(false)}>
+          <div className="more-card" onClick={e => e.stopPropagation()}>
+            <div className="more-grid">{nav.filter(n => !tabbar.some(t => t[0] === n[0]) && !(admin && n[0] === 'admin')).map(([id, label, Ic]) => (
+              <a key={id} href={pathOf(id)} aria-current={current === id ? 'page' : undefined} onClick={e => { e.preventDefault(); setMore(false); go(id); }}><Ic /><span>{label}</span></a>))}</div>
+            {staff && <div className="more-admin"><AdminLinks onPick={() => setMore(false)} /></div>}
+            <button className="btn ghost full" onClick={logout}>Se déconnecter</button>
+          </div>
+        </div>
+      )}
       {panel}
     </div>
   );

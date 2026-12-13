@@ -43,7 +43,7 @@ export default function GameRoom({ id, me, setMe, onExit, onOpen, bell }) {
   const setIdx = v => { setIdxState(v); store.set('nd-v-' + id, v); window.scrollTo(0, 0); };
   const apply = useCallback(d => {
     if (d.same) { idle.current++; return; }
-    if (!d.member) return;
+    if (!d.member && !d.spectator) return;
     idle.current = 0;
     ver.current = d.game.updatedAt || 0;
     fast.current = MODE[d.game.mode]?.k === 'q25' || MODE[d.game.mode]?.k === 'board' || MODE[d.game.mode]?.k === 'arena' || isDuel(d.game) || (!!d.live && d.live.phase !== 'results');
@@ -62,7 +62,12 @@ export default function GameRoom({ id, me, setMe, onExit, onOpen, bell }) {
   useEffect(() => {
     let stop = false, t;
     api('/notifications/read', { gameId: id }).catch(() => {}); // ouvrir la partie = ses notifications sont lues
-    api(`/games/${id}/join`, {}).then(apply).catch(x => { if (x.code === 'adult_required') setNeedAdult(true); else setErr({ msg: x.message, code: x.code }); });
+    api(`/games/${id}/join`, {}).then(apply).catch(async x => {
+      if (x.code === 'adult_required') return setNeedAdult(true);
+      // match de tournoi public : on le regarde en spectateur
+      try { const v = await api(`/games/${id}`); if (v.spectator) return apply(v); } catch { /* pas spectateur */ }
+      setErr({ msg: x.message, code: x.code });
+    });
     const tick = async () => {
       if (stop) return;
       if (!document.hidden) {
