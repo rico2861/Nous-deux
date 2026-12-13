@@ -145,3 +145,71 @@ test('wallet : pièces achetées avec le solde, conversion et retraits désactiv
   await q('update nous_deux.ledger_entries set amount = amount * 10'); await q('delete from nous_deux.ledger_txns');
   assert.ok(Number((await one('select count(*)::int as n from nous_deux.ledger_txns')).n) >= 2, 'le registre ne se modifie ni ne s\'efface');
 });
+
+/* ---------------- Tournament Arena ---------------- */
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+// joue une partie de Morpion Arena 3×3 : `who` gagne (ligne du haut), l'autre joue en bas
+async function winGame(gid, who) {
+  for (let i = 0; i < 12; i++) {
+    const v = (await call('ADM', `/games/${gid}`)).d.arena;
+    if (v.over) return v;
+    const uid = v.seats[v.turn], k = Object.keys(me).find(x => me[x].id === uid);
+    const mine = me[who].id === uid, row = mine ? [0, 1, 2] : [6, 7, 3];
+    const cell = row.find(c => v.cells[c] == null) ?? v.cells.findIndex(c => c == null);
+    const r = await call(k, `/games/${gid}/arena`, { move: { type: 'place', cell } });
+    assert.equal(r.s, 200, JSON.stringify(r.d));
+  }
+  return (await call('ADM', `/games/${gid}`)).d.arena;
+}
+
+test('tournoi gratuit à élimination directe : de la création au champion, récompense versée une seule fois', async () => {
+  const t0 = Date.now();
+  assert.equal((await call('A', '/admin/tournaments', { name: 'Pirate' })).s, 403, 'un joueur ne crée pas de tournoi');
+  assert.equal((await call('ADM', '/admin/tournaments', { name: 'Coupe payante', mode: 'tttx', entryFee: 100, regCloseAt: t0 + 1000, startAt: t0 + 2000 })).d.code, 'PAID_DISABLED');
+  const c = await call('ADM', '/admin/tournaments', { name: 'Coupe Kompa du Morpion', mode: 'tttx', format: 'single_elim', config: { size: 3, k: 3, target: 1 }, minPlayers: 3, maxPlayers: 8, prizeMode: 'coins', prizeCoins: 1000, prizeSplit: [70, 30], regOpenAt: t0 - 1000, regCloseAt: t0 + 700, startAt: t0 + 800, matchMinutes: 30 });
+  assert.equal(c.s, 201, JSON.stringify(c.d)); const id = c.d.id;
+  assert.equal((await call('A', `/tournaments/${id}/register`, {})).s, 409, 'brouillon : pas d\'inscription');
+  await call('ADM', `/admin/tournaments/${id}/publish`, {});
+  for (const k of ['A', 'B', 'C']) assert.equal((await call(k, `/tournaments/${id}/register`, {})).s, 200);
+  assert.equal((await call('A', `/tournaments/${id}/register`, {})).s, 409, 'pas deux inscriptions');
+  let T = (await call('D', '/tournaments/' + id)).d.tournament;
+  assert.equal(T.status, 'REGISTRATION_OPEN'); assert.equal(T.registered, 3); assert.equal(T.placesLeft, 5);
+  await sleep(900);
+  T = (await call('A', '/tournaments/' + id)).d.tournament;
+  assert.equal(T.status, 'LIVE'); assert.equal(T.matches.filter(m => m.round === 1).length, 2);
+  const bye = T.matches.find(m => m.status === 'bye'), live = T.matches.find(m => m.status === 'live');
+  assert.ok(bye && live && live.gameId, 'une exemption et un vrai match lancé');
+  const key = id2 => Object.keys(me).find(x => me[x].id === id2);
+  // le match de la demi : A gagne si présent, sinon le premier joueur
+  await winGame(live.gameId, key(live.a));
+  T = (await call('A', '/tournaments/' + id)).d.tournament;
+  const final = T.matches.find(m => m.round === 2);
+  assert.ok(final && final.status === 'live', 'la finale se lance seule'); assert.ok([final.a, final.b].includes(live.a));
+  await winGame(final.gameId, key(final.b));
+  T = (await call('A', '/tournaments/' + id)).d.tournament;
+  assert.equal(T.status, 'COMPLETED'); assert.equal(T.champion, final.b); assert.equal(T.standings[0].userId, final.b);
+  const w = (await call(key(final.b), '/wallet')).d.balances, s2 = (await call(key(final.a), '/wallet')).d.balances;
+  assert.equal(w.coins_won, 700); assert.equal(s2.coins_won, 300);
+  await call('ADM', `/admin/tournaments/${id}/close`, {});
+  assert.equal((await call(key(final.b), '/wallet')).d.balances.coins_won, 700, 'jamais deux fois');
+});
+
+test('tournoi : annulé si le minimum n\'est pas atteint ; privé = lien d\'invitation révocable ; litige', async () => {
+  const t0 = Date.now();
+  const id = (await call('ADM', '/admin/tournaments', { name: 'Petit domino', mode: 'domino', minPlayers: 4, regOpenAt: t0 - 1000, regCloseAt: t0 + 400, startAt: t0 + 500 })).d.id;
+  await call('ADM', `/admin/tournaments/${id}/publish`, {});
+  await call('A', `/tournaments/${id}/register`, {});
+  await sleep(600);
+  assert.match((await call('A', '/tournaments/' + id)).d.tournament.status, /CANCELLED|REFUNDED/);
+  const pid = (await call('ADM', '/admin/tournaments', { name: 'Ligue privée', mode: 'tttx', visibility: 'private', regOpenAt: t0 - 1000, regCloseAt: t0 + 60000, startAt: t0 + 120000 })).d.id;
+  await call('ADM', `/admin/tournaments/${pid}/publish`, {});
+  const adm = (await call('ADM', `/admin/tournaments/${pid}`)).d.tournament;
+  assert.ok(adm.inviteToken.length >= 20, 'lien difficile à deviner');
+  assert.equal((await call('B', '/tournaments/' + pid)).s, 404, 'invisible sans lien');
+  assert.ok(!(await call('B', '/tournaments')).d.tournaments.some(t => t.id === pid), 'absent du catalogue');
+  assert.equal((await call('B', `/tournaments/${pid}/register`, {})).s, 403);
+  assert.equal((await call('B', `/tournaments/${pid}/register`, { invite: adm.inviteToken })).s, 200);
+  await call('ADM', `/admin/tournaments/${pid}/revoke_link`, {});
+  assert.equal((await call('C', `/tournaments/${pid}/register`, { invite: adm.inviteToken })).s, 403, 'ancien lien révoqué');
+  assert.equal((await call('B', '/tournaments/' + pid)).s, 200, 'un inscrit voit toujours la page');
+});

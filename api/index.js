@@ -19,6 +19,7 @@ import { labUserRoutes, labAdminRoutes } from '../lib/lab.js';
 import { nudgeList, nudgeSend, mailStop } from '../lib/nudge.js';
 import { walletRoutes, verifyReturn } from '../lib/wallet.js';
 import { financeAdminRoutes } from '../lib/finance-admin.js';
+import { tournamentRoutes, setTournamentHooks, onGameDone, tick as tournamentTick } from '../lib/tournaments.js';
 import { track, userRoutes, adminRoutes, dailyJob, blockedIds, isBlocked, applyContent, countFlagVotes, flagCrowd } from '../lib/intel.js';
 
 class HttpError extends Error { constructor(status, msg, code) { super(msg); this.status = status; this.code = code; } }
@@ -281,6 +282,10 @@ async function gameView(g, u) {
   const pl = await loadPlayers(g.id);
   const mine = pl.find(p => p.id === u.id);
   const isAdmin = roleOf(u) === 'admin';
+  // spectateurs : les matchs des tournois publics se regardent (sans jamais voir les dominos cachés)
+  if (!mine && !isAdmin && g.state?.engine === 'arena' && !g.state.pending && (await one(`select 1 from nous_deux.games g join nous_deux.tournaments t on t.id = g.tournament_id where g.id = $1 and t.visibility = 'public'`, [g.id]))) {
+    return { game: (({ secret, state, ...x }) => x)(g), players: pl.map(p => ({ id: p.id, name: p.name })), member: false, spectator: true, arena: { ...arenaView(g.state, null, false), label: describeConfig(g.state.config) }, serverNow: now() };
+  }
   if (!mine && !isAdmin) return { game: { id: g.id, mode: g.mode, status: g.status, hostName: g.hostName }, players: pl.map(p => ({ id: p.id, name: p.name })), member: false };
   const done = g.status === 'done';
   const live = g.state && g.state.engine === 'live';
@@ -349,9 +354,38 @@ async function needQ25(id, u) {
   return g;
 }
 async function finish(g, result) {
-  const r = await one(`update nous_deux.games set status = 'done', done_at = $2, result = $3, updated_at = $2 where id = $1 and status <> 'done' returning id`, [g.id, now(), result]);
+  const r = await one(`update nous_deux.games set status = 'done', done_at = $2, result = $3, updated_at = $2 where id = $1 and status <> 'done' returning id, tournament_id`, [g.id, now(), result]);
   if (r) await notifyDone(g.id);
+  if (r?.tournament_id) await onGameDone(g.id).catch(e => console.error('[tournoi]', e.message));
 }
+/* ---------- tournois : le moteur demande au serveur de créer les parties et de lire leur vainqueur ---------- */
+setTournamentHooks({
+  notify: (...a) => notify(...a),
+  async createMatchGame(t, m) {
+    const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const id = 'ND-' + Array.from(crypto.randomBytes(5), x => A[x % A.length]).join('');
+    const names = Object.fromEntries((await all('select id, prenom from nous_deux.users where id = any($1::text[])', [[m.a, m.b]])).map(r => [r.id, r.prenom]));
+    await q(`insert into nous_deux.games (id, mode, qs, status, host, host_name, created_at, updated_at, max_players, tournament_id, state) values ($1, $2, '[]'::jsonb, 'lobby', $3, $4, $5, $5, 2, $6, $7::jsonb)`,
+      [id, t.mode, m.a, names[m.a] || 'Joueur', now(), t.id, JSON.stringify({ engine: 'arena', pending: true, config: { ...t.config, players: 2, bots: 0, teams: false } })]);
+    let k = 0; for (const p of [m.a, m.b]) await q('insert into nous_deux.players (game_id, user_id, name, joined_at, last_seen) values ($1, $2, $3, $4, 0)', [id, p, names[p] || 'Joueur', now() + k++]);
+    await startNow(id, null);
+    return id;
+  },
+  // vainqueur d'une partie de match ; au délai : celui qui mène, sinon celui qui a joué le plus de coups
+  async winnerOf(gid, m, deadline = false) {
+    if (!gid) return null;
+    const g = await loadGame(gid), st = g.state;
+    if (!st || st.engine !== 'arena' || st.pending) return null;
+    const scoreOf = i => (st.teamScores ? st.teamScores[i % 2] : st.scores[i]);
+    if (st.over && st.winner) { const w = st.seats[st.winner.seat ?? st.winner.team]; return { winner: w, how: st.roundWinner?.how === 'forfait' ? 'forfait' : 'jeu', score: { [st.seats[0]]: scoreOf(0), [st.seats[1]]: scoreOf(1) } }; }
+    if (!deadline) return null;
+    const s0 = scoreOf(0), s1 = scoreOf(1);
+    let w = s0 > s1 ? 0 : s1 > s0 ? 1 : null;
+    if (w == null) { const mv = i => (st.moves || st.history || []).filter(x => x.seat === i).length + (st.chain || []).filter(x => x.by === i).length; w = mv(0) > mv(1) ? 0 : mv(1) > mv(0) ? 1 : null; }
+    await finish(g, w == null ? null : st.seats[w]).catch(() => {});
+    return w == null ? null : { winner: st.seats[w], how: 'délai', score: { [st.seats[0]]: s0, [st.seats[1]]: s1 } };
+  },
+});
 
 /* ---------- notifications (lues = effacées de la liste) ---------- */
 async function notify(userId, kind, title, body, gameId, fromUser) {
@@ -1494,6 +1528,7 @@ export default async function handler(req, res) {
       await q('update nous_deux.games set host_name = $2 where host = $1', [u.id, row.prenom]);
       return json(res, 200, { user: publicUser(toUser(row)) });
     }
+    if (path === '/tournaments' || path.startsWith('/tournaments/') || path.startsWith('/admin/tournaments')) { if ((await tournamentRoutes({ method, path, b, u, res, json, url })) !== false) return; }
     if (path === '/wallet' || path.startsWith('/wallet/')) { if ((await walletRoutes({ method, path, b, u, res, json, url })) !== false) return; }
     if (roleOf(u) !== 'admin' && path.startsWith('/me/experiments')) { if ((await labUserRoutes({ method, path, b, u, res, json })) !== false) return; }
     if (roleOf(u) !== 'admin' && (path.startsWith('/duo/') || path === '/me/weekly')) { if ((await duoRoutes({ method, path, b, u, res, json, fail, str })) !== false) return; }
