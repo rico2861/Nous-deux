@@ -1401,13 +1401,9 @@ export default async function handler(req, res) {
       return json(res, 200, { user: publicUser(toUser(row)) });
     }
     if (method === 'PATCH' && path === '/profile') {
-      const pseudo = b.pseudo == null ? u.pseudo : str(b.pseudo, 20, 'Le pseudo').toLowerCase();
-      if (!/^[a-z0-9_.]{3,20}$/.test(pseudo)) fail(400, 'Pseudo : 3 à 20 caractères, lettres, chiffres, point ou tiret bas.');
-      if (pseudo !== String(u.pseudo).toLowerCase()) {
-        // un pseudo déjà utilisé un jour (par n'importe qui) ne peut plus être repris
-        const taken = await one('insert into nous_deux.pseudo_used (pseudo, user_id, at) values ($1, $2, $3) on conflict do nothing returning pseudo', [pseudo, u.id, now()]);
-        if (!taken) fail(409, 'Ce pseudo est déjà pris ou a déjà été utilisé. Choisis-en un autre.');
-      }
+      // le pseudo est définitif : attribué à l'inscription, jamais modifiable par le joueur
+      if (b.pseudo != null && String(b.pseudo).replace(/^@/, '').toLowerCase() !== String(u.pseudo).toLowerCase()) fail(403, 'Le pseudo ne peut pas être modifié.');
+      const pseudo = u.pseudo;
       let row;
       try {
         row = await one('update nous_deux.users set prenom = $2, nom = $3, city = $4, pseudo = $5 where id = $1 returning *',

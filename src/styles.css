@@ -1646,3 +1646,6 @@ html[data-theme='dark'] { color-scheme: dark; }
 .nudge .row { justify-content: flex-start; }
 .admin-log li.round-out { background: var(--warm-bg); font-size: 13.5px; }
 .admin-log li.round-out.ok { background: var(--ok-bg); } .admin-log li.round-out.ko { background: var(--ko-bg); }
+.at-field.locked .field { background: var(--tint); color: var(--mute); cursor: not-allowed; }
+.at-field > span { position: absolute; left: 16px; top: 50%; transform: translateY(-50%); font-weight: 800; color: var(--mute); pointer-events: none; z-index: 1; }
+.at-field.locked > span + .field { padding-left: 34px; }

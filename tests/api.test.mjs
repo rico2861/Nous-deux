@@ -127,8 +127,12 @@ test('/api/health ne publie pas de détail d\'erreur', async () => assert.ok(!('
 test('pseudo unique et identifiant pour chaque compte', async () => {
   const me = (await call('A', '/auth/me')).d.user;
   assert.match(me.id, /^u_/); assert.match(me.pseudo, /^[a-z0-9_.]{3,20}$/);
-  assert.equal((await call('B', '/profile', { prenom: 'Sarah', pseudo: me.pseudo }, { m: 'PATCH' })).s, 409, 'pseudo déjà pris');
-  assert.equal((await call('B', '/profile', { prenom: 'Sarah', pseudo: 'sarah.love' }, { m: 'PATCH' })).d.user.pseudo, 'sarah.love');
+  const b0 = (await call('B', '/auth/me')).d.user.pseudo;
+  assert.equal((await call('B', '/profile', { prenom: 'Sarah', pseudo: me.pseudo }, { m: 'PATCH' })).s, 403, 'le pseudo ne se modifie pas');
+  assert.equal((await call('B', '/profile', { prenom: 'Sarah', pseudo: 'sarah.love' }, { m: 'PATCH' })).s, 403, 'le pseudo ne se modifie pas');
+  const ok = await call('B', '/profile', { prenom: 'Sarah', pseudo: '@' + b0 }, { m: 'PATCH' });
+  assert.equal(ok.s, 200, 'renvoyer son propre pseudo reste accepté'); assert.equal(ok.d.user.pseudo, b0);
+  assert.equal((await call('B', '/profile', { prenom: 'Sarah' }, { m: 'PATCH' })).d.user.pseudo, b0, 'les autres informations restent modifiables');
 });
 
 test('jeux 18+ : confirmation de majorité exigée par le serveur', async () => {
@@ -401,11 +405,9 @@ test('pseudos : initiales + 5 chiffres, jamais attribués deux fois', async () =
   await call('PS1', '/auth/register', { prenom: 'Richo Brézault', email: 'ps1@test.local', password: 'motdepasse1', consent: true });
   const u = (await call('PS1', '/auth/me')).d.user;
   assert.match(u.pseudo, /^rb\d{5}$/, 'rb + 5 chiffres : ' + u.pseudo);
-  // PS1 change de pseudo : l'ancien ne peut être repris par personne
-  const old = u.pseudo;
-  assert.equal((await call('PS1', '/profile', { prenom: 'Richo', pseudo: 'richo.b' }, { m: 'PATCH' })).s, 200);
-  assert.equal((await call('B', '/profile', { prenom: 'Sarah', pseudo: old }, { m: 'PATCH' })).s, 409, 'ancien pseudo jamais réattribué');
-  assert.equal((await call('B', '/profile', { prenom: 'Sarah', pseudo: 'richo.b' }, { m: 'PATCH' })).s, 409, 'pseudo pris');
+  // le pseudo est définitif
+  assert.equal((await call('PS1', '/profile', { prenom: 'Richo', pseudo: 'richo.b' }, { m: 'PATCH' })).s, 403);
+  assert.equal((await call('PS1', '/auth/me')).d.user.pseudo, u.pseudo, 'inchangé');
 });
 
 test('mes parties : à qui le tour ; annuler une partie en attente', async () => {

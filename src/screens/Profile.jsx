@@ -42,8 +42,9 @@ export default function Profile({ me, setMe, onLogout }) {
             <div><label className="lbl" htmlFor="pp">Prénom</label><input className="field" id="pp" maxLength={30} value={f.prenom} onChange={set('prenom')} /></div>
             <div><label className="lbl" htmlFor="pn">Nom</label><input className="field" id="pn" maxLength={40} value={f.nom} onChange={set('nom')} /></div>
           </div>
-          <label className="lbl" htmlFor="ps">Pseudo (unique sur Nous deux)</label>
-          <div className="at-field"><span>@</span><input className="field" id="ps" maxLength={20} value={f.pseudo} onChange={e => setF(x => ({ ...x, pseudo: e.target.value.toLowerCase().replace(/[^a-z0-9_.]/g, '') }))} autoComplete="off" /></div>
+          <label className="lbl" htmlFor="ps">Ton pseudo</label>
+          <div className="at-field locked"><span>@</span><input className="field" id="ps" value={f.pseudo} readOnly aria-readonly="true" aria-describedby="ps-hint" /></div>
+          <p className="small muted" id="ps-hint">Ton identifiant sur Nous deux : c'est grâce à lui qu'on te trouve et qu'on t'invite. Il est attribué à l'inscription et ne peut pas être modifié.</p>
           <label className="lbl" htmlFor="pc">Ville</label>
           <input className="field" id="pc" maxLength={40} value={f.city} onChange={set('city')} placeholder="Facultatif" />
           {err && <p className="err">{err}</p>}
