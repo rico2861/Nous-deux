@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api, burst, useToast, Avatar } from '../lib.jsx';
+import { Outcome, HeadToHead } from '../components/Social.jsx';
+import { api, burst, useToast, Avatar, store } from '../lib.jsx';
 
 // « 25 questions », façon messagerie : l'un choisit un mot, l'autre le devine en 25 questions oui/non.
 const WORDS = {
@@ -53,7 +54,9 @@ export default function Q25({ id, view, me, apply, top, onOpen, onExit }) {
   const won = done && q25.result === 'guesser';
 
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }); }, [q25.moves.length, pending?.id, done]);
-  useEffect(() => { if (done && !cheered.current) { cheered.current = true; if ((won && !chooser) || (!won && chooser)) burst(80); } }, [done, won, chooser]);
+  const [oc, setOc] = useState(false);
+  useEffect(() => { if (done && !cheered.current) { cheered.current = true; if ((won && !chooser) || (!won && chooser)) burst(80); if (!store.get('nd-oc-' + id, false)) setOc(true); } }, [done, won, chooser]); // eslint-disable-line react-hooks/exhaustive-deps
+  const iWon = (won && !chooser) || (!won && chooser);
 
   async function call(path, body) {
     setBusy(true);
@@ -120,6 +123,7 @@ export default function Q25({ id, view, me, apply, top, onOpen, onExit }) {
   const bubbleSide = m => (m.by === me.id ? 'me' : 'them');
   return (
     <div className="room chat-room">{top}
+      {oc && <Outcome kind={iWon ? 'win' : 'lose'} title={iWon ? 'Gagné !' : 'Perdu'} sub={won ? `Le mot « ${q25.secret} » a été trouvé en ${q25.used} questions.` : `Le mot « ${q25.secret} » n'a pas été trouvé.`} onClose={() => { setOc(false); store.set('nd-oc-' + id, true); }} />}
       <div className="q25-head">
         <div className={'counter' + (left <= 5 && !done ? ' low' : '')} style={{ '--p': (q25.used / q25.max) * 100 }}><span><b>{left}</b>restantes</span></div>
         <div className="q25-info">
@@ -139,6 +143,7 @@ export default function Q25({ id, view, me, apply, top, onOpen, onExit }) {
           <button className="btn" disabled={busy || hintText.trim().length < 2}>Envoyer</button>
         </form>
       )}
+      {done && players.length === 2 && <HeadToHead id={id} me={me} players={players} />}
       {!done && left <= 5 && left > 0 && <p className={'low-warn' + (left <= 2 ? ' crit' : '')}>{left === 1 ? 'Dernière question ! Propose le mot.' : `Plus que ${left} questions !`}</p>}
 
       <div className="thread" aria-live="polite">

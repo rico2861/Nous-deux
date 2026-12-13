@@ -105,3 +105,65 @@ export function LevelCard({ level, trophies, compact }) {
 
 export const GameChip = ({ mode, n }) => MODE[mode] ? <span className="game-chip"><span className="mini-ic" style={{ background: artOf(mode) }}><GameIcon mode={mode} /></span>{MODE[mode].t}{n != null ? <small> · {n}</small> : null}</span> : null;
 export { Avatar, Icon };
+
+/* Écran de fin façon jeux iMessage : trophée qui brille pour le gagnant, « Perdu » doux pour l'autre.
+   kind : win | lose | draw. Se ferme d'un toucher ou tout seul après quelques secondes. */
+export function Outcome({ kind, title, sub, score, onClose, auto = 6000 }) {
+  useEffect(() => { const t = setTimeout(onClose, auto); const k = e => e.key === 'Escape' && onClose(); addEventListener('keydown', k); return () => { clearTimeout(t); removeEventListener('keydown', k); }; }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className={'outcome ' + kind} role="dialog" aria-live="assertive" aria-label={title} onClick={onClose}>
+      <div className="oc-card" onClick={e => e.stopPropagation()}>
+        <div className="oc-burst" aria-hidden="true">{Array.from({ length: 12 }, (_, i) => <i key={i} style={{ '--a': i * 30 + 'deg' }} />)}</div>
+        <div className="oc-art" aria-hidden="true">
+          {kind === 'win' ? (
+            <svg viewBox="0 0 64 64" className="oc-trophy"><defs><linearGradient id="tg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#ffe27a" /><stop offset=".55" stopColor="#f5b301" /><stop offset="1" stopColor="#c98a00" /></linearGradient></defs>
+              <path d="M18 8h28v10c0 9-6 16-14 16s-14-7-14-16z" fill="url(#tg)" /><path d="M18 12H9c0 8 4 12 10 13M46 12h9c0 8-4 12-10 13" fill="none" stroke="#f5b301" strokeWidth="4" strokeLinecap="round" />
+              <rect x="28" y="33" width="8" height="10" fill="#e0a100" /><rect x="20" y="43" width="24" height="7" rx="2" fill="#c98a00" /><rect x="16" y="50" width="32" height="7" rx="3" fill="#8a5a00" />
+              <path d="M27 14l3 4 5-7" fill="none" stroke="#fff8d6" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" opacity=".9" /></svg>
+          ) : kind === 'lose' ? <span className="oc-emoji">🥀</span> : <span className="oc-emoji">🤝</span>}
+        </div>
+        <strong className="oc-title">{title}</strong>
+        {score && <span className="oc-score">{score}</span>}
+        {sub && <p>{sub}</p>}
+        <button className="btn" onClick={onClose}>{kind === 'win' ? 'Trop fort !' : kind === 'lose' ? 'La prochaine sera la bonne' : 'Continuer'}</button>
+      </div>
+    </div>
+  );
+}
+
+/* Statistiques de victoires entre les deux joueurs d'une partie (toutes leurs parties, ce jeu, cette partie) */
+export function HeadToHead({ id, me, players, refresh }) {
+  const [d, setD] = useState(null);
+  useEffect(() => { api(`/games/${id}/h2h`).then(x => setD(x.h2h)).catch(() => {}); }, [id, refresh]);
+  if (!d) return null;
+  const i = d.players.indexOf(me.id), o = players.find(p => p.id !== me.id);
+  const mine = k => (i === 1 ? [d[k][1], d[k][0]] : [d[k][0], d[k][1]]);
+  const [aw, al] = mine('all'), [mw, ml] = mine('mode');
+  const name = uid => (uid === me.id ? 'Toi' : players.find(p => p.id === uid)?.name || '—');
+  return (
+    <section className="h2h card fade">
+      <h3 className="h3">Toi contre {o?.name || 'l\'autre'}</h3>
+      <div className="h2h-row"><span><b>{mw}</b><small>victoires à ce jeu</small></span><em>–</em><span><b>{ml}</b><small>pour {o?.name}</small></span></div>
+      <p className="small lv-center">Tous jeux confondus : {aw} – {al}{d.mode[2] ? ` · ${d.mode[2]} égalité${d.mode[2] > 1 ? 's' : ''} à ce jeu` : ''}</p>
+      {d.rounds.length > 0 && <ol className="h2h-rounds">{d.rounds.map((r, k) => <li key={k} className={r.draw ? 'draw' : r.winner === me.id ? 'win' : 'lose'}><span>{r.round ? `Manche ${r.round}` : 'Partie'}</span><b>{r.draw ? 'Égalité' : `🏆 ${name(r.winner)}`}</b>{r.detail?.matchWon && <small>match pour {name(r.detail.matchWon)}</small>}</li>)}</ol>}
+    </section>
+  );
+}
+
+/* Mes victoires : total, par jeu, face-à-face (manches des jeux classiques et parties en duel) */
+export function ResultsCard({ r, title = 'Mes victoires' }) {
+  const t = r.total, n = t.win + t.loss + t.draw;
+  return (
+    <section className="card results-card">
+      <h2 className="h3">{title}</h2>
+      {!n ? <p className="muted">Pas encore de manche ou de partie gagnée ou perdue : lance un Morpion, un Puissance 4 ou un duel !</p> : (
+        <>
+          <div className="wl"><span className="w"><b>{t.win}</b><small>victoires</small></span><span className="l"><b>{t.loss}</b><small>défaites</small></span><span><b>{t.draw}</b><small>égalités</small></span><span><b>{Math.round(100 * t.win / Math.max(1, t.win + t.loss))} %</b><small>de victoires</small></span></div>
+          <h3 className="sect">Par jeu</h3>
+          <ul className="wl-list">{r.byMode.map(x => <li key={x.mode}><GameChip mode={x.mode} /><span><b className="w">{x.win} V</b> · <b className="l">{x.loss} D</b>{x.draw ? ` · ${x.draw} N` : ''}</span></li>)}</ul>
+          {r.vs?.length > 0 && <><h3 className="sect">Face-à-face</h3><ul className="wl-list">{r.vs.map(x => <li key={x.pseudo}><span><b>{x.prenom}</b> <small className="muted">@{x.pseudo}</small></span><span><b className="w">{x.win}</b> – <b className="l">{x.loss}</b></span></li>)}</ul></>}
+        </>
+      )}
+    </section>
+  );
+}

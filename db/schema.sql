@@ -1,4 +1,4 @@
--- Schéma Nous deux (créé et mis à jour automatiquement par le serveur à chaque démarrage ; à coller dans le SQL Editor de Supabase si tu préfères le faire à la main)
+
 create schema if not exists nous_deux;
 
 create table if not exists nous_deux.users (
@@ -64,7 +64,7 @@ alter table nous_deux.analyses    enable row level security;
 alter table nous_deux.tokens      enable row level security;
 alter table nous_deux.rate_limits enable row level security;
 
--- mises à jour (sans effet si déjà faites)
+
 alter table nous_deux.users add column if not exists role text not null default 'user';
 alter table nous_deux.games add column if not exists secret text;
 alter table nous_deux.games add column if not exists result text;
@@ -324,3 +324,19 @@ create table if not exists nous_deux.ai_reports (
   created_at bigint not null
 );
 alter table nous_deux.ai_reports enable row level security;
+-- résultats : chaque manche gagnée (jeux classiques) et chaque partie gagnée (duels), pour les statistiques de victoires
+create table if not exists nous_deux.results (
+  id text primary key,
+  game_id text not null,
+  mode text not null,
+  round integer not null default 0,
+  winner text,
+  loser text,
+  draw boolean not null default false,
+  detail jsonb,
+  at bigint not null
+);
+create index if not exists results_winner_idx on nous_deux.results (winner);
+create index if not exists results_loser_idx on nous_deux.results (loser);
+create index if not exists results_game_idx on nous_deux.results (game_id);
+alter table nous_deux.results enable row level security;

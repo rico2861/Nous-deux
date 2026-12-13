@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { MODE } from '../../shared/content.js';
 import { C4W, C4H, HANG_MAX, RPS, C4_GOALS, C4_TURN_MS, HANG_CATS } from '../../shared/boards.js';
 import { api, burst, useToast, Avatar, Icon } from '../lib.jsx';
+import { Outcome, HeadToHead } from '../components/Social.jsx';
 
 /* Jeux classiques en direct : Morpion, Puissance 4, Pendu, Pierre-feuille-ciseaux. */
 const buzz = ms => { try { navigator.vibrate?.(ms); } catch { /* ignore */ } };
@@ -15,6 +16,7 @@ export default function Board({ id, view, me, apply, top, onOpen, onExit }) {
   const p = players.findIndex(x => x.id === me.id);
   const other = players[1 - p];
   const [busy, setBusy] = useState(false);
+  const [outcome, setOutcome] = useState(null);
   const lastOver = useRef(s?.over ? s.round : 0);
   const done = G.status === 'done';
 
@@ -22,7 +24,13 @@ export default function Board({ id, view, me, apply, top, onOpen, onExit }) {
     if (!s) return;
     if (s.over && lastOver.current !== s.round) {
       lastOver.current = s.round;
-      if (s.winner === p) { burst(70); buzz([40, 50, 40]); } else buzz(120);
+      if (s.winner === p) { burst(s.match != null ? 140 : 70); buzz([40, 50, 40]); } else buzz(120);
+      // écran de fin de manche : trophée pour le gagnant, « Perdu » pour l'autre
+      const opp = players[1 - p]?.name || 'L\'autre';
+      const sc = s.v === 'rps' ? null : `${s.scores[p]} – ${s.scores[1 - p]}`;
+      if (s.winner === 'draw') setOutcome({ kind: 'draw', title: 'Égalité', sub: 'Personne ne gagne cette manche.', score: sc });
+      else if (s.winner === p) setOutcome({ kind: 'win', title: s.match != null ? 'Match gagné !' : 'Gagné !', sub: s.match != null ? `Tu remportes le match contre ${opp}.` : s.v === 'hang' ? `+${s.points} point${s.points > 1 ? 's' : ''}` : 'Tu remportes la manche.', score: sc });
+      else setOutcome({ kind: 'lose', title: 'Perdu', sub: s.match != null ? `${opp} remporte le match.` : `${opp} remporte la manche.`, score: sc });
     }
   }, [s?.over, s?.round]); // eslint-disable-line react-hooks/exhaustive-deps
   const myTurnKey = s && !s.over && ((v === 'ttt' || v === 'c4') ? s.turn === p : v === 'hang' ? (s.phase === 'word' ? s.setter === p : s.phase === 'guess' && s.setter !== p) : !s.picks?.[p]);
@@ -90,6 +98,7 @@ export default function Board({ id, view, me, apply, top, onOpen, onExit }) {
         {!done && <button className="btn" disabled={busy} onClick={() => move({ action: 'next' })}>{match ? 'Nouveau match' : 'Manche suivante'}</button>}
       </div>}
 
+      {outcome && <Outcome {...outcome} onClose={() => setOutcome(null)} />}
       {v === 'ttt' && <TTT s={s} p={p} busy={busy} move={move} />}
       {v === 'c4' && <C4 s={s} p={p} busy={busy} move={move} />}
       {v === 'hang' && <Hang s={s} p={p} busy={busy} move={move} nm={nm} />}
@@ -106,6 +115,19 @@ export default function Board({ id, view, me, apply, top, onOpen, onExit }) {
         </div>
       ) : <EndLink onEnd={() => move({ action: 'end' })} />}
       {!other && <p className="small" style={{ textAlign: 'center' }}>En attente du deuxième joueur.</p>}
+      {s.history?.length > 0 && (
+        <section className="card round-log">
+          <h3 className="h3">Toutes les manches de la partie</h3>
+          <ol>{s.history.slice().reverse().map((h, k) => (
+            <li key={k} className={h.winner === 'draw' ? 'draw' : h.winner === p ? 'win' : 'lose'}>
+              <span>{h.match > 1 ? `Match ${h.match} · ` : ''}Manche {h.round}</span>
+              <b>{h.winner === 'draw' ? 'Égalité' : <>🏆 {nm(h.winner)}</>}</b>
+              <small>{v === 'hang' && h.points != null ? `+${h.points} pts · ` : ''}{h.scores ? `${h.scores[p]} – ${h.scores[1 - p]}` : ''}{h.matchWon != null ? ` · match pour ${nm(h.matchWon)}` : ''}</small>
+            </li>
+          ))}</ol>
+        </section>
+      )}
+      {other && <HeadToHead id={id} me={me} players={players} refresh={s.history?.length || 0} />}
     </div>
   );
 }

@@ -12,7 +12,7 @@ import { generate, itemKey, COUNT, LIVE_FINAL, LIVE_GEN } from '../shared/gen.js
 import { init as liveInit, advance as liveAdvance, act as liveAct, view as liveView, turnOf as liveTurn, stats as liveStats, RULES as LIVE_RULES } from '../shared/live.js';
 import { putObject, deleteObject, signedUrl, localObject, sniff, PREFIX, storageReady } from '../lib/storage.js';
 import { pushReady, publicKey, saveSub, removeSub, sendPush } from '../lib/push.js';
-import { track, userRoutes, adminRoutes, blockedIds, isBlocked, applyContent, countFlagVotes, flagCrowd } from '../lib/intel.js';
+import { track, userRoutes, adminRoutes, dailyJob, blockedIds, isBlocked, applyContent, countFlagVotes, flagCrowd } from '../lib/intel.js';
 
 class HttpError extends Error { constructor(status, msg, code) { super(msg); this.status = status; this.code = code; } }
 const fail = (s, m, code) => { throw new HttpError(s, m, code); };
@@ -339,8 +339,25 @@ async function notify(userId, kind, title, body, gameId, fromUser) {
     await sendPush(userId, { title: String(title).slice(0, 120), body: body ? String(body).slice(0, 200) : '', tag: gameId ? 'game-' + gameId : kind, url: gameId ? '/?game=' + gameId : '/' });
   } catch (e) { console.error('[notify]', e.message); }
 }
+async function recordResult(x) {
+  await q(`insert into nous_deux.results (id, game_id, mode, round, winner, loser, draw, detail, at) values ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9) on conflict (id) do nothing`,
+    [x.id, x.gameId, x.mode, x.round || 0, x.winner || null, x.loser || null, !!x.draw, JSON.stringify(x.detail || null), now()]);
+}
 async function notifyDone(gid) {
   const g = await loadGame(gid);
+  {
+    // vainqueur de la partie (duels en direct, 25 questions) : gardé pour les statistiques de victoires
+    const pl = await loadPlayers(gid), st = g.state;
+    if (st && st.engine === 'live' && st.phase === 'results' && LIVE_RULES[st.game]?.duel && pl.length === 2) {
+      const w = liveStats(st).winner || null;
+      await recordResult({ id: gid + ':game', gameId: gid, mode: g.mode, winner: w, loser: w ? pl.find(p => p.id !== w)?.id : null, draw: !w, detail: { scores: st.score.per } });
+    }
+    if (MODE[g.mode].k === 'q25' && g.result && pl.length === 2) {
+      const setter = g.setter || g.host, guesser = pl.find(p => p.id !== setter)?.id;
+      const w = g.result === 'guesser' ? guesser : setter;
+      await recordResult({ id: gid + ':game', gameId: gid, mode: g.mode, winner: w, loser: pl.find(p => p.id !== w)?.id, detail: { result: g.result } });
+    }
+  }
   const completed = !g.state || g.state.engine !== 'live' || g.state.phase === 'results';
   await track(completed ? 'game_end' : 'game_abandon', { mode: g.mode, gameId: gid, id: 'end:' + gid, data: { ms: g.startedAt ? now() - g.startedAt : null } });
   if (completed) await countFlagVotes(g);
@@ -425,13 +442,15 @@ async function lobby(req, res, u) {
   // jeux à proposer pour lancer sa propre partie publique
   const trending = (await all(`select mode, count(*)::int as n from nous_deux.games where created_at > $1 group by mode order by n desc limit 6`, [t - 7 * 86400_000])).map(r => r.mode);
   const suggest = [...new Set([...favModes, ...trending, 'q25', 'sync', 'wyl', 'flag'])].filter(m => MODE[m] && m !== 'open' && (!isAdult(m) || u.adultAt)).slice(0, 4);
-  json(res, 200, { open, mine, suggest, online: open.filter(x => x.host.online).length });
+  // vraies personnes connectées en ce moment (toi compris), pas seulement les hôtes des parties ouvertes
+  const online = (await one(`select count(*)::int as n from nous_deux.users where role <> 'admin' and banned_at is null and seen_at > $1`, [t - 90_000])).n;
+  json(res, 200, { open, mine, suggest, online });
 }
 
 /* ---------- mes joueurs : les personnes avec qui on a déjà joué ---------- */
 async function myPlayers(req, res, u) {
   const rows = await all(
-    `select o.id, o.prenom, o.pseudo, count(distinct p1.game_id)::int as games, max(g.created_at) as last, max(p2.last_seen) as seen
+    `select o.id, o.prenom, o.pseudo, count(distinct p1.game_id)::int as games, max(g.created_at) as last, max(o.seen_at) as seen
      from nous_deux.players p1
      join nous_deux.players p2 on p2.game_id = p1.game_id and p2.user_id <> p1.user_id
      join nous_deux.users o on o.id = p2.user_id
@@ -439,7 +458,7 @@ async function myPlayers(req, res, u) {
      where p1.user_id = $1 and o.banned_at is null and o.role <> 'admin'
      group by o.id, o.prenom, o.pseudo order by count(distinct p1.game_id) desc, max(g.created_at) desc limit 60`, [u.id]);
   const t = now(), block = await blockedIds(u.id);
-  json(res, 200, { players: rows.filter(r => !block.has(r.id)).map(r => ({ id: r.id, prenom: r.prenom, pseudo: r.pseudo, games: r.games, last: Number(r.last), online: !!r.seen && t - Number(r.seen) < 25000 })) });
+  json(res, 200, { players: rows.filter(r => !block.has(r.id)).map(r => ({ id: r.id, prenom: r.prenom, pseudo: r.pseudo, games: r.games, last: Number(r.last), online: !!r.seen && t - Number(r.seen) < 90000 })) });
 }
 
 
@@ -721,6 +740,12 @@ async function boardMove(req, res, u, id, b) {
      where id = $1 and (state->>'seq')::int = $3 returning id`,
     [id, JSON.stringify(r.state), g.state.seq, r.secret !== undefined, r.secret ?? null, now()]);
   if (!ok) fail(409, 'L\'autre joueur vient de jouer : la page se met à jour.');
+  // une manche vient de se terminer : on garde le vainqueur pour les statistiques
+  if (r.state.over && !g.state.over) {
+    const last = (r.state.history || []).slice(-1)[0] || {};
+    const w = r.state.winner, ids = pl.map(x => x.id);
+    await recordResult({ id: `${id}:${r.state.match_no || 1}:${r.state.round}`, gameId: id, mode: g.mode, round: r.state.round, winner: w === 0 || w === 1 ? ids[w] : null, loser: w === 0 || w === 1 ? ids[1 - w] : null, draw: w === 'draw', detail: { scores: last.scores, match: last.match, matchWon: last.matchWon != null ? ids[last.matchWon] : null, points: last.points } });
+  }
   json(res, 200, await gameView(await loadGame(id), u));
 }
 
@@ -1072,6 +1097,8 @@ async function adminGame(req, res, gid) {
   const media = await all('select id, user_id, q, size, created_at, reported_at, deleted_at from nous_deux.media where game_id = $1 order by created_at', [gid]);
   const an = await one('select data from nous_deux.analyses where game_id = $1', [gid]);
   const rounds = await all('select n, asker, target, status, choice, prompt, options, answer, answers, reaction, updated_at from nous_deux.rounds where game_id = $1 order by n', [gid]);
+  const results = await all('select round, winner, loser, draw, detail, at from nous_deux.results where game_id = $1 order by at', [gid]);
+  const feedback = await all('select f.user_id, f.liked, f.comment, f.at from nous_deux.feedback f where f.game_id = $1', [gid]);
   const invites = await all(`select i.status, i.created_at, f.pseudo as from_pseudo, t.pseudo as to_pseudo from nous_deux.invites i
      join nous_deux.users f on f.id = i.from_user join nous_deux.users t on t.id = i.to_user where i.game_id = $1 order by i.created_at`, [gid]);
   json(res, 200, {
@@ -1082,6 +1109,8 @@ async function adminGame(req, res, gid) {
     an: an && { data: an.data },
     rounds: rounds.map(r => ({ ...r, at: Number(r.updated_at) })),
     invites: invites.map(i => ({ status: i.status, at: i.created_at, from: i.from_pseudo, to: i.to_pseudo })),
+    results: results.map(r => ({ round: r.round, winner: r.winner, loser: r.loser, draw: r.draw, detail: r.detail, at: Number(r.at) })),
+    feedback: feedback.map(f => ({ by: f.user_id, liked: f.liked, comment: f.comment, at: Number(f.at) })),
   });
 }
 
@@ -1324,6 +1353,12 @@ export default async function handler(req, res) {
     if (method === 'POST' && path === '/auth/reset') return await reset(req, res, b);
     if (method === 'GET' && path === '/auth/verify') return await verify(req, res, url.searchParams);
     if (method === 'GET' && (mm = path.match(/^\/games\/(ND-[A-Z0-9]{5})\/preview$/))) { await limit('preview:' + ip(req), 60, 60); return await preview(req, res, mm[1]); }
+    // tâche quotidienne lancée par Vercel Cron (protégée par CRON_SECRET)
+    if (path === '/cron/daily') {
+      const secret = process.env.CRON_SECRET;
+      if (!secret || req.headers.authorization !== 'Bearer ' + secret) fail(401, 'Non autorisé.');
+      return json(res, 200, await dailyJob(adminEmail()));
+    }
     if (method === 'GET' && path === '/auth/me') { const u = await currentUser(req); return json(res, 200, { user: u ? publicUser(u) : null }); }
 
     const u = await needUser(req);

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { LevelCard } from '../components/Social.jsx';
+import { LevelCard, ResultsCard } from '../components/Social.jsx';
 import { GENDERS } from '../../shared/profile.js';
 import { api, useToast, Avatar, Icon } from '../lib.jsx';
 
@@ -70,6 +70,8 @@ export default function Profile({ me, setMe, onLogout }) {
 function Extras({ toast }) {
   const [d, setD] = useState(null);
   const [blocks, setBlocks] = useState([]);
+  const [res, setRes] = useState(null);
+  useEffect(() => { api('/me/results').then(setRes).catch(() => {}); }, []);
   const [edit, setEdit] = useState(null);
   const [text, setText] = useState('');
   const load = () => { api('/me/profile').then(setD).catch(x => toast(x.message, false)); api('/blocks').then(x => setBlocks(x.blocks)).catch(() => {}); };
@@ -88,6 +90,7 @@ function Extras({ toast }) {
         </section>
         <LevelCard level={d.level} trophies={d.trophies} />
       </div>
+      {res && <ResultsCard r={res} />}
       <section className="card">
         <div className="card-head"><h2 className="h3">Mon profil Nous deux</h2><span className="badge done">Complété à {d.completion.pct} %</span></div>
         <p className="muted">Tout est facultatif : réponds à ce que tu veux, modifie ou efface quand tu veux. Le pourcentage compte seulement les questions auxquelles tu as répondu ; ne pas répondre ne te pénalise jamais.</p>
@@ -109,11 +112,9 @@ function Extras({ toast }) {
       </section>
       <div className="two-col">
         <section className="card">
-          <h2 className="h3">Mes données et l'intelligence de Nous deux</h2>
+          <h2 className="h3">Mes préférences</h2>
           <label className="check-row"><input type="checkbox" checked={d.settings.consentPerso} onChange={e => setting({ consentPerso: e.target.checked })} /> Utiliser mes parties et mon profil pour me recommander des jeux.</label>
           <label className="check-row"><input type="checkbox" checked={d.settings.profilePrompts} onChange={e => setting({ profilePrompts: e.target.checked })} /> Me proposer parfois une question facultative après une partie.</label>
-          <label className="check-row"><input type="checkbox" checked={d.settings.consentAdmin} onChange={e => setting({ consentAdmin: e.target.checked })} /> Autoriser l'équipe Nous deux à consulter mon profil déclaré, et à en faire une synthèse avec l'IA, pour améliorer l'application. Chaque consultation est enregistrée.</label>
-          <p className="small">Sans cette dernière case, l'équipe voit seulement tes statistiques de jeu, jamais tes réponses de profil.</p>
           <button className="btn ghost sm" onClick={async () => { if (confirm('Effacer toutes tes réponses de profil et leur historique ?')) { await api('/me/profile/erase', {}); load(); toast('Profil effacé'); } }}>Effacer tout mon profil</button>
         </section>
         <section className="card">

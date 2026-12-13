@@ -43,6 +43,8 @@ export default function PlayerProfile({ pseudo, me, setMe, onOpen, onBack }) {
         <div className="kpi"><b>{d.played}</b><span>parties jouées</span></div>
         <div className="kpi"><b>{d.completed}</b><span>terminées</span></div>
         {!d.me && <div className="kpi"><b>{d.common}</b><span>parties ensemble</span></div>}
+        <div className="kpi"><b>{d.results.win} V · {d.results.loss} D</b><span>victoires et défaites</span></div>
+        {d.h2h && (d.h2h.win + d.h2h.loss > 0) && <div className="kpi hl"><b>{d.h2h.win} – {d.h2h.loss}</b><span>toi contre {d.prenom}</span></div>}
       </div>
       {d.favorites.length > 0 && <section className="card"><h2 className="h3">Ses jeux préférés</h2><div className="chips wrap">{d.favorites.map(f => <GameChip key={f.mode} mode={f.mode} n={f.n} />)}</div></section>}
       <LevelCard level={d.level} trophies={d.trophies} compact />

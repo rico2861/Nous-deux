@@ -74,7 +74,7 @@ test('signaler puis bloquer : profil invisible, invitation impossible, l\'admin 
   assert.equal((await call('A', '/blocks')).d.blocks.length, 0);
 });
 
-test('profil progressif : question facultative, réponse, modification, effacement, consentement pour l\'admin', async () => {
+test('profil progressif : question facultative, réponse, modification, effacement, visible par l\'admin', async () => {
   const nq = (await call('A', '/me/next-question?mode=riddle')).d.question;
   assert.equal(nq.key, 'defis', 'question liée au jeu joué'); assert.ok(nq.why);
   assert.equal((await call('A', '/me/next-question?mode=riddle')).d.question, null, 'une seule question à la fois');
@@ -86,11 +86,8 @@ test('profil progressif : question facultative, réponse, modification, effaceme
   await call('A', '/me/profile', { key: 'reve', clear: true });
   const mine = (await call('A', '/me/profile')).d;
   assert.equal(mine.answers.reve, undefined, 'réponse effacée'); assert.ok(mine.history.length >= 3, 'historique des changements');
-  // sans accord, l'admin ne voit pas le profil déclaré ; l'IA refuse
+  // l'administration voit le profil déclaré ; chaque consultation est journalisée
   let d = (await call('ADM', `/admin/users/${me.A.id}/dossier`)).d;
-  assert.equal(d.profile, null);
-  assert.equal((await call('ADM', `/admin/users/${me.A.id}/ai`, { question: 'Résume' })).s, 403);
-  await call('A', '/me/settings', { consentAdmin: true });
   d = (await call('ADM', `/admin/users/${me.A.id}/dossier`)).d;
   assert.equal(d.profile.answers.defis.value, 'Intellectuels');
   assert.equal((await call('ADM', `/admin/users/${me.A.id}/ai`, { question: 'Résume' })).s, 503, 'IA non configurée dans les tests');
@@ -143,4 +140,32 @@ test('éditeur de questions : une question ajoutée est tirée, une question ret
   await call('ADM', '/admin/content/' + c.items[0].id + '/off', {});
   assert.equal((await call('ADM', '/admin/content')).d.items.find(x => x.id === c.items[0].id).active, false);
   assert.equal((await call('A', '/admin/content')).s, 403);
+});
+
+test('résultats : chaque manche du Morpion gardée, vainqueur, face-à-face, statistiques joueur et admin, tout visible par l\'admin', async () => {
+  const before = { A: (await call('A', '/me/results')).d.total, B: (await call('B', '/me/results')).d.total };
+  const id = (await call('A', '/games', { mode: 'ttt' })).d.game.id;
+  await call('B', `/games/${id}/join`, {});
+  const v = (await call('A', `/games/${id}`)).d;
+  const ids = v.players.map(p => p.id), first = v.board.turn, who = k => (ids[k] === me.A.id ? 'A' : 'B');
+  const P = who(first), O = who(1 - first);
+  for (const [w, c] of [[P, 0], [O, 3], [P, 1], [O, 4], [P, 2]]) assert.equal((await call(w, `/games/${id}/move`, { cell: c })).s, 200);
+  const h = (await call('A', `/games/${id}/h2h`)).d.h2h;
+  assert.equal(h.rounds.length, 1); assert.equal(h.rounds[0].winner, ids[first], 'vainqueur de la manche gardé');
+  const winnerW = P;
+  const mr = (await call(winnerW, '/me/results')).d;
+  const L = winnerW === 'A' ? 'B' : 'A';
+  assert.equal(mr.total.win, before[winnerW].win + 1); assert.ok(mr.byMode.some(x => x.mode === 'ttt' && x.win === 1)); assert.ok(mr.vs[0].win >= 1);
+  assert.equal((await call(L, '/me/results')).d.total.loss, before[L].loss + 1);
+  assert.ok((await call('ADM', '/admin/intel?days=7')).d.results.top[0].win >= 1);
+  const ag = (await call('ADM', '/admin/games/' + id)).d;
+  assert.equal(ag.results.length, 1); assert.equal(ag.g.state.history.length, 1, 'l\'admin voit l\'état complet du plateau');
+  const prof = (await call(L, '/users/' + me[winnerW].pseudo)).d.user;
+  assert.equal(prof.results.win, before[winnerW].win + 1); assert.ok(prof.h2h.loss >= 1);
+});
+
+test('cron quotidien protégé et IA du dossier indisponible sans clé', async () => {
+  assert.equal((await call(null, '/cron/daily')).s, 401);
+  for (const k of ['summary', 'connect']) assert.equal((await call('ADM', `/admin/users/${me.A.id}/${k}`)).s, 503);
+  assert.equal((await call('A', `/admin/users/${me.A.id}/summary`)).s, 403);
 });

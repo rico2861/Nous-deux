@@ -39,6 +39,7 @@ const fresh = (s, now, rand = Math.random) => {
   const matchOver = s.match != null;
   const n = initBoard(s.v, 1 - s.starter, { variant: s.variant, timer: s.timer, now, bonus: matchOver ? [0, 0] : s.bonus, goals: s.v === 'c4' ? drawGoals(rand) : null });
   n.scores = matchOver ? [0, 0] : s.scores.slice(); n.round = matchOver ? 1 : s.round + 1; n.seq = s.seq; n.matches = s.matches || [0, 0];
+  n.history = (s.history || []).slice(-60); n.match_no = (s.match_no || 1) + (matchOver ? 1 : 0);
   if (s.v === 'rps') n.history = [];
   return n;
 };
@@ -47,6 +48,11 @@ export function drawGoals(rand = Math.random) { const k = Object.keys(C4_GOALS);
 function endRound(s, w) {
   s.over = true; s.winner = w;
   if (w === 0 || w === 1) { s.scores[w]++; if (s.target && s.scores[w] >= s.target) { s.match = w; s.matches = (s.matches || [0, 0]).slice(); s.matches[w]++; } }
+  logRound(s);
+}
+// chaque manche jouée est gardée : qui l'a gagnée, le score à ce moment, la fin d'un match
+function logRound(s) {
+  s.history = (s.history || []).concat([{ round: s.round, match: s.match_no || 1, winner: s.winner, scores: s.scores.slice(), matchWon: s.match ?? null, points: s.points ?? null }]).slice(-60);
 }
 
 function c4win(cells, i) {
@@ -119,7 +125,7 @@ export function applyMove(st, p, b, secret) {
       s.last = { a, b: c, w };
       s.picks = [null, null];
       const tally = [0, 1].map(k => s.history.filter(h => h.w === k).length);
-      if (tally[0] >= s.target || tally[1] >= s.target) { s.done = true; s.winner = tally[0] >= s.target ? 0 : 1; s.over = true; }
+      if (tally[0] >= s.target || tally[1] >= s.target) { s.done = true; s.winner = tally[0] >= s.target ? 0 : 1; s.over = true; logRound(s); }
     }
     s.seq++;
     return { state: s };
@@ -170,7 +176,7 @@ export function applyMove(st, p, b, secret) {
     if (!s.over && s.wrong >= HANG_MAX) { s.over = true; s.winner = s.setter; }
     // points : qui devine gagne autant de points que de cœurs restants ; sinon, qui a choisi le mot gagne
     // autant de points que de lettres encore cachées
-    if (s.over) { s.phase = 'over'; s.points = s.winner === guesser ? HANG_MAX - s.wrong : (s.mask.match(/_/g) || []).length; s.scores[s.winner] += s.points; }
+    if (s.over) { s.phase = 'over'; s.points = s.winner === guesser ? HANG_MAX - s.wrong : (s.mask.match(/_/g) || []).length; s.scores[s.winner] += s.points; logRound(s); }
     s.seq++;
     return { state: s };
   }

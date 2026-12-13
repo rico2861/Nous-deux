@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { MODES, MODE, range, itemOf, labelOf, compute } from '../../shared/content.js';
 import { api, usePages, Pager, Icon, Avatar, GameIcon, artOf, useToast } from '../lib.jsx';
 import { Photo } from '../components/Photo.jsx';
-import { Intelligence, AiCenter, Moderation, ContentEditor, Dossier } from './AdminIntel.jsx';
+import { Intelligence, AiCenter, Moderation, ContentEditor, Dossier, AdminGameState } from './AdminIntel.jsx';
 
 /* ==========================================================================
    Administration : réservée au compte admin (vérifié par le serveur).
@@ -315,6 +315,12 @@ function GamePage({ id, onBack, onUser }) {
         </button>
       ))}{!x.pl.length && <p className="small">Personne n'a encore rejoint.</p>}</div>
 
+      <AdminGameState x={x} />
+      {x.results?.length > 0 && <>
+        <h3 className="sect">Vainqueurs ({x.results.length})</h3>
+        <div className="card small"><ol className="admin-log">{x.results.map((r, k) => <li key={k}><b>{r.round ? `Manche ${r.round}` : 'Partie'}</b><span className="av-val"><span>{r.draw ? 'Égalité' : `🏆 ${name(r.winner)}`}</span><span><small>le</small> {fmt(r.at)}</span></span></li>)}</ol></div>
+      </>}
+      {x.feedback?.length > 0 && <p className="small">Avis : {x.feedback.map(f => `${name(f.by)} ${f.liked ? '👍' : '👎'}${f.comment ? ` « ${f.comment} »` : ''}`).join(' · ')}</p>}
       {m.k === 'q25' && <>
         <h3 className="sect">Échanges ({x.moves.length})</h3>
         <div className="card">
@@ -325,7 +331,7 @@ function GamePage({ id, onBack, onUser }) {
         </div>
       </>}
 
-      {N > 0 && <>
+      {N > 0 && !x.g.state?.engine && <>
         <h3 className="sect">Échanges ({N} question{N > 1 ? 's' : ''})</h3>
         <div className="rows">{range(N).map(i => (
           <details key={i} className="gi qa" open={i < 3}>

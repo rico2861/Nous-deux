@@ -4,6 +4,7 @@ import { api, burst, useToast, Avatar, Icon, store } from '../lib.jsx';
 import { suggestion } from '../../shared/gen.js';
 import { PhotoPicker, Photo } from '../components/Photo.jsx';
 import { MORE, SoftResults, Gallery, mashStory } from './LiveMore.jsx';
+import { Outcome, HeadToHead } from '../components/Social.jsx';
 
 /* Jeux « en direct » : le serveur ouvre les manches, tient le chrono et révèle les réponses.
    L'écran ne décide rien : il affiche l'état reçu, à l'heure du serveur.
@@ -531,7 +532,7 @@ function Results({ C, G, L, players, me, nameOf, top, onOpen, onExit, toast, id 
   const pickText = (x, p) => { const c = x.a[p.id]; return c == null ? '—' : C.pick(itemOf(G, x.r), c, players, me); };
   const who = L.game === 'who';
   if (C.noScore) return <SoftResults {...{ C, G, L, players, me, nameOf, top, onOpen, onExit, rematch, other, itemOf }} />;
-  if (C.duel) return <DuelResults {...{ C, G, L, players, me, nameOf, top, onOpen, onExit, rematch, other, pickText }} />;
+  if (C.duel) return <DuelResults {...{ C, G, L, players, me, nameOf, top, onOpen, onExit, rematch, other, pickText, id }} />;
   const named = p => L.stats?.[p.id]?.named || 0;
   const top2 = who ? players.slice().sort((a, b) => named(b) - named(a)) : [];
   const most = who && top2.length && (top2.length < 2 || named(top2[0]) > named(top2[1])) ? top2[0] : null;
@@ -568,12 +569,17 @@ function Results({ C, G, L, players, me, nameOf, top, onOpen, onExit, toast, id 
 }
 
 /* Fin d'un jeu en duel (Je n'ai jamais) : un vainqueur, le score de chacun, des statistiques ludiques */
-function DuelResults({ C, G, L, players, me, nameOf, top, onOpen, onExit, rematch, other, pickText }) {
+function DuelResults({ C, G, L, players, me, nameOf, top, onOpen, onExit, rematch, other, pickText, id }) {
   const w = L.stats?.winner ? players.find(p => p.id === L.stats.winner) : null;
+  // écran de fin une seule fois par partie (gardé pour l'onglet)
+  const [oc, setOc] = useState(() => !store.get('nd-oc-' + id, false) && players.some(p => p.id === me.id));
+  const closeOc = () => { setOc(false); store.set('nd-oc-' + id, true); };
+  const sc = players.length === 2 && other ? `${fmt(L.score.per?.[me.id] || 0)} – ${fmt(L.score.per?.[other.id] || 0)}` : null;
   useEffect(() => { if (w?.id === me.id) burst(90); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const st = p => L.stats?.[p.id] || {};
   return (
     <div className="room lv">{top}
+      {oc && <Outcome kind={!w ? 'draw' : w.id === me.id ? 'win' : 'lose'} title={!w ? 'Égalité' : w.id === me.id ? 'Gagné !' : 'Perdu'} score={sc} sub={!w ? 'Impossible de vous départager.' : w.id === me.id ? L.title : `${w.name} l'emporte cette fois.`} onClose={closeOc} />}
       <div className="card lv-end fade">
         <span className="lv-kicker">{w ? L.title : C.kicker}</span>
         <h2 className="lv-title">{w ? (w.id === me.id ? 'Tu l\'emportes !' : `${w.name} l'emporte !`) : 'Égalité parfaite'}</h2>
@@ -597,6 +603,7 @@ function DuelResults({ C, G, L, players, me, nameOf, top, onOpen, onExit, rematc
           <li key={x.r}><span>{q}</span><span className="small">{C.log ? C.log(x, players, nameOf) : logLine(L.game, x, G, players, nameOf)}{Object.keys(L.says).some(k => k.startsWith(x.r + ':')) ? ' · anecdote' : ''}</span><b>{players.map(p => '+' + (x.per?.[p.id] || 0)).join(' / ')}</b></li>
         ); })}</ol>
       </div>
+      {players.length === 2 && <HeadToHead id={id} me={me} players={players} />}
       {C.gallery && <Gallery L={L} players={players} />}
     </div>
   );

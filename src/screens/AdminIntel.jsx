@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { MODE } from '../../shared/content.js';
 import { profileQ, SECTIONS, GENDERS, REPORT_REASONS } from '../../shared/profile.js';
 import { api, Icon, Avatar, GameIcon, artOf, useToast } from '../lib.jsx';
+import { Photo } from '../components/Photo.jsx';
 
 /* Centre d'intelligence de l'administration. Tous les chiffres viennent de la base (parties, joueurs,
    événements, avis) ; quand il n'y a pas assez de données, l'écran le dit au lieu d'estimer. */
@@ -49,6 +50,7 @@ export function Intelligence({ onUser }) {
         <div className="kpi"><b>{o.active1} · {o.active7} · {o.active30}</b><span>joueurs actifs 24 h · 7 j · 30 j</span></div>
         <div className="kpi"><b>{o.users}</b><span>comptes · {o.newUsers7} nouveaux en 7 j</span></div>
       </div>
+      <Briefing />
       {d.alerts.length > 0 && <section className="card"><h2 className="h3">Alertes</h2><ul className="alerts">{d.alerts.map((x, i) => <li key={i} className={x.level}>{x.text}</li>)}</ul></section>}
       <div className="cols">
         <section className="card"><h2 className="h3">Parties créées, 14 derniers jours</h2><Spark values={o.daily} labels={dayLabels} /></section>
@@ -85,6 +87,14 @@ export function Intelligence({ onUser }) {
             <p className="small">Erreurs serveur : {g.errors} · parties en attente d'un partenaire : {g.waiting}.</p></div>
         ); })()}
       </section>
+      <section className="card">
+        <h2 className="h3">Résultats · {a.label}</h2>
+        <div className="cols">
+          <div><h3 className="sect">Qui gagne le plus</h3>{d.results.top.length ? <ul className="wl-list">{d.results.top.map((x, i) => <li key={x.id}><span>{i === 0 ? '🏆 ' : `${i + 1}. `}<button className="link" onClick={() => onUser(x.id)}>{x.prenom} @{x.pseudo}</button></span><span><b className="w">{x.win} V</b> · <b className="l">{x.loss} D</b></span></li>)}</ul> : <p className="muted">Aucun résultat sur la période.</p>}</div>
+          <div><h3 className="sect">Manches et parties décidées par jeu</h3>{d.results.byMode.length ? <Bars rows={d.results.byMode.map(x => [x.title, x.n, x.draws ? `(${x.draws} nuls)` : ''])} /> : <p className="muted">Aucune.</p>}</div>
+        </div>
+        {d.results.recent.length > 0 && <><h3 className="sect">Derniers vainqueurs</h3><ul className="small">{d.results.recent.map((x, i) => <li key={i}>{fmt(x.at)} · {x.title}{x.round ? ` · manche ${x.round}` : ''} · {x.draw ? 'égalité' : `🏆 @${x.winner} contre @${x.loser}`}</li>)}</ul></>}
+      </section>
       <SystemHealth s={d.system} />
     </div>
   );
@@ -101,6 +111,20 @@ function SystemHealth({ s }) {
         <div className="kpi"><b>{s.stalledGames}</b><span>parties bloquées (sans activité depuis 24 h)</span></div>
         <div className="kpi"><b>{s.ai ? `${s.aiCalls30d} appels` : 'non configurée'}</b><span>IA · 30 j · {s.aiTokens30d} jetons · {s.aiFailures30d} échecs</span></div>
       </div>
+    </section>
+  );
+}
+
+/* Briefing automatique : l'IA résume seule la journée (calculé à la première ouverture du jour, puis chaque matin) */
+function Briefing() {
+  const [r, setR] = useState(null);
+  useEffect(() => { api('/admin/reports/daily').then(d => setR(d.report)).catch(() => setR(false)); }, []);
+  if (r === null) return <div className="skeleton short" />;
+  if (!r) return null;
+  return (
+    <section className="card briefing">
+      <div className="card-head"><h2 className="h3">✨ Briefing de l'IA · {r.key}</h2><span className="small">{fmt(r.at)}</span></div>
+      {r.text ? <div className="ai-text">{r.text}</div> : <p className="small">{r.aiError || 'IA non configurée : voici les chiffres du jour.'} {r.totals.parties} parties, {r.totals.terminees} terminées, {r.totals.joueurs} joueurs actifs.</p>}
     </section>
   );
 }
@@ -263,6 +287,20 @@ export function ContentEditor() {
   );
 }
 
+// portrait et idées de connexion : générés automatiquement une fois par jour, gardés, régénérables
+function AutoAi({ id, kind, title, manual }) {
+  const [d, setD] = useState(manual ? undefined : null);
+  const [err, setErr] = useState('');
+  const load = force => { setD(null); setErr(''); api(`/admin/users/${id}/${kind}${force ? '?force=1' : ''}`).then(setD).catch(e => { setErr(e.message); setD(false); }); };
+  useEffect(() => { if (!manual) load(); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className="ai-auto">
+      <div className="card-head"><h3 className="sect">{title}</h3>{d !== undefined && d !== null && <button className="link sm" onClick={() => load(true)}>Régénérer</button>}</div>
+      {d === undefined ? <button className="btn sm" onClick={() => load()}>Proposer des idées</button> : d === null ? <div className="skeleton short" /> : d === false ? <p className="small">{err}</p> : <><div className="ai-text">{d.text}</div><small className="muted">Sources : {d.sources.declared} réponse(s) déclarée(s), {d.sources.games} partie(s){d.at ? ` · ${fmt(d.at)}` : ''}.</small></>}
+    </div>
+  );
+}
+
 /* ---------------- Dossier d'un joueur ---------------- */
 export function Dossier({ id }) {
   const toast = useToast();
@@ -295,15 +333,18 @@ export function Dossier({ id }) {
           <div className="kpi"><b>Niv. {d.level.level}</b><span>{d.level.name} · {d.trophies.length} trophées</span></div>
         </div>
         {b.byMode.length > 0 && <Bars rows={b.byMode.filter(x => MODE[x.mode]).slice(0, 8).map(x => [MODE[x.mode].t, x.n, `(${x.done} finies)`])} />}
+        {d.results && (d.results.total.win + d.results.total.loss + d.results.total.draw > 0) && <p className="small">Résultats : <b className="w">{d.results.total.win} victoires</b> · <b className="l">{d.results.total.loss} défaites</b> · {d.results.total.draw} égalités{d.results.byMode.length ? ` · ${d.results.byMode.slice(0, 4).map(x => `${MODE[x.mode]?.t} ${x.win}-${x.loss}`).join(', ')}` : ''}</p>}
         {b.feedback.length > 0 && <><h3 className="sect">Ses avis</h3><ul className="small">{b.feedback.map((f, i) => <li key={i}>{f.liked ? '👍' : '👎'} {MODE[f.mode]?.t}{f.comment ? ` · « ${f.comment} »` : ''} · {fmt(f.at)}</li>)}</ul></>}
       </section>
       <section className="card">
         <h2 className="h3">Profil déclaré</h2>
-        {!d.profile ? <p className="muted">{d.user.prenom} n'a pas autorisé l'équipe à consulter son profil déclaré. Seules ses statistiques de jeu sont visibles, et l'IA ne peut pas faire de portrait.</p> : (
+        {(
           <>
             <p className="small">Uniquement ce que {d.user.prenom} a choisi de partager · complété à {d.profile.completion.pct} %.</p>
             {bySec.length ? bySec.map(([l, list]) => <div key={l}><h3 className="sect">{l}</h3><ul className="small">{list.map(([k, a]) => <li key={k}>{profileQ(k)?.q} → <b>{a.value}</b> <span className="muted">({new Date(a.at).toLocaleDateString('fr-FR')})</span></li>)}</ul></div>) : <p className="muted">Aucune réponse pour l'instant.</p>}
             {d.profile.history.length > 0 && <details><summary className="small">Évolution des réponses ({d.profile.history.length})</summary><ul className="small">{d.profile.history.map((h, i) => <li key={i}>{fmt(h.at)} · {profileQ(h.key)?.q} → {h.value}</li>)}</ul></details>}
+            <AutoAi id={id} kind="summary" title="Portrait par l'IA" />
+            <AutoAi id={id} kind="connect" title="Créer une connexion authentique" manual />
             <h3 className="sect">Assistant IA</h3>
             <p className="small">L'IA s'appuie seulement sur ces déclarations et ces statistiques, cite ses sources et dit quand elle ne sait pas. Chaque question est enregistrée dans le journal d'accès.</p>
             <form className="join" onSubmit={ask}><input className="field" maxLength={400} value={q} onChange={e => setQ(e.target.value)} placeholder="Ex : Résume ce joueur. Quels jeux lui proposer ?" /><button className="btn" disabled={busy || !q.trim()}>{busy ? '…' : 'Demander'}</button></form>
@@ -327,3 +368,77 @@ export function Dossier({ id }) {
   );
 }
 export { Avatar, Icon };
+
+/* ---------------- Tout le contenu d'une partie pour l'administration ----------------
+   Moteur en direct : chaque manche, chaque étape, chaque message, chaque photo. Plateaux : chaque manche et l'état. */
+const KEYS = { c: 'choix', predict: 'prédit', c2: 'nouvelle réaction', text: 'message', caption: 'légende', pass: 'a passé', ok: 'verdict', emoji: 'réaction', verdict: 'verdict', own: 'sa réponse', guess: 'pense que l\'autre a écrit', truth: 'vraie réponse', bluff: 'bluff', claim: 'annonce', pick: 'choix', v: 'chiffre secret', g: 'essai', vote: 'vote', side: 'camp défendu', by: 'convaincu(e) par', stars: 'étoiles', same: 'c\'est pareil', rally: 'se rallie', veto: 'veto', go: 'ouvre la porte', heat: 'effet', card: 'carte', forbidden: 'carte interdite', trend: 'tendance', none: 'pas de relance', bet: 'pari', hint: 'indice', ms: null, choice: 'choix', value: 'valeur' };
+const HEATS = ['Ça me fait sourire', 'Ça me fait rougir', 'Ça me trouble'], WYL = ['Sans hésiter', 'Oui, avec des conditions', 'Il faudrait en parler', 'Honnêtement, non'];
+function itemFor(g, st, r) {
+  const qs = g.qs || [];
+  const it = qs[st.plan ? st.plan[r] : r];
+  const base = typeof it === 'object' && it ? it : { q: typeof it === 'string' ? it : '' };
+  if (base.tiers && st.roundTier) return { ...base, ...(base.tiers[st.roundTier[r] ?? 0] || {}) };
+  return base;
+}
+function roundTitle(g, st, r, it) {
+  if (st.tv?.[r]) { const tv = st.tv[r]; return `${tv.card || (tv.duel ? 'Duel' : tv.kind === 'action' ? 'Action' : 'Vérité')}${tv.spun ? ' (roue)' : ''} : ${tv.prompt || '…'}`; }
+  if (st.fl?.[r]) return `${st.fl[r].mission ? 'Mission' : 'Question'} : ${st.fl[r].q}`;
+  if (st.asks?.[r]) return `${st.asks[r].forbidden ? 'Carte interdite' : st.asks[r].theme} : ${st.asks[r].q}`;
+  return it.q || (g.mode === 'rps' ? `Coup ${r + 1}` : `Manche ${r + 1}`);
+}
+function Val({ v, it, g, name }) {
+  if (v == null || typeof v !== 'object') return <span>{String(v)}</span>;
+  const opt = (k, x) => (k === 'heat' ? HEATS[x] : g.mode === 'wyl' && ['c', 'predict', 'c2'].includes(k) ? WYL[x] : g.mode === 'rps' && k === 'c' ? ['Pierre', 'Feuille', 'Ciseaux'][x] : it.o && Number.isInteger(x) && ['c', 'predict', 'c2', 'veto', 'card'].includes(k) ? it.o[x] ?? x : x);
+  const parts = Object.entries(v).filter(([k, x]) => KEYS[k] !== null && x !== false && x != null && k !== 'media');
+  return (
+    <span className="av-val">
+      {v.media && <Photo mid={v.media} caption={v.caption} own name="photo" />}
+      {parts.filter(([k]) => k !== 'caption').map(([k, x]) => <span key={k}><small>{KEYS[k] || k}</small> {k === 'by' && Array.isArray(x) ? x.map(name).join(', ') || '—' : k === 'stars' && typeof x === 'object' ? Object.entries(x).map(([u, n]) => `${name(u)} ${'★'.repeat(n)}`).join(', ') : typeof x === 'object' ? JSON.stringify(x) : x === true ? 'oui' : String(opt(k, x))}</span>)}
+    </span>
+  );
+}
+export function AdminGameState({ x }) {
+  const g = x.g, st = g.state, name = uid => x.pl.find(p => p.id === uid)?.name || (uid ? '…' : '—');
+  if (!st) return null;
+  if (st.engine === 'live') {
+    const byRound = {};
+    for (const [k, v] of Object.entries(st.ans || {})) {
+      const m = k.match(/^(\d+)(?:~(\d+))?:(.+)$/); if (!m) continue;
+      (byRound[m[1]] ??= []).push({ step: Number(m[2] || 0), uid: m[3], v });
+    }
+    const rounds = [...new Set([...Object.keys(byRound).map(Number), ...(st.results || []).map(r => r.r)])].sort((a, b) => a - b);
+    return (
+      <>
+        <h3 className="sect">Toute la partie, manche par manche ({rounds.length})</h3>
+        <p className="small">Phase actuelle : {st.phase} · manche {st.round + 1} / {st.n} · rythme {st.rhythm === 'live' ? 'en direct' : 'à son rythme'}{st.levels ? ` · limites : ${Object.entries(st.levels).map(([u, l]) => `${name(u)} ${['doux', 'intime', 'audacieux'][l]}`).join(', ')}` : ''}</p>
+        <div className="rows">{rounds.map(r => {
+          const it = itemFor(g, st, r), res = (st.results || []).find(y => y.r === r);
+          const ans = (byRound[r] || []).sort((a, b) => a.step - b.step);
+          return (
+            <details key={r} className="gi qa" open={r < 2}>
+              <summary><b><span className="qn">{r + 1}</span>{roundTitle(g, st, r, it)}</b><span className="small">{res ? Object.entries(res.per || {}).map(([u, p]) => `${name(u)} ${p >= 0 ? '+' : ''}${p}`).join(' · ') || `${res.points ?? 0} pts` : 'en cours'}</span></summary>
+              <ul className="admin-log">
+                {ans.map((a, k) => <li key={k}><b>{name(a.uid)}</b>{a.step ? <small> · étape {a.step + 1}</small> : null}<Val v={a.v} it={it} g={g} name={name} /></li>)}
+                {Object.entries(st.says || {}).filter(([k]) => k.startsWith(r + ':')).map(([k, t]) => <li key={k}><b>{name(k.split(':')[1])}</b><span className="av-val"><span><small>message</small> {t}</span></span></li>)}
+                {Object.entries(st.reactions || {}).filter(([k]) => k.startsWith(r + ':')).map(([k, e]) => <li key={k}><b>{name(k.split(':')[1])}</b><span className="av-val"><span><small>réaction</small> {e}</span></span></li>)}
+                {!ans.length && <li className="small muted">Aucune réponse.</li>}
+              </ul>
+            </details>
+          );
+        })}</div>
+      </>
+    );
+  }
+  // plateaux : manches, état et mot secret
+  return (
+    <>
+      <h3 className="sect">Plateau</h3>
+      <div className="card small">
+        <p>Score actuel : {x.pl.map((p, k) => `${p.name} ${st.scores?.[k] ?? 0}`).join(' · ')} · manche {st.round}{st.variant === 'chaos' ? ' · variante Chaos' : ''}{st.timer ? ' · chrono 15 s' : ''}{st.matches ? ` · matchs gagnés ${x.pl.map((p, k) => `${p.name} ${st.matches[k]}`).join(', ')}` : ''}</p>
+        {g.mode === 'hang' && <p>Mot secret : <b>{g.secret || 'pas encore choisi'}</b>{st.cat ? ` · catégorie ${st.cat}` : ''} · lettres proposées : {(st.guessed || []).join(' ') || 'aucune'} · erreurs {st.wrong}</p>}
+        {st.goals && <p>Objectifs secrets : {x.pl.map((p, k) => `${p.name} « ${st.goals[k]} »${st.got?.[k] ? ' ✓' : ''}`).join(' · ')}</p>}
+        {(st.history || []).length > 0 && <ol className="admin-log">{st.history.map((h, k) => <li key={k}><b>Manche {h.round}{h.match > 1 ? ` (match ${h.match})` : ''}</b><span className="av-val"><span>{h.winner === 'draw' ? 'Égalité' : `🏆 ${name(x.pl[h.winner]?.id)}`}</span>{h.points != null && <span><small>points</small> {h.points}</span>}{h.matchWon != null && <span><small>match pour</small> {name(x.pl[h.matchWon]?.id)}</span>}</span></li>)}</ol>}
+      </div>
+    </>
+  );
+}
