@@ -401,7 +401,9 @@ export { Avatar, Icon };
 
 /* ---------------- Tout le contenu d'une partie pour l'administration ----------------
    Moteur en direct : chaque manche, chaque étape, chaque message, chaque photo. Plateaux : chaque manche et l'état. */
-const KEYS = { c: 'choix', predict: 'prédit', c2: 'nouvelle réaction', text: 'message', caption: 'légende', pass: 'a passé', ok: 'verdict', emoji: 'réaction', verdict: 'verdict', own: 'sa réponse', guess: 'pense que l\'autre a écrit', truth: 'vraie réponse', bluff: 'bluff', claim: 'annonce', pick: 'choix', v: 'chiffre secret', g: 'essai', vote: 'vote', side: 'camp défendu', by: 'convaincu(e) par', stars: 'étoiles', same: 'c\'est pareil', rally: 'se rallie', veto: 'veto', go: 'ouvre la porte', heat: 'effet', card: 'carte', forbidden: 'carte interdite', trend: 'tendance', none: 'pas de relance', bet: 'pari', hint: 'indice', ms: null, choice: 'choix', value: 'valeur' };
+const KEYS = { c: 'choix', predict: 'prédit', c2: 'nouvelle réaction', text: 'réponse écrite', prompt: 'défi écrit', caption: 'légende', pass: 'a passé', ok: 'verdict', emoji: 'réaction', verdict: 'verdict', own: 'sa réponse', guess: 'pense que l\'autre a écrit', truth: 'vraie réponse', bluff: 'bluff', claim: 'annonce', pick: 'choix', v: 'chiffre secret', g: 'essai', vote: 'vote', side: 'camp défendu', by: 'convaincu(e) par', stars: 'étoiles', same: 'c\'est pareil', rally: 'se rallie', veto: 'veto', go: 'ouvre la porte', heat: 'effet', card: 'carte', forbidden: 'carte interdite', trend: 'tendance', none: 'pas de relance', bet: 'pari', hint: 'indice', ms: null, choice: 'choix', value: 'valeur' };
+// valeurs brutes enregistrées par les jeux, traduites pour l'admin
+const WORDS = { wheel: 'la roue', verite: 'Vérité', action: 'Action', duel: 'Duel', done: 'je l\'ai déjà fait', never: 'jamais', right: 'juste', wrong: 'faux', yes: 'exact', close: 'presque', no: 'raté', red: 'Red flag', green: 'Green flag', depends: 'ça dépend', compliment: 'Compliment', confidence: 'Confidence' };
 const HEATS = ['Ça me fait sourire', 'Ça me fait rougir', 'Ça me trouble'], WYL = ['Sans hésiter', 'Oui, avec des conditions', 'Il faudrait en parler', 'Honnêtement, non'];
 function itemFor(g, st, r) {
   const it = (g.qs || []).length ? itemOf(g, st.plan ? st.plan[r] : r) : null;
@@ -415,14 +417,15 @@ function roundTitle(g, st, r, it) {
   if (st.asks?.[r]) return `${st.asks[r].forbidden ? 'Carte interdite' : st.asks[r].theme} : ${st.asks[r].q}`;
   return it.q || (g.mode === 'rps' ? `Coup ${r + 1}` : `Manche ${r + 1}`);
 }
-function Val({ v, it, g, name }) {
+function Val({ v, it, g, name, step }) {
+  const label = k => (k === 'text' && ['truth', 'avhot'].includes(g.mode) && step === 1 ? 'défi écrit' : KEYS[k] || k);
   if (v == null || typeof v !== 'object') return <span>{String(v)}</span>;
   const opt = (k, x) => (k === 'heat' ? HEATS[x] : g.mode === 'wyl' && ['c', 'predict', 'c2'].includes(k) ? WYL[x] : g.mode === 'rps' && k === 'c' ? ['Pierre', 'Feuille', 'Ciseaux'][x] : it.o && Number.isInteger(x) && ['c', 'predict', 'c2', 'veto', 'card'].includes(k) ? it.o[x] ?? x : x);
   const parts = Object.entries(v).filter(([k, x]) => KEYS[k] !== null && x !== false && x != null && k !== 'media');
   return (
     <span className="av-val">
       {v.media && <Photo mid={v.media} caption={v.caption} own name="photo" />}
-      {parts.filter(([k]) => k !== 'caption').map(([k, x]) => <span key={k}><small>{KEYS[k] || k}</small> {k === 'by' && Array.isArray(x) ? x.map(name).join(', ') || '—' : k === 'stars' && typeof x === 'object' ? Object.entries(x).map(([u, n]) => `${name(u)} ${'★'.repeat(n)}`).join(', ') : typeof x === 'object' ? JSON.stringify(x) : x === true ? 'oui' : String(opt(k, x))}</span>)}
+      {parts.filter(([k]) => k !== 'caption').map(([k, x]) => <span key={k}><small>{label(k)}</small> {k === 'by' && Array.isArray(x) ? x.map(name).join(', ') || '—' : k === 'stars' && typeof x === 'object' ? Object.entries(x).map(([u, n]) => `${name(u)} ${'★'.repeat(n)}`).join(', ')         : typeof x === 'object' ? JSON.stringify(x) : x === true ? (['ok', 'verdict'].includes(k) ? 'validé ✓' : 'oui') : WORDS[x] || String(opt(k, x))}</span>)}
     </span>
   );
 }
@@ -444,10 +447,10 @@ export function AdminGameState({ x }) {
           const it = itemFor(g, st, r), res = (st.results || []).find(y => y.r === r);
           const ans = (byRound[r] || []).sort((a, b) => a.step - b.step);
           return (
-            <details key={r} className="gi qa" open={r < 2}>
+            <details key={r} className="gi qa" open>
               <summary><b><span className="qn">{r + 1}</span>{roundTitle(g, st, r, it)}</b><span className="small">{res ? Object.entries(res.per || {}).map(([u, p]) => `${name(u)} ${p >= 0 ? '+' : ''}${p}`).join(' · ') || `${res.points ?? 0} pts` : 'en cours'}</span></summary>
               <ul className="admin-log">
-                {ans.map((a, k) => <li key={k}><b>{name(a.uid)}</b>{a.step ? <small> · étape {a.step + 1}</small> : null}<Val v={a.v} it={it} g={g} name={name} /></li>)}
+                {ans.map((a, k) => <li key={k}><b>{name(a.uid)}</b>{a.step ? <small> · étape {a.step + 1}</small> : null}<Val v={a.v} it={it} g={g} name={name} step={a.step} /></li>)}
                 {Object.entries(st.says || {}).filter(([k]) => k.startsWith(r + ':')).map(([k, t]) => <li key={k}><b>{name(k.split(':')[1])}</b><span className="av-val"><span><small>message</small> {t}</span></span></li>)}
                 {Object.entries(st.reactions || {}).filter(([k]) => k.startsWith(r + ':')).map(([k, e]) => <li key={k}><b>{name(k.split(':')[1])}</b><span className="av-val"><span><small>réaction</small> {e}</span></span></li>)}
                 {!ans.length && <li className="small muted">Aucune réponse.</li>}
