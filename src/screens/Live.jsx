@@ -164,7 +164,8 @@ const TRUTH = { done: 'Je l\'ai déjà fait', never: 'Jamais' };
 
 export default function Live({ id, view, me, apply, top, onOpen, onExit }) {
   const toast = useToast();
-  const { game: G, players: plist, live: L } = view;
+  const { game: G, players: plist } = view;
+  const L = view.crowd ? { ...view.live, crowd: view.crowd } : view.live;
   const C = CFG[L.game] || CFG.tot;
   // joueurs dans l'ordre du moteur (pour « Qui de nous deux », le choix est le rang du joueur)
   const players = L.players.map(pid => plist.find(p => p.id === pid) || { id: pid, name: '?' });
@@ -489,7 +490,7 @@ function RevealCard({ C, G, L, players, me, nameOf, act, busy, res, talkOpen }) 
           );
         })}
       </div>
-      {MORE[L.game] ? (() => { const Rv = MORE[L.game].Reveal; return <Rv res={res} it={it} players={players} me={me} nameOf={nameOf} />; })() : L.game === 'never' ? <NeverReveal res={res} players={players} me={me} nameOf={nameOf} /> : L.game === 'know' ? <KnowReveal res={res} it={it} players={players} me={me} nameOf={nameOf} /> : L.game === 'rps' ? <RpsReveal res={res} players={players} me={me} /> : TV_GAMES.includes(L.game) ? <TruthReveal res={res} players={players} me={me} nameOf={nameOf} /> : L.game === 'wyrhot' ? <WyrReveal res={res} it={tierItem(it, L, res.r)} players={players} me={me} nameOf={nameOf} /> : (
+      {MORE[L.game] ? (() => { const Rv = MORE[L.game].Reveal; return <Rv res={res} it={it} players={players} me={me} nameOf={nameOf} crowd={L.crowd?.[res.r]} />; })() : L.game === 'never' ? <NeverReveal res={res} players={players} me={me} nameOf={nameOf} /> : L.game === 'know' ? <KnowReveal res={res} it={it} players={players} me={me} nameOf={nameOf} /> : L.game === 'rps' ? <RpsReveal res={res} players={players} me={me} /> : TV_GAMES.includes(L.game) ? <TruthReveal res={res} players={players} me={me} nameOf={nameOf} /> : L.game === 'wyrhot' ? <WyrReveal res={res} it={tierItem(it, L, res.r)} players={players} me={me} nameOf={nameOf} /> : (
       <p className="lv-verdict" role="status">
         {res.match ? C.good(res, players, me) : late.length ? <><b>Trop tard…</b> {lateText(late, players.length, me.id, nameOf)}</> : C.bad(res, players, me)}
       </p>)}

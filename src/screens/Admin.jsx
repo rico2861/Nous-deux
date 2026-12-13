@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { MODES, MODE, range, itemOf, labelOf, compute } from '../../shared/content.js';
 import { api, usePages, Pager, Icon, Avatar, GameIcon, artOf, useToast } from '../lib.jsx';
 import { Photo } from '../components/Photo.jsx';
+import { Intelligence, AiCenter, Moderation, ContentEditor, Dossier } from './AdminIntel.jsx';
 
 /* ==========================================================================
    Administration : réservée au compte admin (vérifié par le serveur).
@@ -16,22 +17,29 @@ const Badge = ({ s }) => { const [l, c] = STATUS[s] || STATUS.lobby; return <spa
 const InvBadge = ({ s }) => { const [l, c] = INV[s] || INV.pending; return <span className={'badge ' + c}>{l}</span>; };
 const top = () => window.scrollTo(0, 0);
 
-export default function Admin() {
+// adresse de chaque section : /admin, /admin/intelligence, /admin/utilisateurs/<id>…
+const SLUG = { overview: '', intel: 'intelligence', ai: 'ia', moderation: 'moderation', content: 'contenu', users: 'utilisateurs', games: 'parties', reports: 'photos', tools: 'outils' };
+export default function Admin({ sub = '', onNav = () => {} }) {
   const [data, setData] = useState(null);
   const [err, setErr] = useState('');
-  const [section, setSection] = useState('overview');
-  const [userId, setUserId] = useState(null);
-  const [gameId, setGameId] = useState(null);
+  const parts = String(sub || '').split('/');
+  const section = Object.keys(SLUG).find(k => SLUG[k] === parts[0]) || 'overview';
+  const userId = section === 'users' && parts[1] ? parts[1] : null;
+  const gameId = section === 'games' && parts[1] ? parts[1] : null;
   const load = () => { setErr(''); api('/admin/overview').then(d => setData({ games: d.games.map(x => ({ ...x, r: compute(x.g, x.pl) })), users: d.users })).catch(x => setErr(x.message)); };
   useEffect(load, []);
 
-  const openUser = id => { setGameId(null); setUserId(id); top(); };
-  const openGame = id => { setGameId(id); top(); };
-  const go = s => { setSection(s); setUserId(null); setGameId(null); top(); };
+  const openUser = id => { onNav('utilisateurs/' + id); top(); };
+  const openGame = id => { onNav('parties/' + id); top(); };
+  const go = s => { onNav(SLUG[s] || null); top(); };
 
   const reported = useMemo(() => !data ? [] : data.games.flatMap(x => (x.media || []).filter(m => m.reported && !m.deleted).map(m => ({ ...m, g: x.g, pl: x.pl }))), [data]);
   const tabs = [
     ['overview', 'Vue d\'ensemble', Icon.chart],
+    ['intel', 'Statistiques des jeux', Icon.chart],
+    ['ai', 'IA et rapports', Icon.spark],
+    ['moderation', 'Modération', Icon.flag],
+    ['content', 'Questions', Icon.book],
     ['users', 'Utilisateurs', Icon.users, data?.users.length],
     ['games', 'Parties', Icon.list, data?.games.length],
     ['reports', 'Signalements', Icon.flag, reported.length || null],
@@ -46,13 +54,13 @@ export default function Admin() {
         <button className="btn ghost sm" onClick={load}>Actualiser</button>
       </header>
       <nav className="admin-tabs" aria-label="Sections de l'administration">{tabs.map(([k, l, Ic, n]) => (
-        <button key={k} aria-current={section === k && !inDetail ? 'page' : undefined} className={section === k ? 'on' : ''} onClick={() => go(k)}><Ic /><span>{l}</span>{n ? <em className={k === 'reports' ? 'alert' : ''}>{n}</em> : null}</button>
+        <a key={k} href={'/admin' + (SLUG[k] ? '/' + SLUG[k] : '')} aria-current={section === k && !inDetail ? 'page' : undefined} className={section === k ? 'on' : ''} onClick={e => { e.preventDefault(); go(k); }}><Ic /><span>{l}</span>{n ? <em className={k === 'reports' ? 'alert' : ''}>{n}</em> : null}</a>
       ))}</nav>
 
       {err && <div className="card"><p className="err">{err}</p><button className="btn sm" onClick={load}>Réessayer</button></div>}
       {!data && !err && <><div className="skeleton short" /><div className="skeleton" /></>}
-      {data && (gameId ? <GamePage id={gameId} onBack={() => setGameId(null)} onUser={openUser} />
-        : userId ? <UserPage id={userId} onBack={() => setUserId(null)} onGame={openGame} onChanged={load} />
+      {section === 'intel' ? <Intelligence onUser={openUser} /> : section === 'ai' ? <AiCenter /> : section === 'moderation' ? <Moderation onUser={openUser} /> : section === 'content' ? <ContentEditor /> : data && (gameId ? <GamePage id={gameId} onBack={() => go('games')} onUser={openUser} />
+        : userId ? <UserPage id={userId} onBack={() => go('users')} onGame={openGame} onChanged={load} />
         : section === 'overview' ? <Overview data={data} reported={reported} onUser={openUser} onGame={openGame} go={go} />
         : section === 'users' ? <Users data={data} onUser={openUser} />
         : section === 'games' ? <Games data={data} onGame={openGame} />
@@ -242,6 +250,7 @@ function UserPage({ id, onBack, onGame, onChanged }) {
           <div className="row" style={{ marginTop: 12 }}><button className="btn ghost sm" onClick={() => setBanning(false)}>Annuler</button><button className="btn sm danger" disabled={busy} onClick={() => setBan(true)}>Confirmer le bannissement</button></div>
         </section>
       )}
+      <Dossier id={u.id} />
       <div className="kpis">
         <div className="kpi"><b>{d.games.length}</b><span>parties</span></div>
         <div className="kpi"><b>{d.games.filter(x => x.g.host === u.id).length}</b><span>lancées</span></div>

@@ -10,6 +10,7 @@ import Live from './Live.jsx';
 import AgeGate from '../components/AgeGate.jsx';
 import { Seats } from './Find.jsx';
 import { PhotoPicker, Photo } from '../components/Photo.jsx';
+import { AfterGame } from '../components/Social.jsx';
 
 // Une partie en direct : salle d'attente, questions, révélation, résultats.
 export default function GameRoom({ id, me, setMe, onExit, onOpen, bell }) {
@@ -129,12 +130,14 @@ export default function GameRoom({ id, me, setMe, onExit, onOpen, bell }) {
   );
 
   /* ----- 25 questions ----- */
-  if (m.k === 'q25') return <Q25 id={id} view={view} me={me} apply={apply} top={top} onOpen={onOpen} onExit={onExit} />;
+  // après une partie terminée : avis et question facultative du profil
+  const after = G.status === 'done' && me.role !== 'admin' && <AfterGame key={'after' + id} id={id} mode={G.mode} />;
+  if (m.k === 'q25') return <><Q25 id={id} view={view} me={me} apply={apply} top={top} onOpen={onOpen} onExit={onExit} />{after}</>;
 
   /* ----- à tour de rôle : action ou vérité, défi photo, questions libres ou écrites par vous ----- */
-  if (view.live) return <Live id={id} view={view} me={me} apply={apply} top={top} onOpen={onOpen} onExit={onExit} />;
-  if (m.k === 'board') return <Board id={id} view={view} me={me} apply={apply} top={top} onOpen={onOpen} onExit={onExit} />;
-  if (isDuel(G) && view.duel) return <Duel id={id} view={view} me={me} apply={apply} top={top} onOpen={onOpen} onExit={onExit} />;
+  if (view.live) return <><Live id={id} view={view} me={me} apply={apply} top={top} onOpen={onOpen} onExit={onExit} />{after}</>;
+  if (m.k === 'board') return <><Board id={id} view={view} me={me} apply={apply} top={top} onOpen={onOpen} onExit={onExit} />{after}</>;
+  if (isDuel(G) && view.duel) return <><Duel id={id} view={view} me={me} apply={apply} top={top} onOpen={onOpen} onExit={onExit} />{after}</>;
 
   /* ----- résultats ----- */
   if (idx >= N) return (

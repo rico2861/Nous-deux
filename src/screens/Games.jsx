@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { track } from '../components/Social.jsx';
+import { useEffect, useMemo, useState } from 'react';
 import { MODES, MODE, isAdult } from '../../shared/content.js';
 import { generate, suggestion } from '../../shared/gen.js';
 import { api, artOf, META, useToast, Icon, usePages, Pager, GameIcon } from '../lib.jsx';
@@ -77,6 +78,11 @@ export default function Games({ me, setMe, onOpen, canPlay = true }) {
   const s = q.trim().toLowerCase();
   const list = MODES.filter(m => (cat === 'Tous' || META[m.id].cat === cat) && (!s || (m.t + ' ' + m.s + ' ' + META[m.id].cat + ' ' + (HOOK[m.id] || '')).toLowerCase().includes(s)));
   const pg = usePages(list, 9);
+  // entonnoir réel : jeux affichés, puis jeu consulté (règles ouvertes ou bouton Jouer)
+  const shownKey = pg.items.map(m => m.id).join(',');
+  useEffect(() => { if (canPlay) pg.items.forEach(m => track('game_shown', m.id)); }, [shownKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (rules && canPlay) track('game_open', rules); }, [rules]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (choose) track('game_open', choose); }, [choose]);
   const pick = c => { setCat(c); pg.setPage(0); };
 
   function want(mode) {

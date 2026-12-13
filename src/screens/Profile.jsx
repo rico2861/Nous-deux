@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { LevelCard } from '../components/Social.jsx';
+import { GENDERS } from '../../shared/profile.js';
 import { api, useToast, Avatar, Icon } from '../lib.jsx';
 
 export default function Profile({ me, setMe, onLogout }) {
@@ -58,6 +60,68 @@ export default function Profile({ me, setMe, onLogout }) {
           <p className="small" style={{ marginBottom: 12 }}>Identifiant de compte : <code>{me.id}</code>{me.adult ? ' · jeux 18+ activés' : ''}</p>
           <button className="btn ghost full" onClick={onLogout}><Icon.logout />Se déconnecter</button>
         </div>
+      </div>
+      {!admin && <Extras toast={toast} />}
+    </>
+  );
+}
+
+/* Mon profil Nous deux (facultatif), mon niveau, ma confidentialité, mes joueurs bloqués */
+function Extras({ toast }) {
+  const [d, setD] = useState(null);
+  const [blocks, setBlocks] = useState([]);
+  const [edit, setEdit] = useState(null);
+  const [text, setText] = useState('');
+  const load = () => { api('/me/profile').then(setD).catch(x => toast(x.message, false)); api('/blocks').then(x => setBlocks(x.blocks)).catch(() => {}); };
+  useEffect(load, []); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!d) return <div className="skeleton" />;
+  const setting = async patch => { try { await api('/me/settings', patch); load(); toast('Réglage enregistré'); } catch (x) { toast(x.message, false); } };
+  const answer = async (key, body) => { try { await api('/me/profile', { key, ...body }); setEdit(null); setText(''); load(); } catch (x) { toast(x.message, false); } };
+  const bySec = Object.entries(d.sections).map(([k, label]) => [label, d.questions.filter(q => q.section === k)]).filter(([, l]) => l.length);
+  return (
+    <>
+      <div className="two-col">
+        <section className="card">
+          <h2 className="h3">Sexe</h2>
+          <p className="muted">Facultatif. S'il est renseigné, il est visible sur ton profil public et dans le réseau.</p>
+          <div className="chips wrap">{[[null, 'Ne pas préciser'], ...Object.entries(GENDERS)].map(([k, l]) => <button key={l} className="chip" aria-pressed={d.settings.gender === k} onClick={() => setting({ gender: k })}>{l}</button>)}</div>
+        </section>
+        <LevelCard level={d.level} trophies={d.trophies} />
+      </div>
+      <section className="card">
+        <div className="card-head"><h2 className="h3">Mon profil Nous deux</h2><span className="badge done">Complété à {d.completion.pct} %</span></div>
+        <p className="muted">Tout est facultatif : réponds à ce que tu veux, modifie ou efface quand tu veux. Le pourcentage compte seulement les questions auxquelles tu as répondu ; ne pas répondre ne te pénalise jamais.</p>
+        {bySec.map(([label, list]) => (
+          <div key={label} className="pq-sec">
+            <h3 className="sect">{label}</h3>
+            {list.map(q => { const a = d.answers[q.key]; return (
+              <div key={q.key} className="pq-row">
+                <div><b>{q.q}</b><small className="muted">{a?.value ? a.value : a?.skipped ? 'Passée' : 'Pas encore répondu'}</small></div>
+                {edit === q.key ? (
+                  q.text ? <form className="join" onSubmit={e => { e.preventDefault(); if (text.trim()) answer(q.key, { value: text.trim() }); }}><input className="field" maxLength={200} value={text} onChange={e => setText(e.target.value)} aria-label={q.q} autoFocus /><button className="btn sm">OK</button></form>
+                    : <div className="chips wrap">{q.options.map(o => <button key={o} className="chip" aria-pressed={a?.value === o} onClick={() => answer(q.key, { value: o })}>{o}</button>)}</div>
+                ) : <div className="row"><button className="link sm" onClick={() => { setEdit(q.key); setText(a?.value || ''); }}>{a?.value ? 'Modifier' : 'Répondre'}</button>{a && <button className="link sm" onClick={() => answer(q.key, { clear: true })}>Effacer</button>}</div>}
+              </div>
+            ); })}
+          </div>
+        ))}
+        {d.history.length > 0 && <details className="pq-hist"><summary>Historique de mes réponses</summary><ul>{d.history.map((h, i) => <li key={i} className="small">{new Date(h.at).toLocaleDateString('fr-FR')} · {d.questions.find(q => q.key === h.key)?.q} → {h.value}</li>)}</ul></details>}
+      </section>
+      <div className="two-col">
+        <section className="card">
+          <h2 className="h3">Mes données et l'intelligence de Nous deux</h2>
+          <label className="check-row"><input type="checkbox" checked={d.settings.consentPerso} onChange={e => setting({ consentPerso: e.target.checked })} /> Utiliser mes parties et mon profil pour me recommander des jeux.</label>
+          <label className="check-row"><input type="checkbox" checked={d.settings.profilePrompts} onChange={e => setting({ profilePrompts: e.target.checked })} /> Me proposer parfois une question facultative après une partie.</label>
+          <label className="check-row"><input type="checkbox" checked={d.settings.consentAdmin} onChange={e => setting({ consentAdmin: e.target.checked })} /> Autoriser l'équipe Nous deux à consulter mon profil déclaré, et à en faire une synthèse avec l'IA, pour améliorer l'application. Chaque consultation est enregistrée.</label>
+          <p className="small">Sans cette dernière case, l'équipe voit seulement tes statistiques de jeu, jamais tes réponses de profil.</p>
+          <button className="btn ghost sm" onClick={async () => { if (confirm('Effacer toutes tes réponses de profil et leur historique ?')) { await api('/me/profile/erase', {}); load(); toast('Profil effacé'); } }}>Effacer tout mon profil</button>
+        </section>
+        <section className="card">
+          <h2 className="h3">Joueurs bloqués</h2>
+          {!blocks.length ? <p className="muted">Personne. Bloquer quelqu'un depuis son profil le rend invisible pour toi, et toi pour lui.</p> : (
+            <ul className="player-list">{blocks.map(b => <li key={b.pseudo} className="player-item"><span className="pl-txt"><b>{b.prenom}</b><small className="pseudo">@{b.pseudo}</small></span><button className="btn sm ghost" onClick={async () => { await api(`/users/${b.pseudo}/unblock`, {}); load(); }}>Débloquer</button></li>)}</ul>
+          )}
+        </section>
       </div>
     </>
   );

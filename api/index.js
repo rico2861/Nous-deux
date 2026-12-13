@@ -12,6 +12,7 @@ import { generate, itemKey, COUNT, LIVE_FINAL, LIVE_GEN } from '../shared/gen.js
 import { init as liveInit, advance as liveAdvance, act as liveAct, view as liveView, turnOf as liveTurn, stats as liveStats, RULES as LIVE_RULES } from '../shared/live.js';
 import { putObject, deleteObject, signedUrl, localObject, sniff, PREFIX, storageReady } from '../lib/storage.js';
 import { pushReady, publicKey, saveSub, removeSub, sendPush } from '../lib/push.js';
+import { track, userRoutes, adminRoutes, blockedIds, isBlocked, applyContent, countFlagVotes, flagCrowd } from '../lib/intel.js';
 
 class HttpError extends Error { constructor(status, msg, code) { super(msg); this.status = status; this.code = code; } }
 const fail = (s, m, code) => { throw new HttpError(s, m, code); };
@@ -50,7 +51,12 @@ function baseUrl(req) {
   const proto = (req.headers['x-forwarded-proto'] || 'http').split(',')[0];
   return `${proto}://${req.headers['x-forwarded-host'] || req.headers.host}`;
 }
-async function needUser(req) { const u = await currentUser(req); if (!u) fail(401, 'Connecte-toi pour continuer.'); return u; }
+async function needUser(req) {
+  const u = await currentUser(req); if (!u) fail(401, 'Connecte-toi pour continuer.');
+  // présence sur la plateforme (réseau « en ligne ») : notée au plus toutes les 20 s
+  if (now() - (u.seenAt || 0) > 20000) { u.seenAt = now(); await q('update nous_deux.users set seen_at = $2 where id = $1', [u.id, u.seenAt]); }
+  return u;
+}
 async function needAdmin(req) { const u = await needUser(req); if (roleOf(u) !== 'admin') fail(403, 'Accès réservé à l\'administrateur.'); return u; }
 async function mailSafe(to, mail) { try { return await sendMail(to, mail); } catch (e) { console.error('[mail]', e.message); return false; } }
 
@@ -127,6 +133,7 @@ async function register(req, res, b) {
   const u = toUser(row);
   await setSession(req, res, u.id, !!b.remember);
   const mailed = await mailSafe(u.email, templates.welcome(u));
+  await track('register', { userId: u.id, id: 'register:' + u.id });
   json(res, 201, { user: publicUser(u), mailed });
 }
 
@@ -243,6 +250,7 @@ async function createGame(req, res, u, b) {
   await q('update nous_deux.games set max_players = $2, public = $3, rel = $4 where id = $1', [g.id, seats, !!b.public, rel]);
   g.maxPlayers = seats; g.isPublic = !!b.public; g.rel = rel;
   await q('insert into nous_deux.players (game_id, user_id, name, joined_at, last_seen) values ($1, $2, $3, $4, $4)', [g.id, u.id, u.prenom, now()]);
+  await track('game_create', { userId: u.id, mode: g.mode, gameId: g.id, id: 'create:' + g.id });
   json(res, 201, await gameView(g, u));
 }
 
@@ -271,6 +279,7 @@ async function gameView(g, u) {
     game: pub, players, analysis: an && { by: an.by_user, at: an.created_at, data: an.data }, member: true, ai: aiReady(), mail: mailReady(),
     ...(live ? { live: { ...liveView(state, u.id), ...(state.phase === 'results' ? { stats: liveStats(state), record: await liveRecord(g, state), title: LIVE_RULES[state.game].title?.(state.score.total, state) } : {}) }, serverNow: now() } : {}),
     ...(MODE[g.mode].k === 'q25' ? { q25: await q25View(g, u, isAdmin) } : {}),
+    ...(g.mode === 'flag' && live ? { crowd: await flagCrowd(g) } : {}),
     ...(isDuel(g) && !live ? { duel: await duelView(g, u, isAdmin, pl) } : {}),
     ...(MODE[g.mode].k === 'board' ? { board: publicBoard(state, pl.findIndex(p => p.id === u.id), secret, isAdmin), serverNow: now() } : {}),
   };
@@ -332,6 +341,9 @@ async function notify(userId, kind, title, body, gameId, fromUser) {
 }
 async function notifyDone(gid) {
   const g = await loadGame(gid);
+  const completed = !g.state || g.state.engine !== 'live' || g.state.phase === 'results';
+  await track(completed ? 'game_end' : 'game_abandon', { mode: g.mode, gameId: gid, id: 'end:' + gid, data: { ms: g.startedAt ? now() - g.startedAt : null } });
+  if (completed) await countFlagVotes(g);
   for (const p of await loadPlayers(gid)) await notify(p.id, 'done', `Partie terminée : ${MODE[g.mode].t}`, 'Les résultats sont prêts.', gid, null);
 }
 async function myNotifications(req, res, u) {
@@ -391,8 +403,9 @@ async function lobby(req, res, u) {
   const known = new Set((await all(`select distinct p2.user_id from nous_deux.players p1 join nous_deux.players p2 on p2.game_id = p1.game_id and p2.user_id <> p1.user_id where p1.user_id = $1`, [u.id])).map(r => r.user_id));
   const favModes = fav.map(f => f.mode);
   const open = [], mine = [];
+  const block = await blockedIds(u.id);
   for (const r of rows) {
-    if (!MODE[r.mode]) continue;
+    if (!MODE[r.mode] || block.has(r.host)) continue;
     const seen = Number(r.last_seen || 0), online = t - seen < 60_000;
     const max = twoOnly(r.mode) ? 2 : r.max_players;
     const item = { id: r.id, mode: r.mode, at: Number(r.created_at), host: { prenom: r.prenom, pseudo: r.pseudo, online, known: known.has(r.host) }, players: r.n, max, adult: isAdult(r.mode) };
@@ -425,8 +438,8 @@ async function myPlayers(req, res, u) {
      join nous_deux.games g on g.id = p1.game_id
      where p1.user_id = $1 and o.banned_at is null and o.role <> 'admin'
      group by o.id, o.prenom, o.pseudo order by count(distinct p1.game_id) desc, max(g.created_at) desc limit 60`, [u.id]);
-  const t = now();
-  json(res, 200, { players: rows.map(r => ({ id: r.id, prenom: r.prenom, pseudo: r.pseudo, games: r.games, last: Number(r.last), online: !!r.seen && t - Number(r.seen) < 25000 })) });
+  const t = now(), block = await blockedIds(u.id);
+  json(res, 200, { players: rows.filter(r => !block.has(r.id)).map(r => ({ id: r.id, prenom: r.prenom, pseudo: r.pseudo, games: r.games, last: Number(r.last), online: !!r.seen && t - Number(r.seen) < 25000 })) });
 }
 
 
@@ -446,12 +459,12 @@ async function markSeen(ids, items) {
 async function buildQs(mode, ids, wanted, rel = 'couple') {
   const m = MODE[mode];
   if (m && LIVE_RULES[mode] && LIVE_RULES[mode].items) return LIVE_RULES[mode].items(LIVE_RULES[mode].rounds); // ex. pierre-feuille-ciseaux, action ou vérité : pas de questions tirées
-  if (m && LIVE_RULES[mode] && LIVE_GEN[mode]) { const seen = await seenKeys(ids); const items = LIVE_GEN[mode](LIVE_RULES[mode].rounds, seen, rel); await markSeen(ids, items); return items; }
+  if (m && LIVE_RULES[mode] && LIVE_GEN[mode]) { const seen = await seenKeys(ids); const items = await applyContent(mode, LIVE_GEN[mode](LIVE_RULES[mode].rounds, seen, rel), seen); await markSeen(ids, items); return items; }
   if (!m || m.k === 'q25' || m.k === 'open' || m.k === 'duel') return [];
   if (m.order) return m.items.map((_, i) => i); // 36 questions, 5-4-3-2-1 : un ordre qui a du sens
   if (LIVE_RULES[mode]) { // jeux du moteur « en direct » : nombre de manches fixé par leurs règles
     const seen = await seenKeys(ids);
-    const items = generate(mode, m.items, LIVE_RULES[mode].rounds - 1, seen, rel).concat([LIVE_FINAL[mode](seen, rel)]);
+    const items = await applyContent(mode, generate(mode, m.items, LIVE_RULES[mode].rounds - 1, seen, rel).concat([LIVE_FINAL[mode](seen, rel)]), seen);
     await markSeen(ids, items);
     return items;
   }
@@ -466,6 +479,7 @@ async function startNow(id, by) {
   const s = await one(`update nous_deux.games set status = 'play', started_at = $2, updated_at = $2 where id = $1 and status = 'lobby' and mode <> 'open' returning id`, [id, now()]);
   if (!s) return false;
   const g = await loadGame(id);
+  await track('game_start', { userId: by ? by.id : null, mode: g.mode, gameId: id, id: 'start:' + id });
   if (isDuel(g) && !isLive(g)) await newRound(g, 0);
   if (MODE[g.mode].k === 'board') await q('update nous_deux.games set state = $2::jsonb where id = $1', [id, JSON.stringify(initBoard(MODE[g.mode].v, 0, { now: now(), goals: drawGoals() }))]);
   if (isLive(g)) await startLive(g);
@@ -528,6 +542,7 @@ async function liveAction(req, res, u, id, b) {
   // idempotence : une action renvoyée (réseau coupé) n'a jamais d'effet deux fois
   if (Math.random() < 0.02) await q('delete from nous_deux.actions_done where created_at < $1', [now() - 86400000]);
   const fresh = await one('insert into nous_deux.actions_done (id, game_id, user_id, created_at) values ($1, $2, $3, $4) on conflict do nothing returning id', [g.id + ':' + aid, id, u.id, now()]);
+  if (b.type === 'answer') await track('first_action', { userId: u.id, mode: g.mode, gameId: id, id: `first:${id}:${u.id}` });
   if (!fresh) return json(res, 200, await gameView(await loadGame(id), u));
   const seen = seenOf(pl);
   const out = await mutateLive(id, st => {
@@ -700,6 +715,7 @@ async function boardMove(req, res, u, id, b) {
   if (g.status !== 'play' || !g.state) fail(409, 'La partie n\'est pas en cours.');
   const r = applyMove(tickBoard(g.state, now()), p, { ...b, now: now(), rand: Math.random() }, g.secret);
   if (r.error) fail(400, r.error);
+  if (b.action !== 'option') await track('first_action', { userId: u.id, mode: g.mode, gameId: id, id: `first:${id}:${u.id}` });
   // l'ordre des coups est garanti : si quelqu'un a joué entre-temps, on refuse et l'écran se met à jour
   const ok = await one(`update nous_deux.games set state = $2::jsonb, secret = case when $4::boolean then $5 else secret end, updated_at = $6
      where id = $1 and (state->>'seq')::int = $3 returning id`,
@@ -822,6 +838,7 @@ async function rematch(req, res, u, id) {
   if (board) await q('update nous_deux.games set state = $2::jsonb where id = $1', [nid, JSON.stringify(initBoard(MODE[g.mode].v, 0, { now: now(), goals: drawGoals() }))]);
   if (isLive(g)) await startLive(await loadGame(nid));
   for (const p of pl) if (p.id !== u.id) await notify(p.id, 'invite', `${u.prenom} propose une revanche`, MODE[g.mode].t, nid, u.id);
+  await track('rematch', { userId: u.id, mode: g.mode, gameId: id, id: 'rematch:' + id });
   json(res, 201, { id: nid });
 }
 
@@ -948,7 +965,7 @@ async function searchUsers(req, res, u, qtext) {
   if (t.length < 2) return json(res, 200, { users: [] });
   const like = t.replace(/[%_\\]/g, m => '\\' + m) + '%';
   const rows = await all(
-    `select u.pseudo, u.prenom,
+    `select u.id, u.pseudo, u.prenom,
             exists (select 1 from nous_deux.players a join nous_deux.players b on b.game_id = a.game_id where a.user_id = $1 and b.user_id = u.id) as known
      from nous_deux.users u
      where u.role <> 'admin' and u.banned_at is null and u.id <> $1
@@ -956,7 +973,8 @@ async function searchUsers(req, res, u, qtext) {
             or lower(u.pseudo) like $3)
      order by (lower(u.pseudo) = $4) desc, known desc, (lower(u.pseudo) like $2) desc, length(u.pseudo) limit 10`,
     [u.id, like, '%' + like, t]);
-  json(res, 200, { users: rows.map(r => ({ pseudo: r.pseudo, prenom: r.prenom, known: !!r.known })) }); // ni email ni identifiant interne
+  const block = await blockedIds(u.id);
+  json(res, 200, { users: rows.filter(r => !block.has(r.id)).map(r => ({ pseudo: r.pseudo, prenom: r.prenom, known: !!r.known })) }); // ni email ni identifiant interne
 }
 
 async function inviteUser(req, res, u, id, b) {
@@ -968,6 +986,7 @@ async function inviteUser(req, res, u, id, b) {
   const to = await one(`select id, prenom, pseudo from nous_deux.users where lower(pseudo) = $1 and role <> 'admin' and banned_at is null`, [pseudo]);
   if (!to) fail(404, 'Aucun joueur avec ce pseudo.');
   if (to.id === u.id) fail(400, 'Tu ne peux pas t\'inviter toi-même.');
+  if (await isBlocked(u.id, to.id)) fail(404, 'Aucun joueur avec ce pseudo.');
   if (await one('select 1 from nous_deux.players where game_id = $1 and user_id = $2', [id, to.id])) fail(409, `@${to.pseudo} est déjà dans la partie.`);
   await q(`insert into nous_deux.invites (id, game_id, from_user, to_user, status, created_at) values ($1, $2, $3, $4, 'pending', $5)
            on conflict (game_id, to_user) do update set status = 'pending', created_at = excluded.created_at, answered_at = null`,
@@ -1083,12 +1102,15 @@ async function joinGame(req, res, u, id) {
     if (g.status === 'done') fail(409, 'Cette partie est terminée.', 'finished');
     const max = seatsOf(g);
     if (g.status !== 'lobby') fail(409, 'Cette partie a déjà commencé sans toi.', 'started');
+    const block = await blockedIds(u.id);
+    if ((await loadPlayers(id)).some(p => block.has(p.id))) fail(403, 'Tu ne peux pas rejoindre cette partie.', 'blocked');
     // insertion conditionnelle : deux arrivées simultanées ne peuvent pas dépasser la limite
     const r = await one(
       `insert into nous_deux.players (game_id, user_id, name, joined_at, last_seen)
        select $1, $2, $3, $4, $4 where (select count(*) from nous_deux.players where game_id = $1) < $5
        on conflict do nothing returning user_id`, [id, u.id, u.prenom, now(), max]);
     if (!r) fail(409, `Cette partie est déjà complète (${max} joueurs).`, 'full');
+    await track('game_join', { userId: u.id, mode: g.mode, gameId: id, id: `join:${id}:${u.id}` });
     await q(`update nous_deux.invites set status = 'accepted', answered_at = $3 where game_id = $1 and to_user = $2 and status = 'pending'`, [id, u.id, now()]);
     await touch(id);
     const { n: cnt } = await one('select count(*)::int as n from nous_deux.players where game_id = $1', [id]);
@@ -1245,6 +1267,7 @@ async function cancelGame(req, res, u, id) {
   const ok = await one(`delete from nous_deux.games where id = $1 and status = 'lobby' and (select count(*) from nous_deux.players where game_id = $1) < 2 returning id`, [id]);
   if (!ok) fail(409, 'Quelqu\'un vient de rejoindre la partie : elle ne peut plus être annulée.');
   await q('delete from nous_deux.notifications where game_id = $1', [id]);
+  await track('game_cancel', { userId: u.id, mode: g.mode, gameId: id, id: 'cancel:' + id });
   json(res, 200, { ok: true });
 }
 
@@ -1332,6 +1355,8 @@ export default async function handler(req, res) {
       await q('update nous_deux.games set host_name = $2 where host = $1', [u.id, row.prenom]);
       return json(res, 200, { user: publicUser(toUser(row)) });
     }
+    if (roleOf(u) !== 'admin' || !path.startsWith('/admin/')) { if ((await userRoutes({ method, path, b, u, res, url, json, fail, str, limit, notify })) !== false) return; }
+    if (path.startsWith('/admin/')) { await needAdmin(req); if ((await adminRoutes({ method, path, b, admin: u.id, res, url, json, fail, str, notify })) !== false) return; }
     if (method === 'GET' && path === '/games/mine') return await myGames(req, res, u);
     if (method === 'GET' && path === '/users/search') return await searchUsers(req, res, u, url.searchParams.get('q'));
     if (method === 'GET' && path === '/invites') return await myInvites(req, res, u);
@@ -1394,6 +1419,8 @@ export default async function handler(req, res) {
   } catch (e) {
     if (e instanceof HttpError) return json(res, e.status, { error: e.message, ...(e.code ? { code: e.code } : {}) });
     console.error(e);
+    if (!(e.status >= 500 && e.status < 600 && e.message)) track('error', { data: { path: String(req.url || '').split('?')[0].slice(0, 80), msg: String(e.message || '').slice(0, 120) } }).catch(() => {});
+    if (e.status === 503 || e.status === 502) return json(res, e.status, { error: e.message });
     // base injoignable ou mal configurée : message clair au lieu d'une erreur générique
     const dbDown = ['ENOTFOUND', 'ECONNREFUSED', 'ETIMEDOUT', 'ECONNRESET', '28P01', '28000', '3D000', 'XX000'].includes(e.code) || /DATABASE_URL|connect|timeout|tenant|password authentication/i.test(e.message || '');
     if (dbDown) return json(res, 503, { error: 'Service momentanément indisponible (base de données). Réessaie dans un instant.' });

@@ -181,10 +181,11 @@ function FlagOpen({ L, it, r, players, me, others, act, busy, now, top, scoreBar
     </div>
   );
 }
-function FlagReveal({ res, players, me }) {
+function FlagReveal({ res, players, me, crowd }) {
   const c = res.court || { votes: {} };
   return (
     <div className="lv-nv-rows" role="status">
+      {crowd && <p className="small lv-center">Les autres joueurs ({crowd.total} votes) : 💚 {Math.round(100 * crowd.G / crowd.total)} % · 🚩 {Math.round(100 * crowd.R / crowd.total)} % · 🤷 {Math.round(100 * crowd.D / crowd.total)} %</p>}
       {players.map(p => (
         <Row key={p.id} p={p} points={res.per?.[p.id]}>
           <span><b>{p.id === me.id ? 'Toi' : p.name}</b> : {FLAG[c.votes?.[p.id]] || 'pas de vote'}{c.devil === p.id ? ' · 😈' : ''}</span>

@@ -2,10 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { MODES, pickQs, isAdult } from '../../shared/content.js';
 import AgeGate from '../components/AgeGate.jsx';
 import InviteFlow, { InvitesInbox } from '../components/Invite.jsx';
-import { api, ART, META, normId, greet, store, useToast, Icon, GameIcon } from '../lib.jsx';
+import { api, ART, META, normId, greet, store, useToast, Icon, GameIcon, artOf } from '../lib.jsx';
+import { MODE } from '../../shared/content.js';
+import { track } from '../components/Social.jsx';
 
 // Accueil du joueur : guide en 3 étapes, cartes de jeux à faire glisser, rejoindre avec un code.
 export default function Home({ me, setMe, onOpen, goGames, goFind }) {
+  const [recs, setRecs] = useState(null);
+  useEffect(() => { api('/recommendations').then(d => { setRecs(d.recs); d.recs.forEach(r => track('rec_shown', r.mode)); }).catch(() => setRecs([])); }, []);
   const [live, setLive] = useState(null);
   useEffect(() => { const f = () => api('/lobby').then(d => setLive(d.open.length)).catch(() => {}); f(); const t = setInterval(f, 15000); return () => clearInterval(t); }, []);
   const toast = useToast();
@@ -54,6 +58,17 @@ export default function Home({ me, setMe, onOpen, goGames, goFind }) {
       </section>
 
       <InvitesInbox onOpen={onOpen} />
+      {recs?.length > 0 && (
+        <section className="recs">
+          <h2 className="sect">Pour toi</h2>
+          <div className="rec-list">{recs.map(r => (
+            <button key={r.mode} className="rec-item" onClick={() => { track('rec_click', r.mode); play(r.mode); }}>
+              <span className="mini-ic" style={{ background: artOf(r.mode) }}><GameIcon mode={r.mode} /></span>
+              <span><b>{MODE[r.mode]?.t}</b><small>{r.why}</small></span>
+            </button>
+          ))}</div>
+        </section>
+      )}
       <section className="invite-cta">
         <div><h2 className="h3">Inviter quelqu'un à jouer</h2><p>Par son pseudo ou par un lien. Tu choisis le jeu, ou vous le choisissez ensemble.</p></div>
         <button className="btn light" onClick={() => setInviting(true)}><Icon.users />Inviter à jouer</button>
