@@ -17,6 +17,8 @@ import { pushReady, publicKey, saveSub, removeSub, sendPush } from '../lib/push.
 import { duoRoutes } from '../lib/duo.js';
 import { labUserRoutes, labAdminRoutes } from '../lib/lab.js';
 import { nudgeList, nudgeSend, mailStop } from '../lib/nudge.js';
+import { walletRoutes, verifyReturn } from '../lib/wallet.js';
+import { financeAdminRoutes } from '../lib/finance-admin.js';
 import { track, userRoutes, adminRoutes, dailyJob, blockedIds, isBlocked, applyContent, countFlagVotes, flagCrowd } from '../lib/intel.js';
 
 class HttpError extends Error { constructor(status, msg, code) { super(msg); this.status = status; this.code = code; } }
@@ -1448,6 +1450,12 @@ export default async function handler(req, res) {
     if (method === 'GET' && path === '/auth/verify') return await verify(req, res, url.searchParams);
     if (method === 'GET' && (mm = path.match(/^\/games\/(ND-[A-Z0-9]{5})\/preview$/))) { await limit('preview:' + ip(req), 60, 60); return await preview(req, res, mm[1]); }
     // tâche quotidienne lancée par Vercel Cron (protégée par CRON_SECRET)
+    // retour du navigateur depuis MonCash : on vérifie chez MonCash (jamais sur la seule foi de l'URL), puis on renvoie vers le wallet
+    if (method === 'GET' && path === '/moncash/return') {
+      let to = '/wallet?depot=echec';
+      try { const r = await verifyReturn(url.searchParams.get('transactionId') || url.searchParams.get('transaction_id')); to = `/wallet?depot=${r.status === 'CONFIRMED' ? 'ok' : r.status === 'REVIEW' ? 'revue' : 'attente'}`; } catch (e) { to = `/wallet?depot=${e.status === 404 || e.status === 400 ? 'inconnu' : 'attente'}`; }
+      res.statusCode = 302; res.setHeader('Location', to); res.setHeader('Cache-Control', 'no-store'); return res.end();
+    }
     // désabonnement des rappels (lien signé dans l'e-mail, sans connexion)
     if (method === 'GET' && path === '/mail/stop') {
       const ok = await mailStop(url.searchParams.get('u'), url.searchParams.get('t'));
@@ -1486,9 +1494,12 @@ export default async function handler(req, res) {
       await q('update nous_deux.games set host_name = $2 where host = $1', [u.id, row.prenom]);
       return json(res, 200, { user: publicUser(toUser(row)) });
     }
+    if (path === '/wallet' || path.startsWith('/wallet/')) { if ((await walletRoutes({ method, path, b, u, res, json, url })) !== false) return; }
     if (roleOf(u) !== 'admin' && path.startsWith('/me/experiments')) { if ((await labUserRoutes({ method, path, b, u, res, json })) !== false) return; }
     if (roleOf(u) !== 'admin' && (path.startsWith('/duo/') || path === '/me/weekly')) { if ((await duoRoutes({ method, path, b, u, res, json, fail, str })) !== false) return; }
     if (roleOf(u) !== 'admin' || !path.startsWith('/admin/')) { if ((await userRoutes({ method, path, b, u, res, url, json, fail, str, limit, notify })) !== false) return; }
+    // administration par rôles (propriétaire et équipe) : chaque route vérifie sa permission
+    if (path.startsWith('/admin/') && (roleOf(u) === 'admin' || u.adminRole)) { if ((await financeAdminRoutes({ method, path, b, u, res, json, url })) !== false) return; }
     if (path.startsWith('/admin/mail/nudge')) {
       await needAdmin(req);
       if (method === 'GET') { const list = await nudgeList(baseUrl(req)); return json(res, 200, { ready: mailReady(), list }); }
@@ -1559,6 +1570,8 @@ export default async function handler(req, res) {
     fail(404, 'Route inconnue.');
   } catch (e) {
     if (e instanceof HttpError) return json(res, e.status, { error: e.message, ...(e.code ? { code: e.code } : {}) });
+    // erreurs métier des modules (wallet, tournois…) : message clair, jamais de détail technique
+    if (e.status >= 400 && e.status < 500 && e.message) return json(res, e.status, { error: e.message, ...(e.code ? { code: e.code } : {}) });
     console.error(e);
     if (!(e.status >= 500 && e.status < 600 && e.message)) track('error', { data: { path: String(req.url || '').split('?')[0].slice(0, 80), msg: String(e.message || '').slice(0, 120) } }).catch(() => {});
     if (e.status === 503 || e.status === 502) return json(res, e.status, { error: e.message });
