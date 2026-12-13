@@ -454,6 +454,11 @@ export function AdminGameState({ x }) {
                 {Object.entries(st.says || {}).filter(([k]) => k.startsWith(r + ':')).map(([k, t]) => <li key={k}><b>{name(k.split(':')[1])}</b><span className="av-val"><span><small>message</small> {t}</span></span></li>)}
                 {Object.entries(st.reactions || {}).filter(([k]) => k.startsWith(r + ':')).map(([k, e]) => <li key={k}><b>{name(k.split(':')[1])}</b><span className="av-val"><span><small>réaction</small> {e}</span></span></li>)}
                 {!ans.length && <li className="small muted">Aucune réponse.</li>}
+                {res?.done && Object.entries(res.done).map(([d, x]) => {
+                  const kind = res.tv?.kind === 'action' && !res.tv?.card ? 'photo' : 'réponse';
+                  return <li key={'out' + d} className={'round-out ' + (!x.answer ? 'ko' : x.answer.pass ? '' : x.ok ? 'ok' : 'ko')}><b>{name(d)}</b><span>{!x.answer ? `⏱ n'a pas envoyé de ${kind} à temps : rien n'a été partagé pour ce défi` : x.answer.pass ? 'a passé ce défi (aucune ' + kind + ' envoyée)' : x.ok ? `défi validé ✓${x.answer.media ? ' · photo envoyée' : ''}` : `défi non validé${x.answer.media ? ' · photo envoyée' : ''}`}</span></li>;
+                })}
+                {res && !res.done && st.players.filter(pid => !ans.some(a => a.uid === pid)).map(pid => <li key={'none' + pid} className="round-out"><b>{name(pid)}</b><span>⏱ aucune réponse pendant cette manche</span></li>)}
               </ul>
             </details>
           );

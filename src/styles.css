@@ -1644,3 +1644,5 @@ html[data-theme='dark'] { color-scheme: dark; }
 .nudge-peek ul { margin: 0; padding-left: 18px; }
 .nudge-peek .peek-games li { display: list-item; padding: 2px 0; background: none; border-radius: 0; }
 .nudge .row { justify-content: flex-start; }
+.admin-log li.round-out { background: var(--warm-bg); font-size: 13.5px; }
+.admin-log li.round-out.ok { background: var(--ok-bg); } .admin-log li.round-out.ko { background: var(--ko-bg); }
