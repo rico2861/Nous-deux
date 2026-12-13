@@ -5,7 +5,7 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 
 delete process.env.DATABASE_URL;
-for (const k of ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS', 'ANTHROPIC_API_KEY', 'VERCEL']) delete process.env[k];
+for (const k of ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS', 'VERCEL']) delete process.env[k];
 process.env.ADMIN_EMAIL = 'admin@test.local';
 process.env.ADMIN_PASSWORD = 'MotDePasseAdmin2026';
 
@@ -90,7 +90,8 @@ test('profil progressif : question facultative, réponse, modification, effaceme
   let d = (await call('ADM', `/admin/users/${me.A.id}/dossier`)).d;
   d = (await call('ADM', `/admin/users/${me.A.id}/dossier`)).d;
   assert.equal(d.profile.answers.defis.value, 'Intellectuels');
-  assert.equal((await call('ADM', `/admin/users/${me.A.id}/ai`, { question: 'Résume' })).s, 503, 'IA non configurée dans les tests');
+  const pa = await call('ADM', `/admin/users/${me.A.id}/ai`, { question: 'Résume' });
+  assert.equal(pa.s, 200, 'IA intégrée : aucune clé nécessaire'); assert.match(pa.d.text, /intellectuels/i, 'le portrait reprend ses déclarations');
   assert.ok(d.access.length >= 2, 'chaque consultation est journalisée');
   const recs = (await call('A', '/recommendations')).d.recs;
   assert.ok(recs.length && recs.every(r => r.why), 'recommandations justifiées');
@@ -126,7 +127,9 @@ test('statistiques réelles des jeux, entonnoir, avis, alertes, niveau et troph�
   const lv = (await call('A', '/users/' + me.A.pseudo)).d.user;
   assert.equal(lv.completed, 1); assert.ok(lv.trophies.some(t => t.id === 'first'), 'trophée « Première partie »');
   assert.equal((await call('ADM', '/admin/reports/daily')).d.report.totals.terminees >= 1, true);
-  assert.equal((await call('ADM', '/admin/ai/ask', { question: 'Quels jeux marchent ?' })).s, 503);
+  const ask = await call('ADM', '/admin/ai/ask', { question: 'Quels jeux sont les plus joués et que faire ?' });
+  assert.equal(ask.s, 200); assert.match(ask.d.text, /les plus joués/); assert.match(ask.d.text, /recommande/);
+  assert.ok((await call('ADM', '/admin/reports/daily?force=1')).d.report.text.includes('Ce qui s\'est passé'), 'briefing rédigé sans service extérieur');
 });
 
 test('éditeur de questions : une question ajoutée est tirée, une question retirée ne l\'est plus', async () => {
@@ -164,9 +167,11 @@ test('résultats : chaque manche du Morpion gardée, vainqueur, face-à-face, st
   assert.equal(prof.results.win, before[winnerW].win + 1); assert.ok(prof.h2h.loss >= 1);
 });
 
-test('cron quotidien protégé et IA du dossier indisponible sans clé', async () => {
+test('cron quotidien protégé ; portrait et connexion produits par l\'IA intégrée', async () => {
   assert.equal((await call(null, '/cron/daily')).s, 401);
-  for (const k of ['summary', 'connect']) assert.equal((await call('ADM', `/admin/users/${me.A.id}/${k}`)).s, 503);
+  const sm = (await call('ADM', `/admin/users/${me.A.id}/summary?force=1`)).d, cn = (await call('ADM', `/admin/users/${me.A.id}/connect?force=1`)).d;
+  assert.match(sm.text, /Portrait de Richo/); assert.match(sm.text, /Observé dans ses parties/); assert.match(sm.text, /confiance/);
+  assert.match(cn.text, /connexion authentique/); assert.match(cn.text, /Jeux Nous Deux à lui proposer/); assert.match(cn.text, /manipuler/);
   assert.equal((await call('A', `/admin/users/${me.A.id}/summary`)).s, 403);
 });
 

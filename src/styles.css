@@ -1625,3 +1625,11 @@ html[data-theme='dark'] { color-scheme: dark; }
 .duo-list .mini-ic svg { width: 20px; height: 20px; }
 .fc-chart .fc-start::before { content: 'prévision'; position: absolute; left: -2px; top: -4px; bottom: 0; border-left: 2px dashed var(--line); padding-left: 4px; font-size: 10px; font-weight: 800; color: var(--mute); white-space: nowrap; }
 .fc-chart span:last-child small { left: auto; right: 0; transform: none; }
+/* texte du moteur intégré */
+.ai-text.rich { white-space: normal; display: grid; gap: 3px; }
+.ai-text.rich h4 { font-size: 16px; font-weight: 900; margin: 0 0 2px; }
+.ai-text.rich h5 { font-size: 13px; font-weight: 900; text-transform: uppercase; letter-spacing: .04em; color: var(--rose); margin: 6px 0 0; }
+.ai-text.rich p { margin: 0; }
+.ai-text.rich .li { padding-left: 16px; position: relative; } .ai-text.rich .li::before { content: '•'; position: absolute; left: 4px; color: var(--rose); font-weight: 900; }
+.ai-text.rich .num { margin-top: 4px; } .ai-text.rich .sub { padding-left: 18px; color: var(--mute); font-size: 14px; }
+.ai-text.rich .gap { height: 6px; }

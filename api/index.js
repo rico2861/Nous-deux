@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { q, one, all, hit, db } from '../lib/db.js';
 import { currentUser, setSession, clearSession, publicUser, roleOf, adminEmail, adminConfigured, toUser } from '../lib/auth.js';
 import { sendMail, templates, mailReady } from '../lib/mail.js';
-import { analyze, aiReady } from '../lib/ai.js';
+import { analyzeGame } from '../lib/brain.js';
 import { MODE, compute, titleFor, validAnswer, pickQs, isAdult, isDuel, duelVariant, canCustom, twoOnly, seatsOf, itemOf, roundQ } from '../shared/content.js';
 import { initBoard, applyMove, publicBoard, tickBoard, drawGoals } from '../shared/boards.js';
 import { generate, itemKey, qkey, seenKeysOf, COUNT, LIVE_FINAL, LIVE_GEN } from '../shared/gen.js';
@@ -278,7 +278,7 @@ async function gameView(g, u) {
   // jeux en direct : la bonne réponse (énigmes) reste au serveur jusqu'à la fin de la partie
   if (live && state.phase !== 'results' && Array.isArray(pub.qs)) pub.qs = pub.qs.map(it => (it && typeof it === 'object' && 'ok' in it ? (({ ok, ...x }) => x)(it) : it));
   return {
-    game: pub, players, analysis: an && { by: an.by_user, at: an.created_at, data: an.data }, member: true, ai: aiReady(), mail: mailReady(),
+    game: pub, players, analysis: an && { by: an.by_user, at: an.created_at, data: an.data }, member: true, ai: true, mail: mailReady(),
     ...(live ? { live: { ...liveView(state, u.id), ...(state.phase === 'results' ? { stats: liveStats(state), record: await liveRecord(g, state), title: LIVE_RULES[state.game].title?.(state.score.total, state) } : {}) }, serverNow: now() } : {}),
     ...(MODE[g.mode].k === 'q25' ? { q25: await q25View(g, u, isAdmin) } : {}),
     ...(g.mode === 'flag' && live ? { crowd: await flagCrowd(g) } : {}),
@@ -1225,12 +1225,11 @@ async function invite(req, res, u, id, b) {
 }
 
 async function runAnalysis(req, res, u, id) {
-  if (!aiReady()) fail(503, 'L\'analyse intelligente n\'est pas configurée sur le serveur.');
   const g = await loadGame(id), pl = await loadPlayers(id);
   if (!pl.some(p => p.id === u.id)) fail(403, 'Tu ne fais pas partie de cette partie.');
   if (pl.length < 2) fail(409, 'Il faut au moins deux joueurs.');
   await limit('ai:' + id, 4, 3600, 'Analyse déjà demandée plusieurs fois. Réessaie dans une heure.');
-  const data = await analyze(g, pl);
+  const data = analyzeGame(g, pl);
   const at = now();
   await touch(id);
   await q(`insert into nous_deux.analyses (game_id, by_user, data, created_at) values ($1, $2, $3::jsonb, $4)
@@ -1362,7 +1361,7 @@ export default async function handler(req, res) {
       // toujours 200 : la page reste lisible pour diagnostiquer (aucun secret n'est affiché)
       if (error) console.error('[health]', code, error); // le détail reste dans les journaux Vercel
       const hint = !error ? undefined : /allow_list|EADDRNOTALLOWED/i.test(error) ? 'network_restrictions' : /DATABASE_URL/.test(error) ? 'missing_database_url' : /password|28P01/i.test(error) ? 'bad_credentials' : 'unreachable';
-      return json(res, 200, { ok: database, database, ms: Date.now() - t0, mail: mailReady(), storage: storageReady(), ai: aiReady(), push: pushReady(), admin: adminConfigured(), jwt: (process.env.JWT_SECRET || '').length >= 32, app_url: !!process.env.APP_URL, ...(hint ? { hint } : {}) });
+      return json(res, 200, { ok: database, database, ms: Date.now() - t0, mail: mailReady(), storage: storageReady(), ai: true, push: pushReady(), admin: adminConfigured(), jwt: (process.env.JWT_SECRET || '').length >= 32, app_url: !!process.env.APP_URL, ...(hint ? { hint } : {}) });
     }
     if (method === 'GET' && path === '/push/key') return json(res, 200, { key: pushReady() ? publicKey() : null });
     if (method === 'POST' && path === '/auth/register') return await register(req, res, b);

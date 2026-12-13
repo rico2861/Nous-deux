@@ -12,6 +12,22 @@ const fmt = t => (t ? new Date(t).toLocaleString('fr-FR', { day: 'numeric', mont
 const evo = g => (g.prev == null ? '' : g.prev === 0 ? (g.created ? 'nouveau' : '—') : (g.created >= g.prev ? '+' : '') + Math.round(100 * (g.created - g.prev) / g.prev) + ' %');
 const Mini = ({ mode }) => <span className="mini-ic" style={{ background: artOf(mode) }}><GameIcon mode={mode} /></span>;
 
+// texte du moteur intégré : titres en gras, puces et étapes numérotées mises en forme
+function Rich({ text }) {
+  const lines = String(text || '').split('\n');
+  return (
+    <div className="ai-text rich">{lines.map((l, i) => {
+      const next = lines[i + 1] || '';
+      if (!l.trim()) return <div key={i} className="gap" />;
+      if (/^• /.test(l)) return <p key={i} className="li">{l.slice(2)}</p>;
+      if (/^\d+\. /.test(l)) return <p key={i} className="num"><b>{l}</b></p>;
+      if (/^ {3}/.test(l)) return <p key={i} className="sub">{l.trim()}</p>;
+      if (i === 0 && l.length < 80) return <h4 key={i}>{l}</h4>;
+      if (l.length < 70 && !/[.?!»]$/.test(l) && (/^(• |\d+\. )/.test(next) || !next.trim() === false)) return <h5 key={i}>{l}</h5>;
+      return <p key={i}>{l}</p>;
+    })}</div>
+  );
+}
 function Bars({ rows, max }) {
   const m = Math.max(1, max ?? Math.max(...rows.map(r => r[1])));
   return <div className="bars">{rows.map(([l, v, sub]) => <div key={l}><span title={l}>{l}</span><i><b style={{ width: (100 * v / m) + '%' }} /></i><span>{v}{sub ? <small> {sub}</small> : null}</span></div>)}</div>;
@@ -109,7 +125,7 @@ function SystemHealth({ s }) {
         <div className="kpi"><b>{s.lastEvent ? fmt(s.lastEvent) : '—'}</b><span>dernier événement reçu</span></div>
         <div className={'kpi' + (s.errors24h ? ' warn' : '')}><b>{s.errors24h} · {s.errors7d}</b><span>erreurs serveur 24 h · 7 j</span></div>
         <div className="kpi"><b>{s.stalledGames}</b><span>parties bloquées (sans activité depuis 24 h)</span></div>
-        <div className="kpi"><b>{s.ai ? `${s.aiCalls30d} appels` : 'non configurée'}</b><span>IA · 30 j · {s.aiTokens30d} jetons · {s.aiFailures30d} échecs</span></div>
+        <div className="kpi"><b>{s.brain30d} analyses</b><span>IA intégrée · 30 j · aucun service extérieur</span></div>
         <div className={'kpi' + (s.clientErrors24h ? ' warn' : '')}><b>{s.clientErrors24h}</b><span>erreurs navigateur 24 h</span></div>
         <div className="kpi"><b>≈ {s.polls24h}</b><span>lectures de suivi 24 h{s.polledGames24h ? ` · ≈ ${Math.round(s.polls24h / Math.max(1, s.polledGames24h))} par partie` : ''}{s.polls24h ? ` · ${Math.round(100 * s.pollSame24h * 50 / s.polls24h)} % légères` : ''}</span></div>
       </div>
@@ -126,8 +142,8 @@ function Briefing() {
   if (!r) return null;
   return (
     <section className="card briefing">
-      <div className="card-head"><h2 className="h3">✨ Briefing de l'IA · {r.key}</h2><span className="small">{fmt(r.at)}</span></div>
-      {r.text ? <div className="ai-text">{r.text}</div> : <p className="small">{r.aiError || 'IA non configurée : voici les chiffres du jour.'} {r.totals.parties} parties, {r.totals.terminees} terminées, {r.totals.joueurs} joueurs actifs.</p>}
+      <div className="card-head"><h2 className="h3">✨ Briefing du jour · {r.key}</h2><span className="small">{fmt(r.at)}</span></div>
+      {r.text ? <Rich text={r.text} /> : <p className="small">{r.totals.parties} parties, {r.totals.terminees} terminées, {r.totals.joueurs} joueurs actifs.</p>}
     </section>
   );
 }
@@ -168,7 +184,7 @@ export function AiCenter() {
               <div><h3 className="sect">En progression / en recul</h3><ul className="small">{r.rising.map(g => <li key={g.title}>↗ {g.title} : {g.n} (avant {g.prev})</li>)}{r.falling.map(g => <li key={g.title}>↘ {g.title} : {g.n} (avant {g.prev})</li>)}{!r.rising.length && !r.falling.length && <li>Pas d'évolution notable.</li>}</ul></div>
             </div>
             {r.alerts.length > 0 && <ul className="alerts">{r.alerts.map((x, i) => <li key={i} className={x.level}>{x.text}</li>)}</ul>}
-            {r.text ? <div className="ai-text">{r.text}</div> : <p className="small">{r.aiError || 'Synthèse IA indisponible (IA non configurée) : les chiffres ci-dessus restent exacts.'}</p>}
+            {r.text && <Rich text={r.text} />}
           </div>
         )}
       </section>
@@ -177,7 +193,7 @@ export function AiCenter() {
         <p className="muted">L'IA ne voit que des chiffres agrégés (aucune donnée personnelle). Elle cite les données utilisées, donne son niveau de confiance et dit quand il n'y a pas assez de données.</p>
         <form className="join" onSubmit={ask}><input className="field" maxLength={600} value={q} onChange={e => setQ(e.target.value)} placeholder="Ex : Pourquoi les joueurs quittent-ils certaines parties ?" aria-label="Ta question" /><button className="btn" disabled={busy || !q.trim()}>{busy ? 'Analyse…' : 'Demander'}</button></form>
         <div className="chips wrap" style={{ marginTop: 8 }}>{IDEAS.map(x => <button key={x} className="chip" onClick={() => setQ(x)}>{x}</button>)}</div>
-        {hist.map((h, i) => <div key={i} className="ai-qa"><p className="small">{fmt(h.at)}</p><b>{h.question}</b><div className="ai-text">{h.text}</div></div>)}
+        {hist.map((h, i) => <div key={i} className="ai-qa"><p className="small">{fmt(h.at)}</p><b>{h.question}</b><Rich text={h.text} /></div>)}
       </section>
     </div>
   );
@@ -310,7 +326,7 @@ function AutoAi({ id, kind, title, manual }) {
   return (
     <div className="ai-auto">
       <div className="card-head"><h3 className="sect">{title}</h3>{d !== undefined && d !== null && <button className="link sm" onClick={() => load(true)}>Régénérer</button>}</div>
-      {d === undefined ? <button className="btn sm" onClick={() => load()}>Proposer des idées</button> : d === null ? <div className="skeleton short" /> : d === false ? <p className="small">{err}</p> : <><div className="ai-text">{d.text}</div><small className="muted">Sources : {d.sources.declared} réponse(s) déclarée(s), {d.sources.games} partie(s){d.at ? ` · ${fmt(d.at)}` : ''}.</small></>}
+      {d === undefined ? <button className="btn sm" onClick={() => load()}>Proposer des idées</button> : d === null ? <div className="skeleton short" /> : d === false ? <p className="small">{err}</p> : <><Rich text={d.text} /><small className="muted">Sources : {d.sources.declared} réponse(s) déclarée(s), {d.sources.games} partie(s){d.at ? ` · ${fmt(d.at)}` : ''}.</small></>}
     </div>
   );
 }
@@ -357,13 +373,13 @@ export function Dossier({ id }) {
             <p className="small">Uniquement ce que {d.user.prenom} a choisi de partager · complété à {d.profile.completion.pct} %.</p>
             {bySec.length ? bySec.map(([l, list]) => <div key={l}><h3 className="sect">{l}</h3><ul className="small">{list.map(([k, a]) => <li key={k}>{profileQ(k)?.q} → <b>{a.value}</b> <span className="muted">({new Date(a.at).toLocaleDateString('fr-FR')})</span></li>)}</ul></div>) : <p className="muted">Aucune réponse pour l'instant.</p>}
             {d.profile.history.length > 0 && <details><summary className="small">Évolution des réponses ({d.profile.history.length})</summary><ul className="small">{d.profile.history.map((h, i) => <li key={i}>{fmt(h.at)} · {profileQ(h.key)?.q} → {h.value}</li>)}</ul></details>}
-            <AutoAi id={id} kind="summary" title="Portrait par l'IA" />
+            <AutoAi id={id} kind="summary" title="Portrait" />
             <AutoAi id={id} kind="connect" title="Créer une connexion authentique" manual />
             <h3 className="sect">Assistant IA</h3>
             <p className="small">L'IA s'appuie seulement sur ces déclarations et ces statistiques, cite ses sources et dit quand elle ne sait pas. Chaque question est enregistrée dans le journal d'accès.</p>
             <form className="join" onSubmit={ask}><input className="field" maxLength={400} value={q} onChange={e => setQ(e.target.value)} placeholder="Ex : Résume ce joueur. Quels jeux lui proposer ?" /><button className="btn" disabled={busy || !q.trim()}>{busy ? '…' : 'Demander'}</button></form>
             <div className="chips wrap" style={{ marginTop: 8 }}>{['Résume-moi cette personne.', 'Qu\'est-ce qu\'elle aime ?', 'Quelles informations restent inconnues ?', 'Quels jeux pourrait-on lui proposer ?', 'Qu\'est-ce qui a changé dans son profil ?'].map(x => <button key={x} className="chip" onClick={() => setQ(x)}>{x}</button>)}</div>
-            {answers.map((a, i) => <div key={i} className="ai-qa"><b>{a.q}</b><div className="ai-text">{a.text}</div><small className="muted">Sources : {a.sources.declared} réponse{a.sources.declared > 1 ? 's' : ''} déclarée{a.sources.declared > 1 ? 's' : ''}, {a.sources.games} partie{a.sources.games > 1 ? 's' : ''}.</small></div>)}
+            {answers.map((a, i) => <div key={i} className="ai-qa"><b>{a.q}</b><Rich text={a.text} /><small className="muted">Sources : {a.sources.declared} réponse{a.sources.declared > 1 ? 's' : ''} déclarée{a.sources.declared > 1 ? 's' : ''}, {a.sources.games} partie{a.sources.games > 1 ? 's' : ''}.</small></div>)}
           </>
         )}
       </section>

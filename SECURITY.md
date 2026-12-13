@@ -59,7 +59,7 @@ Il sert de référence pour l'équipe et pour toute personne qui audite le proje
 
 ## 7. Secrets
 
-- Tous les secrets (base, sessions, emails, R2, Resend, Claude) sont des variables d'environnement Vercel. Le fichier `.env` est exclu de Git.
+- Tous les secrets (base, sessions, emails, R2, Resend, tâche quotidienne) sont des variables d'environnement Vercel. Le fichier `.env` est exclu de Git.
 - Tout secret écrit dans un message, une capture ou un ticket doit être considéré comme exposé et **changé** (régénéré) immédiatement.
 
 ## 8. Vérifier

@@ -9,14 +9,14 @@ Jeux de couple en direct : chacun joue sur son téléphone, les réponses se ré
 - pas de confirmation d'email : compte prêt tout de suite, email de bienvenue ; mot de passe oublié par email ;
 - parties avec un code unique (`ND-XXXXX`), lien d'invitation qui fait entrer directement dans la partie, invitation par email ;
 - suivi en direct (rafraîchissement toutes les 1,5 s) ; on ne voit la réponse de l'autre qu'après avoir répondu ;
-- scores (complicité, fidélité, connaissance), analyse intelligente avec l'API Claude (facultatif), résultats envoyés par email ;
+- scores (complicité, fidélité, connaissance), analyse intelligente intégrée (aucun service extérieur), résultats envoyés par email ;
 - un compte administrateur dédié (`ADMIN_EMAIL` + `ADMIN_PASSWORD`) : tableau de bord, recherche, statistiques, toutes les réponses.
 
 ## Technologies
 
 - **Interface :** React 18 + Vite, mobile d'abord (cartes à glisser, barre d'onglets, style application de rencontre)
 - **Serveur :** Node.js (fonction serverless Vercel), Postgres Supabase (`pg`), bcrypt, sessions JWT, nodemailer
-- **Analyse :** API Claude (facultatif)
+- **Analyse :** moteur intégré `lib/brain.js` (portrait, idées de connexion, assistant admin, briefing, analyse de partie)
 
 ## Structure
 
@@ -61,7 +61,7 @@ Sans `DATABASE_URL`, une vraie base Postgres tourne en mémoire (PGlite) : prati
 | `SMTP_USER` | ton adresse Gmail |
 | `SMTP_PASS` | un mot de passe d'application Gmail |
 | `SMTP_FROM` | `Nous deux <ton.adresse@gmail.com>` |
-| `ANTHROPIC_API_KEY` | facultatif, pour l'analyse intelligente |
+| `CRON_SECRET` | longue chaîne aléatoire, protège la tâche quotidienne |
 | `R2_ACCOUNT_ID`, `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | stockage des photos (Cloudflare R2) |
 | `R2_MEDIA_BUCKET` | compartiment **privé** pour les photos ; `R2_PREFIX` (par défaut `nous-deux`) range tout dans un dossier dédié |
 | `RESEND_API_KEY`, `RESEND_FROM` | facultatif : emails via Resend (repli automatique sur SMTP) |
@@ -69,7 +69,7 @@ Sans `DATABASE_URL`, une vraie base Postgres tourne en mémoire (PGlite) : prati
 4. **Deployments > Redeploy** pour prendre en compte les variables.
 5. Connecte-toi sur le site avec `ADMIN_EMAIL` et `ADMIN_PASSWORD` : tu arrives sur le **Tableau de bord**. Les comptes joueurs n'ont jamais accès à l'admin.
 
-Vérification rapide : `https://ton-site/api/health` indique si la base, l'email, l'IA et l'admin sont prêts.
+Vérification rapide : `https://ton-site/api/health` indique si la base, l'email et l'admin sont prêts.
 
 ## Tester l'envoi de photos
 
