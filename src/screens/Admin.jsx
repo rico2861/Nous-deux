@@ -313,10 +313,18 @@ function GamePage({ id, onBack, onUser }) {
         <button key={p.id} className="person-card" onClick={() => onUser(p.id)} title="Ouvrir la fiche">
           <Avatar id={p.id} name={p.name} />
           <span><b>{p.name}{p.id === x.g.host ? ' · hôte' : ''}</b><small className="pseudo">@{p.pseudo}</small><small>{p.email}</small></span>
-          <span className="pc-side">{p.banned && <span className="badge ban">Banni</span>}{N > 0 && <small>{p.answered.length}/{N} réponses</small>}</span>
+          <span className="pc-side">{p.banned && <span className="badge ban">Banni</span>}{x.g.state?.engine === 'live' ? <small>{new Set(Object.keys(x.g.state.ans || {}).filter(k => k.endsWith(':' + p.id)).map(k => k.split(/[~:]/)[0])).size}/{x.g.state.n || N} manches jouées</small> : N > 0 && <small>{p.answered.length}/{N} réponses</small>}</span>
         </button>
       ))}{!x.pl.length && <p className="small">Personne n'a encore rejoint.</p>}</div>
 
+      {x.media?.length > 0 && <>
+        <h3 className="sect">Photos partagées ({x.media.length})</h3>
+        <div className="adm-photos">{x.media.map(md => (
+          <div key={md.id} className="adm-photo">
+            {md.deleted ? <div className="photo-box pending"><span>Photo supprimée</span></div> : <Photo mid={md.id} own name={name(md.by)} />}
+            <small><b>{name(md.by)}</b> · {md.q != null && md.q >= 0 ? `manche ${md.q + 1} · ` : ''}{fmt(Number(md.at))}{md.reported ? ' · signalée' : ''}</small>
+          </div>))}</div>
+      </>}
       <AdminGameState x={x} />
       {x.results?.length > 0 && <>
         <h3 className="sect">Vainqueurs ({x.results.length})</h3>

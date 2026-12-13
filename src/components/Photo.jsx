@@ -60,6 +60,9 @@ export function Photo({ mid, caption, own, name }) {
   const [gone, setGone] = useState(false);
   const [reported, setReported] = useState(false);
   const [big, setBig] = useState(false);
+  const [direct, setDirect] = useState(false); // plan B : l'image passe par le serveur si le lien du stockage ne charge pas
+  const [broken, setBroken] = useState(false);
+  const src = `/api/media/${mid}${direct ? '?direct=1' : ''}`;
   if (!mid || mid === 'pending') return <div className="photo-box pending"><span className="pulse">Envoi de la photo…</span></div>;
   async function del() {
     try { await api(`/media/${mid}/delete`, {}); setGone(true); toast('Photo supprimée'); } catch (x) { toast(x.message, false); }
@@ -70,8 +73,8 @@ export function Photo({ mid, caption, own, name }) {
   return (
     <figure className="photo-box">
       {gone ? <div className="photo-gone">Photo supprimée</div>
-        : <button className="photo-open" onClick={() => setBig(true)} aria-label="Voir la photo en plein écran"><img src={`/api/media/${mid}`} alt={caption ? caption : 'Photo de ' + (name || 'un joueur')} loading="lazy" onError={() => setGone(true)} /></button>}
-      {big && <Lightbox src={`/api/media/${mid}`} caption={caption} alt={caption || 'Photo de ' + (name || 'un joueur')} onClose={() => setBig(false)} />}
+        : <button className="photo-open" onClick={() => setBig(true)} aria-label="Voir la photo en plein écran">{broken ? <span className="photo-gone">Photo indisponible</span> : <img src={src} alt={caption ? caption : 'Photo de ' + (name || 'un joueur')} loading="lazy" onError={() => (direct ? setBroken(true) : setDirect(true))} />}</button>}
+      {big && !broken && <Lightbox src={src} caption={caption} alt={caption || 'Photo de ' + (name || 'un joueur')} onClose={() => setBig(false)} />}
       {(caption || !gone) && <figcaption>
         {caption && <span>{caption}</span>}
         {!gone && (own

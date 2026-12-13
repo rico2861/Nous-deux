@@ -1633,3 +1633,5 @@ html[data-theme='dark'] { color-scheme: dark; }
 .ai-text.rich .li { padding-left: 16px; position: relative; } .ai-text.rich .li::before { content: '•'; position: absolute; left: 4px; color: var(--rose); font-weight: 900; }
 .ai-text.rich .num { margin-top: 4px; } .ai-text.rich .sub { padding-left: 18px; color: var(--mute); font-size: 14px; }
 .ai-text.rich .gap { height: 6px; }
+.adm-photos { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+.adm-photo { display: grid; gap: 4px; } .adm-photo small { color: var(--mute); font-size: 12px; }

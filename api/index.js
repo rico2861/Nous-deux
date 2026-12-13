@@ -10,7 +10,7 @@ import { MODE, compute, titleFor, validAnswer, pickQs, isAdult, isDuel, duelVari
 import { initBoard, applyMove, publicBoard, tickBoard, drawGoals } from '../shared/boards.js';
 import { generate, itemKey, qkey, seenKeysOf, COUNT, LIVE_FINAL, LIVE_GEN } from '../shared/gen.js';
 import { init as liveInit, advance as liveAdvance, act as liveAct, view as liveView, turnOf as liveTurn, stats as liveStats, RULES as LIVE_RULES } from '../shared/live.js';
-import { putObject, deleteObject, signedUrl, localObject, sniff, PREFIX, storageReady } from '../lib/storage.js';
+import { putObject, deleteObject, getObject, signedUrl, localObject, sniff, PREFIX, storageReady } from '../lib/storage.js';
 import { pushReady, publicKey, saveSub, removeSub, sendPush } from '../lib/push.js';
 import { duoRoutes } from '../lib/duo.js';
 import { labUserRoutes, labAdminRoutes } from '../lib/lab.js';
@@ -964,9 +964,11 @@ async function mediaRow(mid, u) {
 async function getMedia(req, res, u, mid) {
   const row = await mediaRow(mid, u);
   if (row.deleted_at) fail(410, 'Photo supprimée.');
-  const url = await signedUrl(row.key, 300);
+  // par défaut : lien signé temporaire vers le stockage ; ?direct=1 : l'image passe par le serveur (plan B)
+  const direct = new URL(req.url, 'http://x').searchParams.get('direct') === '1';
+  const url = direct ? null : await signedUrl(row.key, 300);
   if (url) { res.statusCode = 302; res.setHeader('Location', url); res.setHeader('Cache-Control', 'private, max-age=240'); return res.end(); }
-  const obj = localObject(row.key); if (!obj) fail(404, 'Photo introuvable.');
+  const obj = direct ? await getObject(row.key) : localObject(row.key); if (!obj) fail(404, 'Photo introuvable.');
   res.statusCode = 200; res.setHeader('Content-Type', obj.mime); res.setHeader('Cache-Control', 'private, max-age=240'); res.end(obj.bytes);
 }
 async function deleteMedia(req, res, u, mid) {
