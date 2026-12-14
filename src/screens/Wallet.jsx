@@ -46,7 +46,7 @@ export default function Wallet() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const waiting = d?.payments.some(p => OPEN.includes(p.status));
   // dépôt en attente : vérification automatique côté serveur, sans action du joueur
-  useEffect(() => { if (!waiting) return undefined; const i = setInterval(load, 5000); return () => clearInterval(i); }, [waiting]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!waiting) return undefined; const i = setInterval(load, watch ? 3000 : 5000); return () => clearInterval(i); }, [waiting, !!watch]); // eslint-disable-line react-hooks/exhaustive-deps
   // retour sur l'onglet après avoir payé sur MonCash : on revérifie tout de suite
   useEffect(() => { const f = () => { if (document.visibilityState === 'visible') load(); }; document.addEventListener('visibilitychange', f); return () => document.removeEventListener('visibilitychange', f); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const credited = useRef(null);
@@ -168,31 +168,41 @@ function DetailSheet({ r, onClose }) {
   );
 }
 
+// page d'attente affichée tout de suite dans le nouvel onglet, le temps que MonCash réponde
+const WAIT_HTML = amount => `<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ouverture de MonCash…</title>
+<body style="margin:0;min-height:100vh;display:grid;place-items:center;background:linear-gradient(160deg,#b91c1c,#e11d48 55%,#f97316);font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#fff;text-align:center">
+<div><div style="width:64px;height:64px;margin:0 auto 18px;border-radius:50%;border:5px solid #ffffff55;border-top-color:#fff;animation:s .8s linear infinite"></div>
+<div style="font-size:30px;font-weight:800;letter-spacing:-.02em">MonCash</div><p style="opacity:.9;margin:8px 0 0">Paiement de ${amount} HTG pour Nous Deux</p><p style="opacity:.75;font-size:14px">Connexion sécurisée en cours…</p></div>
+<style>@keyframes s{to{transform:rotate(360deg)}}</style></body></html>`;
+const AMOUNTS = [25, 50, 100, 250, 500, 1000, 2500, 5000];
+
 function DepositSheet({ d, onClose, onDone, onWatch }) {
   const toast = useToast();
   const R = d.rules;
-  const [amount, setAmount] = useState(500);
-  const [step, setStep] = useState(1);
+  const [amount, setAmount] = useState(100);
   const [busy, setBusy] = useState(false);
   const idem = useRef(newKey());     // une clé par intention de dépôt : un double clic ne crée jamais deux paiements
+  useEffect(() => { api('/wallet/deposit/warm').catch(() => {}); }, []); // prépare la connexion MonCash pendant que le joueur choisit
   const status = d.depositStatus || (d.features.deposits ? 'open' : 'closed');
   const n = Number(amount);
-  const err = !Number.isInteger(n) ? 'Montant en gourdes entières.' : n < R.minDeposit ? `Minimum ${R.minDeposit} HTG.` : n > R.maxDeposit ? `Maximum ${g(R.maxDeposit)} HTG par dépôt.` : '';
+  const err = !amount ? '' : !Number.isInteger(n) ? 'Montant en gourdes entières.' : n < R.minDeposit ? `Minimum ${R.minDeposit} HTG.` : n > R.maxDeposit ? `Maximum ${g(R.maxDeposit)} HTG par dépôt.` : '';
   const set = v => { setAmount(v); idem.current = newKey(); };
   async function pay() {
+    if (busy || err || !n) return;
     setBusy(true);
+    // MonCash s'ouvre dans un nouvel onglet (page d'attente immédiate) : le wallet reste ouvert ici et se met à jour seul
+    const tab = window.open('', '_blank');
+    try { tab?.document.write(WAIT_HTML(g(n))); tab?.document.close(); } catch { /* onglet indisponible */ }
     try {
-      // MonCash s'ouvre dans un nouvel onglet : le wallet reste ouvert ici et se met à jour dès la confirmation
-      const tab = window.open('', '_blank');
       const r = await api('/wallet/deposit', { amount: n, idempotencyKey: idem.current });
       if (r.payment.payUrl) {
-        if (tab) { tab.location.href = r.payment.payUrl; onWatch?.(r.payment); onDone(); onClose(); setBusy(false); return; }
+        if (tab && !tab.closed) { tab.location.replace(r.payment.payUrl); onWatch?.(r.payment); onDone(); onClose(); setBusy(false); return; }
         try { sessionStorage.setItem('nd-watch', JSON.stringify({ id: r.payment.id, amount: r.payment.amount, at: Date.now() })); } catch { /* ignore */ }
         location.href = r.payment.payUrl; return;
       }
       tab?.close();
       toast('Paiement créé : il est vérifié automatiquement.'); onDone(); onClose();
-    } catch (x) { toast(x.message, false); if (!/réessaie|ne répond pas/i.test(x.message)) idem.current = newKey(); }
+    } catch (x) { tab?.close(); toast(x.message, false); if (!/réessaie|ne répond pas/i.test(x.message)) idem.current = newKey(); }
     setBusy(false);
   }
   if (status !== 'open' || !d.eligibility.ok) {
@@ -204,33 +214,37 @@ function DepositSheet({ d, onClose, onDone, onWatch }) {
     );
   }
   return (
-    <Modal onClose={onClose} title={step === 1 ? 'Déposer de l\'argent' : 'Confirmer le dépôt'}
-      footer={step === 1
-        ? <><button className="btn ghost" onClick={onClose}>Annuler</button><button className="btn" disabled={!!err} onClick={() => setStep(2)}>Continuer</button></>
-        : <><button className="btn ghost" onClick={() => setStep(1)} disabled={busy}>Modifier</button><button className="btn moncash" disabled={busy} onClick={pay}>{busy ? 'Ouverture de MonCash…' : `Payer ${g(n)} HTG`}</button></>}>
-      <ol className="wl-steps" aria-label="Étapes"><li className={step >= 1 ? 'on' : ''}>Montant</li><li className={step >= 2 ? 'on' : ''}>Confirmation</li><li>Paiement MonCash</li></ol>
-      {step === 1 ? (
-        <div className="wl-form">
-          <label className="lbl" htmlFor="dep-am">Montant (HTG)</label>
-          <div className="wl-amount"><input id="dep-am" autoFocus className="field" type="number" inputMode="numeric" min={R.minDeposit} max={R.maxDeposit} step="1" value={amount} onChange={e => set(e.target.value)} /><span>HTG</span></div>
-          {err && <p className="small err-text">{err}</p>}
-          <div className="chip-row">{[25, 100, 250, 500, 1000, 2500].filter(v => v >= R.minDeposit && v <= R.maxDeposit).map(v => <button type="button" key={v} className={'chip' + (n === v ? ' on' : '')} onClick={() => set(v)}>{g(v)}</button>)}</div>
-          <p className="small muted">Minimum {R.minDeposit} HTG · maximum {g(R.maxDeposit)} HTG par dépôt · {g(R.dailyDepositLimit)} HTG par 24 h.</p>
+    <Modal onClose={onClose} className="dep-modal" footer={
+      <button className="mc-btn" disabled={busy || !!err || !n} onClick={pay}>
+        {busy ? <><span className="wl-spin light" />Connexion à MonCash…</> : <><McMark />Payer {n ? g(n) : ''} HTG avec <b>MonCash</b></>}
+      </button>}>
+      <div className="dep">
+        <div className="dep-top">
+          <button type="button" className="dep-x" onClick={onClose} aria-label="Fermer"><Icon.x /></button>
+          <p className="eyebrow">Recharger mon wallet</p>
+          <label className="dep-amount" htmlFor="dep-am">
+            <input id="dep-am" autoFocus type="number" inputMode="numeric" min={R.minDeposit} max={R.maxDeposit} step="1" value={amount} onChange={e => set(e.target.value)} aria-label="Montant en gourdes" style={{ width: `${Math.max(2, String(amount || '').length) + 0.5}ch` }} />
+            <span>HTG</span>
+          </label>
+          {err ? <p className="dep-err">{err}</p> : <p className="dep-hint">Arrive sur ton solde dès que MonCash confirme · sans frais Nous Deux</p>}
         </div>
-      ) : (
-        <div className="wl-confirm">
-          <div className="wl-sum"><span>Tu déposes</span><b>{g(n)} HTG</b></div>
-          <ul className="wl-checks">
-            <li><Icon.check /> Tu paies sur la page officielle MonCash, avec ton numéro et ton code.</li>
-            <li><Icon.check /> Le lien sert une seule fois et expire après {R.expiryMinutes} minutes.</li>
-            <li><Icon.check /> MonCash s'ouvre dans un nouvel onglet ; ton solde est crédité ici automatiquement dès la confirmation, jamais deux fois.</li>
-            <li><Icon.check /> Après le paiement, si MonCash t'envoie vers une page DealPAM, ferme-la simplement et reviens sur Nous Deux : ton dépôt est vérifié de notre côté.</li>
-            <li><Icon.check /> Sans confirmation avant l'échéance, le paiement passe en échec tout seul.</li>
-          </ul>
+        <div className="dep-grid">{AMOUNTS.filter(v => v >= R.minDeposit && v <= R.maxDeposit).map(v => <button type="button" key={v} className={'dep-chip' + (n === v ? ' on' : '')} onClick={() => set(v)}>{g(v)}</button>)}</div>
+        <div className="dep-method" role="radiogroup" aria-label="Moyen de paiement">
+          <span className="dep-radio" role="radio" aria-checked="true"><McMark big /><span><b>MonCash</b><small>Digicel · paiement sécurisé avec ton numéro et ton code</small></span><i className="dep-check"><Icon.check /></i></span>
         </div>
-      )}
+        <ul className="dep-steps">
+          <li><span>1</span>MonCash s'ouvre dans un nouvel onglet</li>
+          <li><span>2</span>Tu confirmes avec ton numéro et ton code PIN</li>
+          <li><span>3</span>Ton solde se met à jour ici, tout seul</li>
+        </ul>
+        <p className="dep-foot"><Icon.shield />Lien à usage unique, valable {R.expiryMinutes} min · crédité une seule fois · max {g(R.maxDeposit)} HTG par dépôt</p>
+      </div>
     </Modal>
   );
+}
+// marque MonCash simplifiée (pastille rouge, texte), sans reprendre le logo officiel
+function McMark({ big }) {
+  return <span className={'mc-mark' + (big ? ' big' : '')} aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3" fill="none" stroke="currentColor" strokeWidth="2" /><path d="M3 10h18" stroke="currentColor" strokeWidth="2" /><circle cx="16.5" cy="14.5" r="1.6" fill="currentColor" /></svg></span>;
 }
 
 function WithdrawSheet({ d, onClose, onDone }) {
