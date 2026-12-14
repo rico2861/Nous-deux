@@ -141,7 +141,7 @@ export default function GameRoom({ id, me, setMe, onExit, onOpen, bell }) {
   const top = <>
     <Top title={m.t} sub={G.id} onBack={onExit} online={online} onRules={() => setShowRules(true)} bell={bell} />
     {showRules && <Rules mode={G.mode} onClose={() => setShowRules(false)} />}
-    {G.status === 'play' && <FirstRules mode={G.mode} />}
+    {/* les règles restent accessibles par le bouton « Règles » de l’en-tête, sans bloc imposé dans la partie */}
     {G.status === 'done' && <NextUp mode={G.mode} gameId={G.id} onOpen={onOpen} />}
   </>;
 
