@@ -2480,3 +2480,18 @@ button.tile.glow { touch-action: none; }
 .wl-spin.light { border-color: #ffffff55; border-top-color: #fff; }
 @media (max-width: 360px) { .dep-grid { grid-template-columns: repeat(3, 1fr); } }
 .dep-top { position: relative; } .dep-x { position: absolute; right: 10px; top: 10px; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: #ffffff26; color: #fff; } .dep-x svg { width: 20px; height: 20px; }
+
+/* administration : retraits */
+.wd-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.wd-row { display: grid; gap: 8px; padding: 12px; border-radius: 14px; border: 1px solid var(--line); background: var(--soft); }
+@media (min-width: 900px) { .wd-row { grid-template-columns: 1fr auto; align-items: center; } .wd-form { grid-column: 1 / -1; } }
+.wd-main { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; }
+.wd-main small { flex-basis: 100%; }
+.wd-amt { font-family: var(--display); font-weight: 700; font-size: 18px; }
+.wd-act { display: flex; gap: 8px; flex-wrap: wrap; }
+.wd-form { display: grid; gap: 8px; padding: 12px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); }
+.wd-sum { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 12px 14px; border-radius: 14px; background: var(--indigo-bg); }
+.wd-sum b { font-family: var(--display); font-size: 24px; } .wd-sum small { flex-basis: 100%; color: var(--mute); }
+.wd-wager { display: grid; gap: 6px; padding: 12px 14px; border-radius: 14px; border: 1px solid color-mix(in srgb, #d97706 45%, transparent); background: color-mix(in srgb, #d97706 10%, transparent); font-size: 14px; }
+.wd-wager .bar { height: 8px; border-radius: 9px; background: var(--soft); overflow: hidden; } .wd-wager .bar i { display: block; height: 100%; background: var(--grad); }
+.wd-wager small { color: var(--mute); }

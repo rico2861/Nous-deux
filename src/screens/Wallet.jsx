@@ -15,6 +15,7 @@ const BACK = {
   inconnu: ['err', 'Ce paiement n\'a pas été reconnu.'],
 };
 const OPEN = ['CREATED', 'PENDING', 'PROCESSING'];
+const WD_LABEL = { REQUESTED: 'Demandé', UNDER_REVIEW: 'En vérification', APPROVED: 'Approuvé · envoi en cours', PROCESSING: 'Envoi en cours', PAID: 'Payé', REJECTED: 'Refusé', FAILED: 'Échoué', CANCELLED: 'Annulé' };
 const ST_CLASS = { SUCCESS: 'ok', FAILED: 'err', EXPIRED: 'err', CANCELLED: 'mute', UNDER_REVIEW: 'warn', PENDING: 'wait', CREATED: 'wait', PROCESSING: 'wait', REFUND_PENDING: 'warn', REFUNDED: 'mute' };
 const REASON = { amount_mismatch: 'montant reçu différent', currency_mismatch: 'devise incorrecte', provider_reference_reused: 'référence MonCash déjà utilisée', no_confirmation_before_expiry: 'aucune confirmation avant l\'échéance', no_moncash_payment_before_expiry: 'aucun paiement reçu avant l\'échéance', cancelled_by_user: 'annulé par toi', provider_unreachable: 'service de paiement injoignable', provider_status_undetermined: 'résultat à confirmer', not_created_at_gateway: 'paiement jamais créé', gateway_timeout: 'service de paiement trop lent' };
 const FILTERS = { all: 'Tout', deposit: 'Dépôts', stake: 'Mises', gain: 'Gains', entry: 'Tournois', refund: 'Remboursements', withdrawal: 'Retraits', pending: 'En attente', failed: 'Échoués' };
@@ -146,7 +147,7 @@ function Stat({ label, v, tone, hint }) {
 function HistRow({ r, onOpen }) {
   let ico = 'dep', title, sub, amt, st, cls;
   if (r.pay) { const p = r.pay; title = 'Dépôt MonCash'; sub = when(p.createdAt) + (p.failReason ? ' · ' + (REASON[p.failReason] || p.failReason) : ''); amt = (p.status === 'SUCCESS' ? '+' : '') + g(p.amount); cls = p.status === 'SUCCESS' ? 'plus' : ''; st = [p.statusLabel, ST_CLASS[p.status]]; }
-  else if (r.wd) { const w = r.wd; ico = 'out'; title = 'Retrait MonCash'; sub = when(w.created_at); amt = '−' + g(w.amount); st = [w.status === 'PAID' ? 'Payé' : w.status === 'REJECTED' ? 'Refusé' : 'En traitement', w.status === 'PAID' ? 'ok' : w.status === 'REJECTED' ? 'err' : 'wait']; }
+  else if (r.wd) { const w = r.wd; ico = 'out'; title = 'Retrait MonCash'; sub = when(w.created_at) + (w.provider_txn ? ' · ID MonCash ' + w.provider_txn : ''); amt = '−' + g(w.amount); st = [WD_LABEL[w.status] || 'En traitement', w.status === 'PAID' ? 'ok' : ['REJECTED', 'FAILED'].includes(w.status) ? 'err' : 'wait']; }
   else { const o = r.op; ico = r.tab === 'gain' ? 'win' : r.tab === 'stake' ? 'stake' : r.tab === 'refund' ? 'ref' : r.tab === 'entry' ? 'stake' : 'dep'; title = o.label; sub = when(o.at) + (o.memo && o.memo !== o.label ? ' · ' + o.memo : ''); const v = o.available || -o.reserved; amt = (v > 0 ? '+' : v < 0 ? '−' : '') + g(Math.abs(v)); cls = v > 0 ? 'plus' : ''; st = ['Enregistré', 'ok']; }
   return (
     <li><button className="wl-row" onClick={onOpen}>
@@ -159,11 +160,11 @@ function HistRow({ r, onOpen }) {
 
 function DetailSheet({ r, onClose }) {
   const lines = r.pay ? [['Type', 'Dépôt MonCash'], ['Montant', g(r.pay.amount) + ' HTG'], ['Statut', r.pay.statusLabel], ['Référence', r.pay.id], ['Créé le', when(r.pay.createdAt)], ['Confirmé le', when(r.pay.confirmedAt)], ['Réf. MonCash', r.pay.moncashId || '—'], ['Montant reçu', r.pay.paid != null ? g(r.pay.paid) + ' HTG' : '—'], ['Motif', r.pay.failReason ? REASON[r.pay.failReason] || r.pay.failReason : '—']]
-    : r.wd ? [['Type', 'Retrait MonCash'], ['Montant', g(r.wd.amount) + ' HTG'], ['Statut', r.wd.status], ['Référence', r.wd.id], ['Demandé le', when(r.wd.created_at)], ['Mis à jour', when(r.wd.updated_at)], ['Motif', r.wd.reason || '—']]
+    : r.wd ? [['Type', 'Retrait MonCash'], ['Montant', g(r.wd.amount) + ' HTG'], ['Statut', WD_LABEL[r.wd.status] || r.wd.status], ['Vers le numéro', r.wd.phone || '—'], ['ID MonCash', r.wd.provider_txn || (r.wd.status === 'PAID' ? '—' : 'communiqué à l\'envoi')], ['Référence Nous Deux', r.wd.id], ['Demandé le', when(r.wd.created_at)], ['Mis à jour', when(r.wd.updated_at)], ['Motif', r.wd.reason || '—']]
       : [['Type', r.op.label], ['Disponible', (r.op.available > 0 ? '+' : '') + g(r.op.available) + ' HTG'], ['Réservé', (r.op.reserved > 0 ? '+' : '') + g(r.op.reserved) + ' HTG'], ['Écriture', r.op.id], ['Lié à', r.op.ref || '—'], ['Date', when(r.op.at)], ['Détail', r.op.memo || '—']];
   return (
     <Modal onClose={onClose} title="Détail de l'opération" footer={<button className="btn" onClick={onClose}>Fermer</button>}>
-      <dl className="wl-dl">{lines.map(([k, v]) => <div key={k}><dt>{k}</dt><dd className={/Référence|Écriture|Réf/.test(k) ? 'mono' : ''}>{v}</dd></div>)}</dl>
+      <dl className="wl-dl">{lines.map(([k, v]) => <div key={k}><dt>{k}</dt><dd className={/Référence|Écriture|Réf|ID/.test(k) ? 'mono' : ''}>{v}</dd></div>)}</dl>
     </Modal>
   );
 }
@@ -196,7 +197,7 @@ function DepositSheet({ d, onClose, onDone, onWatch }) {
     try {
       const r = await api('/wallet/deposit', { amount: n, idempotencyKey: idem.current });
       if (r.payment.payUrl) {
-        if (tab && !tab.closed) { tab.location.replace(r.payment.payUrl); onWatch?.(r.payment); onDone(); onClose(); setBusy(false); return; }
+        if (tab && !tab.closed) { tab.location.replace(new URL(r.payment.payUrl, location.origin).href); onWatch?.(r.payment); onDone(); onClose(); setBusy(false); return; }
         try { sessionStorage.setItem('nd-watch', JSON.stringify({ id: r.payment.id, amount: r.payment.amount, at: Date.now() })); } catch { /* ignore */ }
         location.href = r.payment.payUrl; return;
       }
@@ -249,41 +250,55 @@ function McMark({ big }) {
 
 function WithdrawSheet({ d, onClose, onDone }) {
   const toast = useToast();
-  const R = d.rules, B = d.balances;
+  const R = d.rules, B = d.balances, W = d.wager || { ok: true };
   const [amount, setAmount] = useState('');
-  const [phone, setPhone] = useState('');
+  const [phone, setPhone] = useState(d.phone || '');
   const [busy, setBusy] = useState(false);
   if (!d.features.withdrawals) {
     return (
       <Modal onClose={onClose} title="Retirer de l'argent" footer={<button className="btn" onClick={onClose}>Compris</button>}>
-        <div className="wl-off"><Icon.shield /><p>Les retraits vers MonCash ouvriront dès que le décaissement automatique sera autorisé par MonCash et testé. Aucun retrait n'est simulé : ton solde disponible ({g(B.available)} HTG) reste à toi et utilisable pour jouer.</p></div>
+        <div className="wl-off"><Icon.shield /><p>Les retraits sont momentanément fermés par l'administration. Ton solde disponible ({g(B.available)} HTG) reste à toi et utilisable pour jouer.</p></div>
       </Modal>
     );
   }
-  const n = Number(amount);
-  const err = !amount ? '' : !Number.isInteger(n) ? 'Montant en gourdes entières.' : n < R.minWithdrawal ? `Minimum ${R.minWithdrawal} HTG.` : n > B.available ? 'Plus que ton solde disponible.' : '';
+  const n = Number(amount), min = R.minWithdrawal || 100;
+  const err = !amount ? '' : !Number.isInteger(n) ? 'Montant en gourdes entières.' : n < min ? `Minimum de retrait : ${min} HTG.` : n > B.available ? `Tu ne peux pas retirer plus que ton solde disponible (${g(B.available)} HTG).` : '';
   const okPhone = /^(\+?509)?\s?\d{4}\s?\d{4}$/.test(phone.trim());
+  const pct = W.required > 0 ? Math.min(100, Math.round(100 * W.played / W.required)) : 100;
   async function go() {
     setBusy(true);
-    try { await api('/wallet/withdraw', { amount: n, phone: phone.trim() }); toast('Demande de retrait enregistrée : le montant est réservé pendant le traitement.'); onDone(); onClose(); }
+    try { await api('/wallet/withdraw', { amount: n, phone: phone.trim() }); toast('Demande envoyée : le montant est réservé. Tu recevras l\'ID de transaction MonCash dès l\'envoi.'); onDone(); onClose(); }
     catch (x) { toast(x.message, false); }
     setBusy(false);
   }
   return (
-    <Modal onClose={onClose} title="Retirer vers MonCash" footer={<><button className="btn ghost" onClick={onClose}>Annuler</button><button className="btn" disabled={busy || !amount || !!err || !okPhone} onClick={go}>{busy ? 'Envoi…' : 'Demander le retrait'}</button></>}>
+    <Modal onClose={onClose} title="Retirer vers MonCash" footer={<><button className="btn ghost" onClick={onClose}>Annuler</button><button className="btn" disabled={busy || !amount || !!err || !okPhone || !W.ok || B.available < min} onClick={go}>{busy ? 'Envoi…' : `Demander ${n ? g(n) + ' HTG' : 'le retrait'}`}</button></>}>
       <div className="wl-form">
-        <p className="small muted">Disponible : <b>{g(B.available)} HTG</b> · minimum {R.minWithdrawal} HTG.</p>
-        <label className="lbl" htmlFor="wd-am">Montant (HTG)</label>
-        <div className="wl-amount"><input id="wd-am" autoFocus className="field" type="number" inputMode="numeric" value={amount} onChange={e => setAmount(e.target.value)} /><span>HTG</span></div>
+        <div className="wd-sum"><span>Disponible</span><b>{g(B.available)} HTG</b><small>Minimum {min} HTG par retrait</small></div>
+        {!W.ok && (
+          <div className="wd-wager">
+            <p><b>Encore {g(W.remaining)} HTG à jouer avant de pouvoir retirer.</b> Règle : {W.pct} % de tes dépôts doivent être misés en parties ou en tournois.</p>
+            <div className="bar" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}><i style={{ width: pct + '%' }} /></div>
+            <small>{g(W.played)} HTG joués sur {g(W.required)} HTG requis ({g(W.deposited)} HTG déposés)</small>
+          </div>
+        )}
+        <label className="lbl" htmlFor="wd-am">Montant à retirer (HTG)</label>
+        <div className="wl-amount"><input id="wd-am" autoFocus className="field" type="number" inputMode="numeric" min={min} max={Math.floor(B.available)} value={amount} onChange={e => setAmount(e.target.value)} placeholder={String(min)} /><span>HTG</span></div>
+        <div className="chip-row">{[100, 250, 500, 1000].filter(v => v <= B.available).map(v => <button type="button" key={v} className={'chip sm' + (n === v ? ' on' : '')} onClick={() => setAmount(String(v))}>{g(v)}</button>)}{B.available >= min && <button type="button" className="chip sm" onClick={() => setAmount(String(Math.floor(B.available)))}>Tout ({g(Math.floor(B.available))})</button>}</div>
         {err && <p className="small err-text">{err}</p>}
-        <label className="lbl" htmlFor="wd-ph">Numéro MonCash</label>
+        <label className="lbl" htmlFor="wd-ph">Numéro MonCash qui reçoit l'argent</label>
         <input id="wd-ph" className="field" inputMode="tel" placeholder="3700 0000" value={phone} onChange={e => setPhone(e.target.value)} />
-        <p className="small muted">Le montant est réservé dès la demande puis envoyé après vérification. En cas de refus, il revient intégralement sur ton solde.</p>
+        {phone && !okPhone && <p className="small err-text">Numéro MonCash à 8 chiffres (509 facultatif).</p>}
+        <ul className="dep-steps">
+          <li><span>1</span>Le montant est réservé sur ton solde dès la demande</li>
+          <li><span>2</span>L'équipe vérifie puis envoie l'argent sur ton MonCash</li>
+          <li><span>3</span>Tu reçois l'ID de la transaction MonCash, visible dans ton historique</li>
+        </ul>
+        <p className="small muted">Refusé ? Le montant revient intégralement sur ton solde, avec le motif.</p>
       </div>
     </Modal>
   );
 }
-
 function WatchPay({ w, pay, onClose }) {
   const st = pay?.status || 'PENDING';
   const done = st === 'SUCCESS', bad = ['FAILED', 'EXPIRED', 'CANCELLED'].includes(st), review = st === 'UNDER_REVIEW';

@@ -32,9 +32,10 @@
     #splash .t3 { animation: fade .4s ease 1s both; }
     #splash h1 { margin: 6px 0 0; font-size: 34px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; display: flex; }
     #splash h1 span { display: inline-block; animation: up .5s cubic-bezier(.2,.9,.3,1) both; }
-    #splash p { margin: -6px 0 0; font-size: 12.5px; letter-spacing: .32em; text-transform: uppercase; color: #22d3ee; animation: fade .6s ease 1.7s both; }
+    #splash p { margin: -6px 0 0; font-size: 12.5px; letter-spacing: .32em; text-transform: uppercase; color: #22d3ee; animation: track 1.2s cubic-bezier(.2,.8,.2,1) 1.7s both; }
+    @keyframes track { from { opacity: 0; letter-spacing: .9em; } to { opacity: 1; letter-spacing: .32em; } }
     #splash .bar { width: 150px; height: 4px; border-radius: 9px; background: rgba(255,255,255,.18); overflow: hidden; margin-top: 10px; animation: fade .4s ease .3s both; }
-    #splash .bar i { display: block; height: 100%; width: 100%; border-radius: 9px; background: linear-gradient(90deg, #6366f1, #22d3ee); transform-origin: left; animation: fill 2.7s cubic-bezier(.4,0,.2,1) .2s both; }
+    #splash .bar i { display: block; height: 100%; width: 100%; border-radius: 9px; background: linear-gradient(90deg, #6366f1, #22d3ee); transform-origin: left; animation: fill 4.6s cubic-bezier(.45,0,.25,1) .2s both; }
     @keyframes pop { from { transform: scale(.4) rotate(-12deg); opacity: 0; } to { transform: none; opacity: 1; } }
     @keyframes halo { 0%, 100% { opacity: .5; transform: scale(.95); } 50% { opacity: 1; transform: scale(1.08); } }
     @keyframes inl { from { transform: translateX(-26px); opacity: 0; } to { transform: none; opacity: 1; } }
@@ -79,11 +80,10 @@
     // Efface l'écran d'ouverture dès que l'app est prête (visible au moins un court instant, pour un démarrage en douceur).
     window.__hideSplash = function () {
       var s = document.getElementById('splash'); if (!s || s.classList.contains('out')) return;
-      // première ouverture de la session : l'animation entière (environ 3 s) ; ensuite plus courte
-      var seen = false; try { seen = sessionStorage.getItem('nd-splash') === '1'; sessionStorage.setItem('nd-splash', '1'); } catch (e) {}
-      setTimeout(function () { s.classList.add('out'); setTimeout(function () { s.remove(); }, 750); }, Math.max(0, (seen ? 1500 : 3000) - performance.now()));
+      // l'animation d'ouverture dure 5 s à chaque ouverture, puis s'efface en douceur
+      setTimeout(function () { s.classList.add('out'); setTimeout(function () { s.remove(); }, 800); }, Math.max(0, 5000 - performance.now()));
     };
-    setTimeout(window.__hideSplash, 9000); // sécurité : jamais bloqué
+    setTimeout(window.__hideSplash, 12000); // sécurité : jamais bloqué
   </script>
   <script type="module" src="/src/main.jsx"></script>
 </body>

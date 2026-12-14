@@ -351,3 +351,55 @@ test('classements : mes stats, onglets général / par jeu / semaine / mois / to
   const h = (await call('B', '/leaderboards?tab=history')).d.history;
   assert.ok(h.length >= 1 && ['win', 'loss', 'draw'].includes(h[0].outcome));
 });
+
+test('retrait : minimum 100 HTG, jamais plus que le solde, 75 % des dépôts à jouer, puis paiement manuel avec ID MonCash', async () => {
+  // S : 1 000 HTG déposés, rien joué
+  await call('S', '/profile/adult', { confirm: true }); await call('S', '/wallet/profile', { country: 'HT' });
+  await fund('S', 1000);
+  let w = (await call('S', '/wallet')).d;
+  assert.equal(w.features.withdrawals, true);
+  assert.deepEqual([w.wager.required, w.wager.played, w.wager.remaining, w.wager.ok], [750, 0, 750, false]);
+  assert.match((await call('S', '/wallet/withdraw', { amount: 50, phone: '37001234' })).d.error, /Minimum de retrait : 100/);
+  assert.match((await call('S', '/wallet/withdraw', { amount: 5000, phone: '37001234' })).d.error, /plus que ton solde disponible/);
+  assert.match((await call('S', '/wallet/withdraw', { amount: 200, phone: '37001234' })).d.error, /mise encore 750 HTG/);
+  // S joue 750 HTG (mises réglées)
+  const g0 = await db.one(`select id from nous_deux.games where id not in (select game_id from nous_deux.game_stakes where user_id = $1) limit 1`, [me.S.id]);
+  await db.q(`insert into nous_deux.game_stakes (game_id, user_id, amount, status, reserve_txn, accepted_terms, created_at, updated_at) values ($1, $2, 75000, 'SETTLED', 'tx_test_wager', '{}'::jsonb, $3, $3)`, [g0.id, me.S.id, Date.now()]);
+  w = (await call('S', '/wallet')).d;
+  assert.equal(w.wager.ok, true, JSON.stringify(w.wager));
+  const req = await call('S', '/wallet/withdraw', { amount: 300, phone: '37001234' });
+  assert.equal(req.s, 200, JSON.stringify(req.d));
+  w = (await call('S', '/wallet')).d;
+  assert.equal(w.balances.available, 700); assert.equal(w.balances.reserved, 300, 'montant réservé dès la demande');
+  const id = req.d.id || w.withdrawals[0].id;
+  // l'admin ne peut pas marquer payé sans approuver, ni sans ID MonCash
+  assert.equal((await call('ADM', `/admin/payouts/${id}/pay`, { moncashTxn: '1234567' })).s, 409);
+  assert.equal((await call('ADM', `/admin/payouts/${id}/approve`, {})).s, 200);
+  assert.equal((await call('ADM', `/admin/payouts/${id}/pay`, {})).s, 400);
+  assert.equal((await call('ADM', `/admin/payouts/${id}/pay`, { moncashTxn: '9876543210' })).s, 200);
+  w = (await call('S', '/wallet')).d;
+  assert.equal(w.balances.reserved, 0); assert.equal(w.balances.available, 700);
+  assert.equal(w.withdrawals[0].status, 'PAID'); assert.equal(w.withdrawals[0].provider_txn, '9876543210', 'le joueur voit l\'ID MonCash');
+  // un refus rend le montant, avec le motif
+  const r2 = await call('S', '/wallet/withdraw', { amount: 100, phone: '37001234' });
+  const id2 = r2.d.id || (await call('S', '/wallet')).d.withdrawals[0].id;
+  assert.equal((await call('ADM', `/admin/payouts/${id2}/reject`, {})).s, 400, 'motif obligatoire');
+  assert.equal((await call('ADM', `/admin/payouts/${id2}/reject`, { reason: 'Numéro incorrect' })).s, 200);
+  w = (await call('S', '/wallet')).d;
+  assert.equal(w.balances.available, 700); assert.equal(w.withdrawals[0].status, 'REJECTED');
+  // un même ID MonCash ne peut pas servir deux fois
+  const r3 = await call('S', '/wallet/withdraw', { amount: 100, phone: '37001234' });
+  const id3 = r3.d.id || (await call('S', '/wallet')).d.withdrawals[0].id;
+  await call('ADM', `/admin/payouts/${id3}/approve`, {});
+  assert.equal((await call('ADM', `/admin/payouts/${id3}/pay`, { moncashTxn: '9876543210' })).s, 409);
+});
+
+test('commission par jeu : 10 % réglés pour un jeu, 15 % par défaut pour les autres, calcul en centimes', async () => {
+  const commission = await import('../lib/commission.js');
+  await call('ADM', '/admin/commission', { scope: 'game:rpsx', ratePct: 10 });
+  assert.equal(await commission.commissionBp({ mode: 'rpsx', competition: 'stake' }), 1000);
+  assert.equal(await commission.commissionBp({ mode: 'dames', competition: 'stake' }), 1500);
+  // pot 333,33 HTG à 10 % : 33,33 HTG (arrondi au centime inférieur, jamais au détriment du joueur)
+  assert.equal(commission.commissionOf(33333, 1000), 3333);
+  assert.equal(commission.commissionOf(20000, 1500), 3000);
+});
