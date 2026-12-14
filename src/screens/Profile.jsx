@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { LevelCard, ResultsCard } from '../components/Social.jsx';
 import { GENDERS } from '../../shared/profile.js';
+import { useConfirm } from '../components/ui.jsx';
 import { api, useToast, Avatar, Icon } from '../lib.jsx';
 
 export default function Profile({ me, setMe, onLogout }) {
@@ -93,6 +94,7 @@ export default function Profile({ me, setMe, onLogout }) {
 
 /* Mon profil Nous deux (facultatif), mon niveau, ma confidentialité, mes joueurs bloqués */
 function Extras({ toast, view }) {
+  const ask = useConfirm();
   const [d, setD] = useState(null);
   const [blocks, setBlocks] = useState([]);
   const [res, setRes] = useState(null);
@@ -156,7 +158,7 @@ function Prefs({ d, setting, load, toast, blocks }) {
           <label className="check-row"><input type="checkbox" checked={d.settings.consentPerso} onChange={e => setting({ consentPerso: e.target.checked })} /> Utiliser mes parties et mon profil pour me recommander des jeux.</label>
           <label className="check-row"><input type="checkbox" checked={d.settings.profilePrompts} onChange={e => setting({ profilePrompts: e.target.checked })} /> Me proposer parfois une question facultative après une partie.</label>
           <label className="check-row"><input type="checkbox" checked={d.settings.mailReminders} onChange={e => setting({ mailReminders: e.target.checked })} /> Recevoir un rappel par e-mail quand une partie m'attend (au plus un par jour).</label>
-          <button className="btn ghost sm" onClick={async () => { if (confirm('Effacer toutes tes réponses de profil et leur historique ?')) { await api('/me/profile/erase', {}); load(); toast('Profil effacé'); } }}>Effacer tout mon profil</button>
+          <button className="btn ghost sm" onClick={async () => { if (await ask({ title: 'Effacer mon profil', text: 'Effacer toutes tes réponses de profil et leur historique ? Cette action est définitive.', ok: 'Effacer', danger: true })) { await api('/me/profile/erase', {}); load(); toast('Profil effacé'); } }}>Effacer tout mon profil</button>
         </section>
         <section className="card prof-card">
           <h2 className="h3">Joueurs bloqués</h2>
@@ -168,9 +170,9 @@ function Prefs({ d, setting, load, toast, blocks }) {
   );
 }
 
-// thème : automatique (comme le téléphone), clair ou sombre ; gardé sur cet appareil
-export function applyTheme(t) { try { if (t === 'light' || t === 'dark') { localStorage.setItem('nd-theme', t); document.documentElement.dataset.theme = t; } else { localStorage.removeItem('nd-theme'); delete document.documentElement.dataset.theme; } } catch { /* stockage indisponible */ } }
+// thème : sombre par défaut, clair, ou comme le téléphone ; gardé sur cet appareil
+export function applyTheme(t) { try { localStorage.setItem('nd-theme', t); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme; } catch { /* stockage indisponible */ } }
 function Theme() {
-  const [t, setT] = useState(() => { try { return localStorage.getItem('nd-theme') || 'auto'; } catch { return 'auto'; } });
-  return <div className="chips wrap" role="group" aria-label="Apparence">{[['auto', 'Automatique'], ['light', 'Clair'], ['dark', 'Sombre']].map(([k, l]) => <button key={k} className="chip" aria-pressed={t === k} onClick={() => { setT(k); applyTheme(k); }}>{l}</button>)}</div>;
+  const [t, setT] = useState(() => { try { return localStorage.getItem('nd-theme') || 'dark'; } catch { return 'dark'; } });
+  return <div className="chips wrap" role="group" aria-label="Apparence">{[['dark', 'Sombre'], ['light', 'Clair'], ['auto', 'Comme mon téléphone']].map(([k, l]) => <button key={k} className="chip" aria-pressed={t === k} onClick={() => { setT(k); applyTheme(k); }}>{l}</button>)}</div>;
 }

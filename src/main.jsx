@@ -2,7 +2,10 @@ import { StrictMode, Component } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.jsx';
 import { ToastProvider, Hearts } from './lib.jsx';
+import { ConfirmProvider } from './components/ui.jsx';
+import './tokens.css';
 import './styles.css';
+import './ui.css';
 
 // Erreurs du navigateur : envoyées au journal de l'administration (Système → Journal des erreurs),
 // jamais affichées dans la console en production. 5 au plus par page, sans doublon ; le serveur masque toute donnée personnelle.
@@ -46,7 +49,7 @@ class Guard extends Component {
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <ToastProvider>
-      <Guard><App /></Guard>
+      <ConfirmProvider><Guard><App /></Guard></ConfirmProvider>
       <Hearts />
     </ToastProvider>
   </StrictMode>,

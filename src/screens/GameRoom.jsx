@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MODE, MODES, range, itemOf, pickQs, labelOf as labelRaw, compute, titleFor, isAdult, isDuel, canCustom, twoOnly, seatsOf } from '../../shared/content.js';
+import { useConfirm } from '../components/ui.jsx';
 import { api, store, burst, useToast, Avatar, Icon, copyText, artOf, META, GameIcon } from '../lib.jsx';
 import { PseudoField } from '../components/Invite.jsx';
 import Rules from '../components/Rules.jsx';
@@ -16,6 +17,7 @@ import { AfterGame } from '../components/Social.jsx';
 
 // Une partie en direct : salle d'attente, questions, révélation, résultats.
 export default function GameRoom({ id, me, setMe, onExit, onOpen, bell }) {
+  const ask = useConfirm();
   const toast = useToast();
   const [view, setView] = useState(null); // { game, players, analysis, ai, mail }
   const [err, setErr] = useState('');
@@ -152,7 +154,7 @@ export default function GameRoom({ id, me, setMe, onExit, onOpen, bell }) {
   }
   if (G.status === 'lobby') return (
     <div className="room">{top}
-      {view.money && <MoneyBanner money={view.money} me={me} players={players} lobby isHost={G.host === me.id} onLeave={async () => { if (!confirm('Quitter ce salon ? Ta mise te sera rendue.')) return; try { await api(`/games/${id}/leave`, {}); toast('Mise rendue sur ton solde disponible'); onExit(); } catch (x) { toast(x.message, false); } }} />}
+      {view.money && <MoneyBanner money={view.money} me={me} players={players} lobby isHost={G.host === me.id} onLeave={async () => { if (!(await ask({ title: 'Quitter le salon', text: 'Ta mise te sera rendue intégralement.', ok: 'Quitter' }))) return; try { await api(`/games/${id}/leave`, {}); toast('Mise rendue sur ton solde disponible'); onExit(); } catch (x) { toast(x.message, false); } }} />}
       <Lobby G={G} players={players} me={me} mail={view.mail} arena={view.arena} onChoose={choose} onSettings={async body => { try { apply(await api(`/games/${id}/settings`, body)); } catch (x) { toast(x.message, false); } }} onStart={async () => { try { apply(await api(`/games/${id}/start`, {})); } catch (x) { toast(x.message, false); } }}
         onCancel={async () => { try { await api(`/games/${id}/cancel`, {}); toast('Partie annulée'); onExit(); } catch (x) { toast(x.message, false); } }} />
       {chooseGate && <AgeGate onCancel={() => setChooseGate(null)} onDone={u => { setMe?.(u); const g = chooseGate; setChooseGate(null); setTimeout(() => choose(g, true), 0); }} />}

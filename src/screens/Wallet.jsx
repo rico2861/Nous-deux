@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, useToast, Icon, usePages, Pager } from '../lib.jsx';
 import Modal from '../components/Modal.jsx';
+import { StatCard, EmptyState } from '../components/ui.jsx';
 
 /* Wallet Nous Deux : argent réel uniquement (HTG).
    Tout ce qui est affiché vient du serveur ; rien n'est crédité avant que MonCash ait confirmé le paiement côté serveur.
@@ -42,7 +43,9 @@ export default function Wallet() {
     if (back || retPay) history.replaceState(null, '', '/wallet');
     // retour depuis la page de confirmation DealPAM : on revérifie ce paiement tout de suite
     if (retPay && /^NDW-[0-9a-f-]{36}$/.test(retPay)) api(`/wallet/deposit/${retPay}/verify`, {}).then(r => { if (r.payment.status === 'SUCCESS') toast(`Dépôt de ${g(r.payment.amount)} HTG confirmé.`); load(); }).catch(() => {});
-    if (params.get('action') === 'depot') setSheet('deposit');
+    let want = params.get('action') === 'depot';
+    try { if (sessionStorage.getItem('nd-open-deposit')) { want = true; sessionStorage.removeItem('nd-open-deposit'); } } catch { /* ignore */ }
+    if (want) setSheet('deposit');
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const waiting = d?.payments.some(p => OPEN.includes(p.status));
   // dépôt en attente : vérification automatique côté serveur, sans action du joueur
@@ -100,12 +103,12 @@ export default function Wallet() {
         </div>
       </section>
 
-      <section className="wl-stats" aria-label="Mes totaux">
-        <Stat label="Total déposé" v={T.deposited} />
-        <Stat label="Total misé" v={T.staked} />
-        <Stat label="Total gagné" v={T.won} tone="plus" />
-        <Stat label="Total retiré" v={T.withdrawn} />
-        <Stat label="Commissions payées" v={T.commission} hint="Prélevées sur le pot des parties que tu as gagnées" />
+      <section className="stat-grid" aria-label="Mes totaux">
+        <StatCard label="Total déposé" value={`${g(T.deposited)} HTG`} icon={Icon.plus} />
+        <StatCard label="Total misé" value={`${g(T.staked)} HTG`} icon={Icon.swords} />
+        <StatCard label="Total gagné" value={`${g(T.won)} HTG`} tone="good" icon={Icon.trophy} />
+        <StatCard label="Total retiré" value={`${g(T.withdrawn)} HTG`} icon={Icon.send} />
+        <StatCard label="Commissions payées" value={`${g(T.commission)} HTG`} icon={Icon.chart} hint="Prélevées sur le pot des parties que tu as gagnées" />
       </section>
 
       {!d.eligibility.ok && <Eligibility d={d} onDone={load} />}
@@ -126,7 +129,7 @@ export default function Wallet() {
         </div>
         <div className="chip-row" role="tablist">{Object.entries(FILTERS).map(([k, l]) => <button key={k} role="tab" aria-selected={filter === k} className={'chip' + (filter === k ? ' on' : '')} onClick={() => setFilter(k)}>{l}</button>)}</div>
         {pg.items.length ? <ul className="wl-hist">{pg.items.map(r => <HistRow key={r.key} r={r} onOpen={() => setSheet({ detail: r })} />)}</ul>
-          : <div className="wl-empty"><Icon.wallet /><p>Aucune opération{query ? ' pour cette recherche' : ' dans cette catégorie'}.</p>{!d.payments.length && <button className="btn sm" onClick={() => setSheet('deposit')}>Faire mon premier dépôt</button>}</div>}
+          : <EmptyState icon={Icon.wallet} title={query ? 'Aucun résultat' : 'Rien ici pour l\'instant'} text={`Aucune opération${query ? ' pour cette recherche' : ' dans cette catégorie'}.`} action={!d.payments.length && <button className="btn sm" onClick={() => setSheet('deposit')}>Faire mon premier dépôt</button>} />}
         <Pager {...pg} label="opérations" />
       </section>
       <p className="small muted center">Chaque opération est inscrite dans un registre comptable qui ne peut être ni modifié ni effacé.</p>
@@ -139,9 +142,6 @@ export default function Wallet() {
   );
 }
 
-function Stat({ label, v, tone, hint }) {
-  return <div className="wl-stat" title={hint}><small>{label}</small><b className={tone || ''}>{g(v)} <span>HTG</span></b></div>;
-}
 
 function HistRow({ r, onOpen }) {
   let ico = 'dep', title, sub, amt, st, cls;

@@ -6,7 +6,7 @@
   <title>Nous Deux — Play. Connect. Compete.</title>
   <meta name="description" content="Nous Deux, la plateforme de jeux multijoueurs : morpion géant, domino, quiz, défis et jeux de soirée entre amis, en famille ou en couple. Tournois, classements, mode gratuit.">
   <meta name="theme-color" content="#0e1120">
-  <script>try{var t=localStorage.getItem('nd-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script>
+  <script>/* sombre par défaut ; « clair » ou « système » si le joueur l'a choisi */try{var t=localStorage.getItem('nd-theme');document.documentElement.dataset.theme=t==='light'?'light':t==='auto'?'':'dark';if(!document.documentElement.dataset.theme)delete document.documentElement.dataset.theme}catch(e){document.documentElement.dataset.theme='dark'}</script>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <meta name="apple-mobile-web-app-title" content="Nous Deux">

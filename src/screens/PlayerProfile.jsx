@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
+import { useConfirm } from '../components/ui.jsx';
 import { api, Avatar, Icon, useToast } from '../lib.jsx';
 import InviteFlow from '../components/Invite.jsx';
 import { ReportModal, LevelCard, GameChip, genderLabel, ago } from '../components/Social.jsx';
 
 /* Profil public d'un joueur, à son propre lien : /joueurs/<pseudo> */
 export default function PlayerProfile({ pseudo, me, setMe, onOpen, onBack, onDuo }) {
+  const ask = useConfirm();
   const toast = useToast();
   const [d, setD] = useState(null);
   const [err, setErr] = useState('');
@@ -13,7 +15,7 @@ export default function PlayerProfile({ pseudo, me, setMe, onOpen, onBack, onDuo
   const load = () => api('/users/' + pseudo).then(x => { setD(x.user); setErr(''); }).catch(x => setErr(x.message));
   useEffect(() => { setD(null); load(); }, [pseudo]); // eslint-disable-line react-hooks/exhaustive-deps
   async function block(on) {
-    if (on && !confirm(`Bloquer ${d.prenom} ? Vous ne verrez plus vos profils et ne pourrez plus vous inviter.`)) return;
+    if (on && !(await ask({ title: `Bloquer ${d.prenom}`, text: 'Vous ne verrez plus vos profils et ne pourrez plus vous inviter.', ok: 'Bloquer', danger: true }))) return;
     try { await api(`/users/${pseudo}/${on ? 'block' : 'unblock'}`, {}); toast(on ? `${d.prenom} est bloqué(e).` : `${d.prenom} est débloqué(e).`); if (on) onBack(); else load(); }
     catch (x) { toast(x.message, false); }
   }

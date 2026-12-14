@@ -5,20 +5,8 @@
 :root {
   color-scheme: light dark;
   /* Nous Deux — Play. Connect. Compete. : encre profonde, indigo électrique, cyan ; neutre pour tous les publics */
-  --bg: light-dark(#f4f5f9, #0b0d14);
-  --card: light-dark(#ffffff, #131722);
-  --soft: light-dark(#f8f9fc, #10131c);
-  --ink: light-dark(#0e1120, #eef0f8);
-  --mute: light-dark(#585e75, #a3a9be);
-  --line: light-dark(#e3e6ef, #242a3b);
-  --rose: light-dark(#4f46e5, #8b8dfb);          /* couleur principale (nom historique conservé) */
-  --peach: light-dark(#0891b2, #22d3ee);         /* accent */
   --volt: #c6f432;                               /* surlignage compétition, avec parcimonie */
-  --leaf: light-dark(#15803d, #4ade80);
   --sun: #fbbf24;
-  --grad: linear-gradient(135deg, #4f46e5 0%, #4338ca 100%);
-  --shadow: 0 1px 2px light-dark(#0e11200d, #0006), 0 8px 24px -12px light-dark(#0e112026, #000a);
-  --glow: 0 12px 28px -14px #4f46e5aa;
   --tint: light-dark(#f8fafc, #181c29);
   --tint2: light-dark(#f1f5f9, #1c2130);
   --gold-bg: light-dark(#fef9c3, #3a3212);
@@ -27,9 +15,6 @@
   --blush: light-dark(#e0e7ff, #1f2347);
   --indigo-bg: light-dark(#eef2ff, #1f2347);
   --ok-bg: light-dark(#dcfce7, #163322); --ko-bg: light-dark(#fee2e2, #3a1a1a);
-  --font: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --display: 'Space Grotesk', Inter, system-ui, sans-serif;
-  --r: 22px;
   --tab: 68px;
 }
 * { box-sizing: border-box; min-width: 0; -webkit-tap-highlight-color: transparent; }

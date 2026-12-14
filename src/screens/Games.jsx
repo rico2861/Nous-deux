@@ -5,6 +5,7 @@ import { FAMILIES, GAME_FAMILY, GAME_INFO } from '../../shared/profile.js';
 import { generate, suggestion } from '../../shared/gen.js';
 import { api, artOf, META, useToast, Icon, usePages, Pager, GameIcon } from '../lib.jsx';
 import { GameArt, HAS_ART } from '../art.jsx';
+import { PageHeader, EmptyState } from '../components/ui.jsx';
 import Rules from '../components/Rules.jsx';
 import AgeGate from '../components/AgeGate.jsx';
 import Modal from '../components/Modal.jsx';
@@ -126,10 +127,8 @@ export default function Games({ me, setMe, onOpen, canPlay = true }) {
 
   return (
     <>
-      <header className="page-head">
-        <div><p className="eyebrow">Jouer</p><h1 className="h1">À quoi on joue ce soir&nbsp;?</h1></div>
-        {canPlay && <button className="btn" onClick={() => setInvite(true)}><Icon.users />Inviter à jouer</button>}
-      </header>
+      <PageHeader eyebrow="Catalogue" title="À quoi on joue ce soir ?" desc={`${MODES.length} jeux : plateau, cartes, quiz, défis, à deux ou à plusieurs.`}
+        actions={canPlay && <><a className="btn ghost" href="#tous"><Icon.search />Rechercher</a><button className="btn" onClick={() => setInvite(true)}><Icon.users />Inviter à jouer</button></>} />
 
       {/* Jeu du jour */}
       <section className="today" style={{ '--g': artOf(today) }}>
@@ -145,7 +144,7 @@ export default function Games({ me, setMe, onOpen, canPlay = true }) {
             {canPlay && <button className="btn ghost-light" onClick={() => setRules(today)}><Icon.book />Règles</button>}
           </div>
         </div>
-        <GameIcon mode={today} className="today-ic" />
+        {HAS_ART(today) ? <span className="today-art"><GameArt mode={today} /></span> : <GameIcon mode={today} className="today-ic" />}
       </section>
 
       {/* Collections */}
@@ -160,14 +159,14 @@ export default function Games({ me, setMe, onOpen, canPlay = true }) {
       })}
 
       {/* Tous les jeux */}
-      <h2 className="sect" id="tous">Tous les jeux</h2>
-      <div className="toolbar">
+      <div className="cat-head" id="tous"><h2 className="h3">Tous les jeux</h2><span className="ndp">{list.length} jeu{list.length > 1 ? 'x' : ''}</span></div>
+      <div className="toolbar cat-bar">
         <div className="search"><Icon.search /><label htmlFor="gq" className="sr">Rechercher un jeu</label><input id="gq" className="field" placeholder="Rechercher un jeu" value={q} onChange={e => { setQ(e.target.value); pg.setPage(0); }} /></div>
         <div className="chips" role="group" aria-label="Catégories">{CATS.map(c => (
           <button key={c} className={'chip' + (c === 'Tendance' ? ' hot' : '')} aria-pressed={cat === c} onClick={() => pick(c)}>{catLabel(c)}</button>
         ))}</div>
       </div>
-      {!list.length && <div className="empty card"><p>Aucun jeu ne correspond à ta recherche.</p><button className="btn ghost sm" onClick={() => { setQ(''); pick('Tous'); }}>Tout afficher</button></div>}
+      {!list.length && <div className="card"><EmptyState icon={Icon.search} title="Aucun jeu trouvé" text="Essaie un autre mot ou une autre catégorie." action={<button className="btn ghost sm" onClick={() => { setQ(''); pick('Tous'); }}>Tout afficher</button>} /></div>}
       <div className="game-grid">{pg.items.map(m => <Tile key={m.id} m={m} locked={isAdult(m.id) && !adultOk} busy={busy === m.id} canPlay={canPlay} onPlay={() => want(m.id)} onRules={() => setRules(m.id)} />)}</div>
       <Pager {...pg} label="jeux" />
 

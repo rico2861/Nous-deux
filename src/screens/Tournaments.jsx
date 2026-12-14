@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Avatar, api, useToast, Icon } from '../lib.jsx';
 import { GameArt, TrophyArt } from '../art.jsx';
+import { useConfirm } from '../components/ui.jsx';
 
 /* Nous Deux Tournament Arena — côté joueur : catalogue des tournois et page événement
    (compte à rebours, règles, répartition financière AVANT inscription, tableau des matchs, classement, mon match). */
@@ -66,6 +67,7 @@ function Countdown({ to, label }) {
 }
 
 function Event({ slug, me, onBack, onOpen }) {
+  const ask = useConfirm();
   const toast = useToast();
   const [d, setD] = useState(null);
   const [err, setErr] = useState('');
@@ -105,8 +107,8 @@ function Event({ slug, me, onBack, onOpen }) {
         <section className="card">
           <h2 className="h3">Inscription</h2>
           {t.me ? <p><b>{t.me.status === 'pending_approval' ? 'Inscription en attente de validation' : t.me.status === 'eliminated' ? 'Éliminé(e) — merci d\'avoir joué !' : t.me.rank === 1 ? 'Champion(ne) !' : 'Tu es inscrit(e)'}</b>{t.me.rank ? ` · ${t.me.rank}e place` : ''}</p> : null}
-          {t.status === 'REGISTRATION_OPEN' && !t.me && me.role !== 'admin' && <button className="btn full" onClick={() => { if (!t.entryFee || confirm(`Payer ${g(t.entryFee)} HTG depuis ton wallet pour t'inscrire ?`)) act('register'); }}>{t.entryFee ? `S'inscrire · ${g(t.entryFee)} HTG` : 'S\'inscrire gratuitement'}</button>}
-          {t.me && ['PUBLISHED', 'REGISTRATION_OPEN'].includes(t.status) && <button className="btn ghost full" onClick={() => { if (confirm('Te désinscrire ?' + (t.entryFee ? ' Tes frais te seront rendus.' : ''))) act('unregister'); }}>Me désinscrire</button>}
+          {t.status === 'REGISTRATION_OPEN' && !t.me && me.role !== 'admin' && <button className="btn full" onClick={async () => { if (!t.entryFee || await ask({ title: 'Inscription payante', text: `Payer ${g(t.entryFee)} HTG depuis ton wallet pour t'inscrire ? Ce montant rejoint le pot du tournoi.`, ok: `Payer ${g(t.entryFee)} HTG` })) act('register'); }}>{t.entryFee ? `S'inscrire · ${g(t.entryFee)} HTG` : 'S\'inscrire gratuitement'}</button>}
+          {t.me && ['PUBLISHED', 'REGISTRATION_OPEN'].includes(t.status) && <button className="btn ghost full" onClick={async () => { if (await ask({ title: 'Se désinscrire', text: 'Te désinscrire de ce tournoi ?' + (t.entryFee ? ' Tes frais te seront rendus.' : ''), ok: 'Me désinscrire' })) act('unregister'); }}>Me désinscrire</button>}
           <h3 className="sect">Récompenses</h3>
           {t.prizeMode === 'trophy' && <p>Un trophée pour {t.prizeSplit.length > 1 ? `les ${t.prizeSplit.length} premiers` : 'le champion'}, affiché sur le profil.</p>}
           {(t.prizeMode === 'cash' || t.entryFee > 0) && <div className="fin-box">

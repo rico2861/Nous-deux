@@ -3,6 +3,7 @@ import { MODE } from '../../shared/content.js';
 import { api, burst, useToast, Avatar, Icon } from '../lib.jsx';
 import { Outcome } from '../components/Social.jsx';
 import { Hand, MemoIcon, ReactIcon } from '../art.jsx';
+import { useConfirm } from '../components/ui.jsx';
 
 /* Nous Deux Arena : Morpion Arena (N×N, 2 à 6 joueurs, équipes) et Domino Arena (Block, Draw, All Fives).
    L'écran n'affiche que ce que le serveur lui envoie : jamais les pièces des adversaires. */
@@ -22,6 +23,7 @@ const clack = () => { tone(180, 0.05, 'square', 0.05); setTimeout(() => tone(120
 const fanfare = () => [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => tone(f, 0.16, 'triangle', 0.07), i * 120));
 
 export default function Arena({ id, view, me, apply, top, onOpen, onExit }) {
+  const ask = useConfirm();
   const toast = useToast();
   const { game: G } = view;
   const A = view.arena && !view.arena.pending ? { ...view.arena, playerNames: view.arena.seats.map(sid => view.players.find(p => p.id === sid)?.name) } : view.arena;
@@ -88,7 +90,7 @@ export default function Arena({ id, view, me, apply, top, onOpen, onExit }) {
       {A.me >= 0 && !A.over && (
         <div className="ar-tools">
           <div className="ar-reacts" role="group" aria-label="Réactions rapides">{REACTS.map(e => <button key={e} onClick={() => act({ type: 'react', emoji: e })} aria-label="Réagir"><ReactIcon e={e} /></button>)}</div>
-          {A.phase === 'play' && !A.out.includes(A.me) && <button className="link sm" onClick={() => { if (confirm('Abandonner ? Tu quittes la partie et tu perds.')) act({ type: 'resign' }); }}>Abandonner</button>}
+          {A.phase === 'play' && !A.out.includes(A.me) && <button className="link sm" onClick={async () => { if (await ask({ title: 'Abandonner la partie', text: 'Tu quittes la partie et tu perds la manche. Continuer ?', ok: 'Abandonner', danger: true })) act({ type: 'resign' }); }}>Abandonner</button>}
         </div>
       )}
       <History A={A} />
