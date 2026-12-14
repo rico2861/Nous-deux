@@ -57,7 +57,9 @@ test('entraînement contre l\'IA : la partie démarre seule et le robot répond'
   const c = await call('D', '/games', { mode: 'tttx', config: { size: 3, bots: 1 } });
   assert.equal(c.d.game.status, 'play'); assert.equal(c.d.arena.seats[1], 'bot:1'); assert.match(c.d.arena.names['bot:1'], /Robo/);
   const r = await call('D', `/games/${c.d.game.id}/arena`, { move: { type: 'place', cell: 4 } });
-  assert.equal(r.s, 200); assert.equal(r.d.arena.cells.filter(x => x != null).length, 2, 'le robot a joué');
+  assert.equal(r.s, 200); assert.equal(r.d.arena.cells.filter(x => x != null).length, 1, 'le robot attend un court instant, pour que son coup soit visible');
+  await new Promise(ok => setTimeout(ok, 800));
+  assert.equal((await call('D', `/games/${c.d.game.id}`)).d.arena.cells.filter(x => x != null).length, 2, 'le robot a joué');
 });
 
 test('Domino Arena : les mains des adversaires ne quittent jamais le serveur', async () => {

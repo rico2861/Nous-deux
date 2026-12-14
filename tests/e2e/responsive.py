@@ -1,9 +1,9 @@
 # Vérifie les pages principales à 7 largeurs : aucun débordement horizontal, aucune erreur JS,
-# modales (dépôt, confirmation) et navigation. Captures dans tests/e2e/shots/redesign.
+# modales (dépôt, confirmation) et navigation. Serveur : E2E_FAKE_PAY=1 node tests/e2e/server.mjs. Captures dans tests/e2e/shots/redesign.
 import asyncio, random, sys
 from playwright.async_api import async_playwright
 U='http://localhost:4600'
-W=[320,375,430,768,1024,1440,1920]
+W=[int(x) for x in (sys.argv[1].split(',') if len(sys.argv)>1 else '320,375,430,768,1024,1440,1920'.split(','))]
 PAGES=[('/dashboard','accueil'),('/jeux','catalogue'),('/multijoueur','multi'),('/wallet','wallet'),('/classements','classements'),('/tournois','tournois'),('/profil','profil'),('/notifications','notifications')]
 async def main():
   async with async_playwright() as p:
@@ -24,7 +24,7 @@ async def main():
             if w in (375,1440): await pg.screenshot(path=f'tests/e2e/shots/redesign/{w}_{name}.png',full_page=(name!='salle'))
     # modales
     await pg.set_viewport_size({'width':375,'height':800})
-    await pg.goto(U+'/wallet'); await pg.wait_for_selector('.wl-hero'); await pg.click('.wl-act.primary'); await pg.wait_for_selector('.dep'); 
+    await pg.goto(U+'/wallet'); await pg.wait_for_selector('.wl-hero'); print('hero ok'); await pg.click('.wl-act.primary'); await pg.wait_for_timeout(800); print('modal', await pg.evaluate("document.querySelector('.modal')?.innerText?.slice(0,200)")); await pg.wait_for_selector('.dep');
     await pg.screenshot(path='tests/e2e/shots/redesign/375_modal_depot.png')
     await pg.keyboard.press('Escape'); await pg.wait_for_timeout(300)
     ok=await pg.locator('.dep').count()==0

@@ -57,7 +57,7 @@ function rpsResolve(st, now) {
   let winners = [], sign = null;
   if (used.length === 2) { sign = BEATS[used[0]] === used[1] ? used[0] : used[1]; winners = Object.keys(picks).filter(k => picks[k] === sign).map(Number); }
   const scores = st.scores.map((v, i) => (winners.includes(i) ? v + 1 : v));
-  const s = { ...st, scores, phase: 'roundover', nextAt: now + 3800, reveal: { ...picks }, roundWinner: winners.length ? { seats: winners, sign } : { draw: true } };
+  const s = { ...st, scores, phase: 'roundover', nextAt: now + 2200, reveal: { ...picks }, roundWinner: winners.length ? { seats: winners, sign } : { draw: true } };
   // un lancer nul n'est pas un résultat : seuls les lancers gagnants sont enregistrés
   if (winners.length) s.history = [...st.history, { round: st.round, winner: winners.length === 1 ? { seat: winners[0] } : { seats: winners }, sign, at: now }].slice(-80);
   const inPlay = alive(s), top = Math.max(...inPlay.map(i => scores[i])), leaders = inPlay.filter(i => scores[i] === top);
@@ -82,7 +82,7 @@ const rps = {
     for (let guard = 0; guard < 40 && !s.over; guard++) {
       if (s.phase === 'roundover') { if (now < s.nextAt) break; s = { ...rps.round(s, s.nextAt), seq: s.seq + 1 }; continue; }
       const bots = alive(s).filter(i => s.seats[i].startsWith('bot:') && !s.picks[i]);
-      if (bots.length) { const picks = { ...s.picks }; for (const i of bots) picks[i] = RPS[Math.floor(rand() * 3)]; s = { ...s, picks, seq: s.seq + 1 }; if (alive(s).every(i => s.picks[i])) s = rpsResolve(s, s.turnAt + 800); continue; }
+      if (bots.length) { const picks = { ...s.picks }; for (const i of bots) picks[i] = RPS[Math.floor(rand() * 3)]; s = { ...s, picks, seq: s.seq + 1 }; if (alive(s).every(i => s.picks[i])) s = rpsResolve(s, Math.max(now, s.turnAt)); continue; }
       if (now > s.deadline + 1200) {
         // temps écoulé : choix au hasard pour les absents, un retard chacun ; 3 retards = éliminé
         const late = alive(s).filter(i => !s.picks[i]);
@@ -113,7 +113,7 @@ function quizReveal(st, now) {
   const gained = st.seats.map((_, i) => { const a = st.answers[i]; if (!a || a.c !== q.a) return 0; return 100 + Math.round(50 * Math.max(0, total - (a.at - st.turnAt)) / total); });
   const scores = st.scores.map((v, i) => v + gained[i]);
   const speed = st.speed.map((v, i) => (gained[i] ? v + (st.answers[i].at - st.turnAt) : v));
-  const s = { ...st, scores, speed, phase: 'roundover', nextAt: now + 4200, reveal: { a: q.a, answers: st.answers, gained } };
+  const s = { ...st, scores, speed, phase: 'roundover', nextAt: now + 3000, reveal: { a: q.a, answers: st.answers, gained } };
   if (st.round >= st.qs.length) {
     const inPlay = alive(s), top = Math.max(...inPlay.map(i => scores[i]));
     let lead = inPlay.filter(i => scores[i] === top);

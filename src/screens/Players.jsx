@@ -15,8 +15,8 @@ export default function Players({ me, setMe, onOpen, sub, onProfile, onTab }) {
   const tab = PTABS.some(t => t[0] === sub) ? sub : 'online';
   return (
     <>
-      <header className="page-head">
-        <div><p className="eyebrow">Réseau</p><h1 className="h1">Joueurs</h1><p className="lead">Vois qui est en ligne, ouvre un profil et propose une partie.</p></div>
+      <header className="page-head ph">
+        <div className="ph-txt"><p className="eyebrow">Réseau</p><h1 className="h1">Joueurs</h1><p className="ph-desc">Vois qui est en ligne, ouvre un profil et propose une partie.</p></div>
       </header>
       <SearchCard me={me} setMe={setMe} onOpen={onOpen} />
       <div className="seg-tabs" role="tablist" aria-label="Joueurs" style={{ margin: '16px 0 18px' }}>

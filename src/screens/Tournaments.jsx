@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Avatar, api, useToast, Icon } from '../lib.jsx';
 import { GameArt, TrophyArt } from '../art.jsx';
-import { useConfirm } from '../components/ui.jsx';
+import { useConfirm, EmptyState } from '../components/ui.jsx';
 
 /* Nous Deux Tournament Arena — côté joueur : catalogue des tournois et page événement
    (compte à rebours, règles, répartition financière AVANT inscription, tableau des matchs, classement, mon match). */
@@ -39,7 +39,7 @@ function Catalog({ onPick }) {
       </section>
       <div className="chip-row">{Object.entries(groups).map(([k, [l, ok]]) => <button key={k} className={'chip' + (f === k ? ' on' : '')} onClick={() => setF(k)}>{l} · {d.tournaments.filter(ok).length}</button>)}</div>
       {list.length ? <div className="t-grid">{list.map(t => <Card key={t.id} t={t} onPick={onPick} />)}</div>
-        : <div className="card empty"><p className="muted">{f === 'mine' ? 'Tu n\'es inscrit(e) à aucun tournoi pour l\'instant.' : 'Aucun tournoi dans cette liste pour le moment.'}</p></div>}
+        : <div className="card"><EmptyState icon={Icon.trophy} title={f === 'mine' ? 'Aucune inscription' : 'Aucun tournoi ici'} text={f === 'mine' ? 'Tu n\'es inscrit(e) à aucun tournoi pour l\'instant.' : 'Aucun tournoi dans cette liste pour le moment. Les prochains seront annoncés ici et sur ton tableau de bord.'} /></div>}
     </div>
   );
 }

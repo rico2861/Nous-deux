@@ -28,7 +28,7 @@ async def main():
     await A.click("text=J'ai aimé"); await A.wait_for_timeout(500)
     if await A.locator('.profile-q .chip').count(): await A.locator('.profile-q .chip').first.click()
     await A.goto(U+'/joueurs'); await A.wait_for_selector('#splash',state='detached'); await A.wait_for_selector('.player-item',timeout=15000); await A.wait_for_timeout(500); await A.screenshot(path='tests/e2e/shots/soc/network.png',full_page=True)
-    await A.goto(U+'/joueurs/'+me['Marc']['pseudo']); await A.wait_for_selector('#splash',state='detached'); await A.wait_for_selector('.profile-head',timeout=15000); await A.wait_for_timeout(500); await A.screenshot(path='tests/e2e/shots/soc/profile.png',full_page=True)
+    await A.goto(U+'/joueurs/'+me['Marc']['pseudo']); await A.wait_for_selector('#splash',state='detached'); await A.wait_for_selector('.prof-hero',timeout=15000); await A.wait_for_timeout(500); await A.screenshot(path='tests/e2e/shots/soc/profile.png',full_page=True)
     await A.click('text=Signaler'); await A.wait_for_selector('.modal-back'); await A.click('text=Harcèlement ou insultes'); await A.fill('textarea','Messages insultants pendant une partie'); await A.screenshot(path='tests/e2e/shots/soc/report.png')
     await A.click('text=Envoyer le signalement'); await A.wait_for_timeout(1200); print('après signalement, adresse :', A.url)
     await A.goto(U+'/joueurs/'+me['Marc']['pseudo']); await A.wait_for_timeout(1500); print('profil bloqué indisponible :', await A.locator('text=Profil indisponible').count()==1)
