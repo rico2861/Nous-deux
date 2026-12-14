@@ -2379,3 +2379,11 @@ ul.tight { padding-left: 18px; margin: 6px 0; }
 .t-img.big { display: grid; place-items: center; background: none; }
 .rk-cimg.plain { background: none; }
 .prof-name, .prof-id > .btn { margin-top: 48px; } @media (min-width: 760px) { .prof-name, .prof-id > .btn { margin-top: 52px; } }
+.watch { display: grid; justify-items: center; gap: 10px; text-align: center; padding: 10px 0; }
+.watch-ic { width: 76px; height: 76px; border-radius: 50%; display: grid; place-items: center; background: var(--indigo-bg); color: var(--rose); }
+.watch-ic svg { width: 38px; height: 38px; }
+.watch.ok .watch-ic { background: var(--ok-bg); color: var(--leaf); animation: arpop .4s cubic-bezier(.3,1.6,.5,1) both; }
+.watch.ko .watch-ic { background: var(--ko-bg); color: #dc2626; }
+.watch-amt { font-family: var(--display); font-size: 34px; }
+.watch p { color: var(--mute); max-width: 380px; }
+.wl-spin.big { width: 40px; height: 40px; border-width: 4px; }

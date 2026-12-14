@@ -29,6 +29,8 @@ export default function Wallet() {
   const toast = useToast();
   const [d, setD] = useState(null);
   const [sheet, setSheet] = useState(null);       // 'deposit' | 'withdraw' | { detail }
+  // paiement MonCash ouvert : on suit sa confirmation (aussi au retour, même si la page de retour DealPAM ne répond pas)
+  const [watch, setWatch] = useState(() => { try { const w = JSON.parse(sessionStorage.getItem('nd-watch') || 'null'); return w && Date.now() - w.at < 30 * 60000 ? w : null; } catch { return null; } });
   const [filter, setFilter] = useState('all');
   const [query, setQuery] = useState('');
   const histRef = useRef(null);
@@ -129,7 +131,8 @@ export default function Wallet() {
       </section>
       <p className="small muted center">Chaque opération est inscrite dans un registre comptable qui ne peut être ni modifié ni effacé.</p>
 
-      {sheet === 'deposit' && <DepositSheet d={d} onClose={() => setSheet(null)} onDone={load} />}
+      {sheet === 'deposit' && <DepositSheet d={d} onClose={() => setSheet(null)} onDone={load} onWatch={p => setWatch({ id: p.id, amount: p.amount, at: Date.now() })} />}
+      {watch && <WatchPay w={watch} pay={d.payments.find(p => p.id === watch.id)} onClose={() => { setWatch(null); try { sessionStorage.removeItem('nd-watch'); } catch { /* ignore */ } }} />}
       {sheet === 'withdraw' && <WithdrawSheet d={d} onClose={() => setSheet(null)} onDone={load} />}
       {sheet?.detail && <DetailSheet r={sheet.detail} onClose={() => setSheet(null)} />}
     </div>
@@ -165,7 +168,7 @@ function DetailSheet({ r, onClose }) {
   );
 }
 
-function DepositSheet({ d, onClose, onDone }) {
+function DepositSheet({ d, onClose, onDone, onWatch }) {
   const toast = useToast();
   const R = d.rules;
   const [amount, setAmount] = useState(500);
@@ -183,7 +186,8 @@ function DepositSheet({ d, onClose, onDone }) {
       const tab = window.open('', '_blank');
       const r = await api('/wallet/deposit', { amount: n, idempotencyKey: idem.current });
       if (r.payment.payUrl) {
-        if (tab) { tab.location.href = r.payment.payUrl; toast('Paie sur la page MonCash qui vient de s\'ouvrir. Ton solde se met à jour ici automatiquement.'); onDone(); onClose(); setBusy(false); return; }
+        if (tab) { tab.location.href = r.payment.payUrl; onWatch?.(r.payment); onDone(); onClose(); setBusy(false); return; }
+        try { sessionStorage.setItem('nd-watch', JSON.stringify({ id: r.payment.id, amount: r.payment.amount, at: Date.now() })); } catch { /* ignore */ }
         location.href = r.payment.payUrl; return;
       }
       tab?.close();
@@ -220,6 +224,7 @@ function DepositSheet({ d, onClose, onDone }) {
             <li><Icon.check /> Tu paies sur la page officielle MonCash, avec ton numéro et ton code.</li>
             <li><Icon.check /> Le lien sert une seule fois et expire après {R.expiryMinutes} minutes.</li>
             <li><Icon.check /> MonCash s'ouvre dans un nouvel onglet ; ton solde est crédité ici automatiquement dès la confirmation, jamais deux fois.</li>
+            <li><Icon.check /> Après le paiement, si MonCash t'envoie vers une page DealPAM, ferme-la simplement et reviens sur Nous Deux : ton dépôt est vérifié de notre côté.</li>
             <li><Icon.check /> Sans confirmation avant l'échéance, le paiement passe en échec tout seul.</li>
           </ul>
         </div>
@@ -260,6 +265,23 @@ function WithdrawSheet({ d, onClose, onDone }) {
         <label className="lbl" htmlFor="wd-ph">Numéro MonCash</label>
         <input id="wd-ph" className="field" inputMode="tel" placeholder="3700 0000" value={phone} onChange={e => setPhone(e.target.value)} />
         <p className="small muted">Le montant est réservé dès la demande puis envoyé après vérification. En cas de refus, il revient intégralement sur ton solde.</p>
+      </div>
+    </Modal>
+  );
+}
+
+function WatchPay({ w, pay, onClose }) {
+  const st = pay?.status || 'PENDING';
+  const done = st === 'SUCCESS', bad = ['FAILED', 'EXPIRED', 'CANCELLED'].includes(st), review = st === 'UNDER_REVIEW';
+  return (
+    <Modal onClose={onClose} title={done ? 'Dépôt confirmé' : bad ? 'Paiement non abouti' : 'En attente de ton paiement'} footer={<button className="btn" onClick={onClose}>{done || bad ? 'Fermer' : 'Continuer à jouer'}</button>}>
+      <div className={'watch' + (done ? ' ok' : bad ? ' ko' : '')}>
+        <span className="watch-ic">{done ? <Icon.check /> : bad ? <Icon.x /> : <span className="wl-spin big" />}</span>
+        <b className="watch-amt">{g(w.amount)} HTG</b>
+        <p>{done ? 'C\'est sur ton solde. Bonne partie !'
+          : bad ? 'MonCash n\'a pas confirmé ce paiement. Aucun montant n\'a été débité de ton solde Nous Deux ; tu peux recommencer.'
+            : review ? 'Ton paiement est en vérification par l\'équipe. Tu seras prévenu dès qu\'il est validé.'
+              : 'Paie sur la page MonCash. Dès que MonCash confirme, ton solde se met à jour ici tout seul. Si une page DealPAM s\'affiche ou ne répond pas après le paiement, ferme-la et reviens ici.'}</p>
       </div>
     </Modal>
   );
