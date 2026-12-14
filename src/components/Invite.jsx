@@ -55,7 +55,7 @@ export function PseudoField({ value, onPick, autoFocus, placeholder = 'Pseudo ou
   );
 }
 
-// Assistant « Inviter à jouer » : 1. qui ? 2. qui choisit le jeu ? 3. c'est parti.
+// Assistant « Inviter à jouer » : 0. gratuit ou avec mise ? 1. qui ? 2. quel jeu ? (3. combien chacun mise)
 export default function InviteFlow({ me, setMe, onClose, onOpen, preset, to }) {
   const toast = useToast();
   const [who, setWho] = useState(to || null);
@@ -63,6 +63,23 @@ export default function InviteFlow({ me, setMe, onClose, onOpen, preset, to }) {
   const [mode, setMode] = useState(preset || null);
   const [busy, setBusy] = useState(false);
   const [gate, setGate] = useState(false);
+  const [money, setMoney] = useState(false);
+  const [stake, setStake] = useState(100);
+  const [terms, setTerms] = useState(null);   // conditions calculées par le serveur
+  const [ok, setOk] = useState(false);
+  const stakeGames = terms?.games || [];
+  const canStake = !!(mode && terms?.open && stakeGames.includes(mode));
+  useEffect(() => {
+    if (!money) return;
+    const t = setTimeout(() => api(`/stakes/terms?mode=${mode || 'domino'}&players=2&stake=${Number(stake) || 0}`).then(setTerms).catch(() => setTerms(null)), 150);
+    setOk(false);
+    return () => clearTimeout(t);
+  }, [money, mode, stake]);
+  const pickMoney = v => { setMoney(v); if (v) { setChooser('me'); if (mode && terms?.games && !terms.games.includes(mode)) setMode(null); } };
+  const avail = terms?.balance?.available;
+  const n = Number(stake);
+  const stakeOk = canStake && Number.isInteger(n) && n >= terms.min && n <= terms.max;
+  const short = avail != null && avail < n;
 
   async function create(adultOk) {
     const m = chooser === 'them' ? 'open' : mode;
@@ -70,7 +87,10 @@ export default function InviteFlow({ me, setMe, onClose, onOpen, preset, to }) {
     if (isAdult(m) && !me.adult && !adultOk) return setGate(true);
     setBusy(true);
     try {
-      const d = await api('/games', { mode: m, qs: m === 'open' ? [] : pickQs(m) });
+      const d = money
+        ? await api('/games', { mode: m, config: { players: 2, bots: 0 }, money: true, stake: n, acceptStake: n, acceptTerms: ok })
+        : await api('/games', { mode: m, qs: m === 'open' ? [] : pickQs(m) });
+      if (money) toast(`Ta mise de ${n} HTG est réservée`);
       if (who) {
         try { await api(`/games/${d.game.id}/invite-user`, { pseudo: who.pseudo }); toast(`Invitation envoyée à ${who.prenom}`); }
         catch (x) { toast(x.message, false); }
@@ -79,13 +99,26 @@ export default function InviteFlow({ me, setMe, onClose, onOpen, preset, to }) {
     } catch (x) { toast(x.message, false); setBusy(false); }
   }
 
+  const ready = money ? stakeOk && ok && !short : chooser && (chooser !== 'me' || mode);
+  const games = money ? MODES.filter(m => stakeGames.includes(m.id)) : MODES;
   return (
     <>
     <Modal onClose={onClose} wide labelledBy="inv-title" title="Inviter à jouer" className="invite-modal"
       footer={<>
         <button className="btn ghost" onClick={onClose}>Annuler</button>
-        <button className="btn" disabled={busy || !chooser || (chooser === 'me' && !mode)} onClick={() => create()}>{busy ? 'Création…' : who ? `Inviter ${who.prenom}` : 'Créer l\'invitation'}</button>
+        {money && short
+          ? <a className="btn" href="/wallet?action=depot">Déposer de l'argent</a>
+          : <button className="btn" disabled={busy || !ready} onClick={() => create()}>{busy ? 'Création…' : money ? `Miser ${n || 0} HTG et ${who ? `inviter ${who.prenom}` : 'créer le salon'}` : who ? `Inviter ${who.prenom}` : 'Créer l\'invitation'}</button>}
       </>}>
+
+          <section className="step-box">
+            <div className="mp-switch inv-switch" role="tablist" aria-label="Type de partie">
+              <button type="button" role="tab" aria-selected={!money} className={!money ? 'on' : ''} onClick={() => pickMoney(false)}><Icon.swords />Gratuit</button>
+              <button type="button" role="tab" aria-selected={money} className={money ? 'on' : ''} onClick={() => pickMoney(true)}><Icon.wallet />Avec mise</button>
+            </div>
+            {money && <p className="small muted inv-money-note">Chaque joueur mise le même montant, fixé par toi. Ton ami doit accepter et réserver sa mise pour entrer ; la partie ne démarre que quand tout le monde a misé.</p>}
+            {money && terms && !terms.open && <div className="mp-off"><Icon.shield /><div><b>Les parties avec mise ne sont pas encore ouvertes</b><p className="small muted">L'administration doit d'abord les activer. Tu peux jouer gratuitement en attendant.</p></div></div>}
+          </section>
 
           <section className="step-box">
             <h3 className="step-title"><span>1</span>Qui veux-tu inviter ?</h3>
@@ -94,13 +127,16 @@ export default function InviteFlow({ me, setMe, onClose, onOpen, preset, to }) {
           </section>
 
           <section className="step-box">
-            <h3 className="step-title"><span>2</span>Qui choisit le jeu ?</h3>
-            <div className="choice-2">
-              <button type="button" className={'choice' + (chooser === 'me' ? ' on' : '')} onClick={() => setChooser('me')}><Icon.grid /><b>Je choisis</b><span>Tu sélectionnes le jeu maintenant.</span></button>
-              <button type="button" className={'choice' + (chooser === 'them' ? ' on' : '')} onClick={() => { setChooser('them'); setMode(null); }}><Icon.users /><b>On choisit ensemble</b><span>L'autre (ou toi) choisira le jeu dans la salle d'attente.</span></button>
-            </div>
-            {chooser === 'me' && (
-              <div className="mini-games fade">{MODES.map(m => (
+            <h3 className="step-title"><span>2</span>{money ? 'Quel jeu ?' : 'Qui choisit le jeu ?'}</h3>
+            {!money && (
+              <div className="choice-2">
+                <button type="button" className={'choice' + (chooser === 'me' ? ' on' : '')} onClick={() => setChooser('me')}><Icon.grid /><b>Je choisis</b><span>Tu sélectionnes le jeu maintenant.</span></button>
+                <button type="button" className={'choice' + (chooser === 'them' ? ' on' : '')} onClick={() => { setChooser('them'); setMode(null); }}><Icon.users /><b>On choisit ensemble</b><span>L'autre (ou toi) choisira le jeu dans la salle d'attente.</span></button>
+              </div>
+            )}
+            {money && <p className="muted">Avec mise, le jeu est fixé maintenant : chacun accepte les mêmes conditions.</p>}
+            {(money || chooser === 'me') && (
+              <div className="mini-games fade">{games.map(m => (
                 <button type="button" key={m.id} className={'mini' + (mode === m.id ? ' on' : '')} onClick={() => setMode(m.id)}>
                   <span className="mini-ic" style={{ background: artOf(m.id) }}><GameIcon mode={m.id} /></span>
                   <span><b>{m.t}</b><small>{META[m.id].cat}{m.adult ? ' · 18+' : ''}</small></span>
@@ -108,6 +144,28 @@ export default function InviteFlow({ me, setMe, onClose, onOpen, preset, to }) {
               ))}</div>
             )}
           </section>
+
+          {money && terms?.open && (
+            <section className="step-box fade">
+              <h3 className="step-title"><span>3</span>Combien chacun mise ?</h3>
+              <div className="inv-stake-top">
+                <label className="lbl" htmlFor="inv-stk">Mise par joueur (entre {terms.min} et {terms.max} HTG)</label>
+                <span className="mp-avail">Disponible <b>{avail != null ? Number(avail).toLocaleString('fr-FR') : '…'} HTG</b></span>
+              </div>
+              <div className="wl-amount"><input id="inv-stk" className="field" type="number" inputMode="numeric" min={terms.min} max={terms.max} step="1" value={stake} onChange={e => setStake(e.target.value)} /><span>HTG</span></div>
+              <div className="chip-row">{[25, 50, 100, 250, 500, 1000].filter(v => v >= terms.min && v <= terms.max).map(v => <button type="button" key={v} className={'chip sm' + (n === v ? ' on' : '')} onClick={() => setStake(v)}>{v}</button>)}</div>
+              {!mode ? <p className="small muted">Choisis un jeu pour voir le gain.</p> : (
+                <div className="pot-flow">
+                  <span><small>Pot (2 joueurs × {n || 0})</small><b>{terms.terms.pot} HTG</b></span>
+                  <span><small>Commission ({terms.terms.commissionPct} %)</small><b>− {terms.terms.commission} HTG</b></span>
+                  <span className="net"><small>Le gagnant reçoit</small><b>{terms.terms.netPerWinner} HTG</b></span>
+                </div>
+              )}
+              {short && <p className="small err-line">Solde insuffisant : il te manque {(n - avail).toLocaleString('fr-FR')} HTG.</p>}
+              <p className="small muted">Ta mise est réservée tout de suite. Si ton ami ne mise pas, tu peux annuler le salon : ta mise t'est rendue en entier. Égalité ou partie annulée : chacun récupère sa mise.</p>
+              {canStake && <label className="check-row"><input type="checkbox" checked={ok} onChange={e => setOk(e.target.checked)} /> J'accepte de miser {n || 0} HTG, et mon ami devra miser le même montant.</label>}
+            </section>
+          )}
 
     </Modal>
     {gate && <AgeGate onCancel={() => setGate(false)} onDone={u => { setMe(u); setGate(false); setTimeout(() => create(true), 0); }} />}
@@ -132,7 +190,7 @@ export function InvitesInbox({ onOpen, compact }) {
       {list.map(inv => (
         <div key={inv.id} className="invite-item fade">
           <span className="mini-ic" style={{ background: artOf(inv.mode) }}><GameIcon mode={inv.mode} /></span>
-          <div className="inv-txt"><b>{inv.fromPrenom} t'invite à jouer</b><span>{inv.mode === 'open' ? 'Vous choisirez le jeu ensemble' : MODE_T(inv.mode)} · @{inv.fromPseudo}</span></div>
+          <div className="inv-txt"><b>{inv.fromPrenom} t'invite à jouer{inv.stake ? ` · mise ${inv.stake} HTG` : ''}</b><span>{inv.mode === 'open' ? 'Vous choisirez le jeu ensemble' : MODE_T(inv.mode)} · @{inv.fromPseudo}{inv.stake ? ' · tu dois miser le même montant pour entrer' : ''}</span></div>
           <div className="inv-act"><button className="btn sm" onClick={() => answer(inv, true)}>Rejoindre</button><button className="btn ghost sm" onClick={() => answer(inv, false)}>Refuser</button></div>
         </div>
       ))}

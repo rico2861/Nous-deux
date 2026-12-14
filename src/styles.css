@@ -2499,3 +2499,11 @@ button.tile.glow { touch-action: none; }
 .rk-stand .tbl { display: table; }
 .rk-stand tr.out td { opacity: .6; }
 .rk-stand .rk-rank svg { width: 18px; height: 18px; color: #d97706; }
+
+/* « Inviter à jouer » : gratuit ou avec mise */
+.inv-switch { margin-bottom: 4px; }
+.inv-money-note { margin-top: 10px; }
+.inv-stake-top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.invite-modal .err-line { color: var(--rose); font-weight: 700; }
+@media (max-width: 380px) { .inv-switch button { padding: 0 12px; } }
+.invite-modal .modal-foot a.btn { text-decoration: none; }

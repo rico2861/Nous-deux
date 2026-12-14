@@ -403,3 +403,28 @@ test('commission par jeu : 10 % réglés pour un jeu, 15 % par défaut pour les 
   assert.equal(commission.commissionOf(33333, 1000), 3333);
   assert.equal(commission.commissionOf(20000, 1500), 3000);
 });
+
+test('inviter un ami avec mise : chaque jeu à mise accepte une partie à deux, l\'ami voit la mise et doit miser pour entrer', async () => {
+  await call('ADM', '/admin/settings', { 'finance.stakesEnabled': true });
+  await fund('A', 2000); await fund('B', 2000);
+  const t = (await call('A', '/stakes/terms?mode=domino&players=2&stake=50')).d;
+  assert.equal(t.open, true); assert.ok(t.games.includes('domino')); assert.equal(t.terms.pot, 100);
+  // exactement ce qu'envoie la fenêtre « Inviter à jouer » en mode « Avec mise »
+  for (const mode of t.games) {
+    const r = await call('A', '/games', { mode, config: { players: 2, bots: 0 }, money: true, stake: 25, acceptStake: 25, acceptTerms: true });
+    assert.equal(r.s, 201, mode + ' : ' + JSON.stringify(r.d));
+    assert.equal(r.d.money.stake, 25);
+    await call('A', `/games/${r.d.game.id}/cancel`, {});
+  }
+  const g = (await call('A', '/games', { mode: 'domino', config: { players: 2, bots: 0 }, money: true, stake: 50, acceptStake: 50, acceptTerms: true })).d.game.id;
+  assert.equal((await call('A', `/games/${g}/invite-user`, { pseudo: me.B.pseudo })).s, 200);
+  const inv = (await call('B', '/invites')).d.invites.find(i => i.gameId === g);
+  assert.equal(inv.stake, 50, 'l\'invitation annonce la mise');
+  await call('B', `/invites/${inv.id}/accept`, {});
+  // l'ami n'entre pas sans miser, et la partie ne démarre pas tant que tout le monde n'a pas misé
+  assert.equal((await call('B', `/games/${g}/join`, {})).d.code, 'TERMS_REQUIRED');
+  assert.equal((await call('A', `/games/${g}/start`, {})).s, 409);
+  const before = (await call('B', '/wallet/balance')).d.balances.available;
+  assert.equal((await call('B', `/games/${g}/join`, { acceptStake: 50, acceptTerms: true })).s, 200);
+  assert.equal((await call('B', '/wallet/balance')).d.balances.available, before - 50);
+});
