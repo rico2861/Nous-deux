@@ -156,7 +156,7 @@ function Landing({ onPlay }) {
       </section>
       <section className="ld-money">
         <div><h2 className="h2">Gratuit, toujours.</h2><p>Tous les jeux se jouent sans argent. Les classements et trophées gratuits sont ouverts à tous.</p></div>
-        <div><h2 className="h2">Argent réel : transparent, jamais obligatoire.</h2><p>Quand il est ouvert, le mode avec mise affiche avant de jouer la mise, le pot, la commission de la plateforme et le gain net possible. Réservé aux adultes, avec un wallet en gourdes alimenté par MonCash.</p></div>
+        <div><h2 className="h2">Argent réel : transparent, jamais obligatoire.</h2><p>Quand il est ouvert, le mode avec mise affiche avant de jouer la mise et ce que reçoit le gagnant. Réservé aux adultes, avec un wallet en gourdes alimenté par MonCash.</p></div>
       </section>
       <footer className="ld-foot"><span className="logo-mark"><LogoMark /></span><span className="brand">Nous Deux</span><span className="small">Play. Connect. Compete.</span></footer>
     </main>

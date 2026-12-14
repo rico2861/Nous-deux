@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { api, useToast, Icon } from '../lib.jsx';
+import { api, useToast, Icon, fold } from '../lib.jsx';
 import { MODES, MODE } from '../../shared/content.js';
 import { TTT_SIZES, DOMINO_VARIANTS, TIMERS } from '../../shared/arena.js';
 import { FAMILIES, GAME_FAMILY } from '../../shared/profile.js';
@@ -609,7 +609,7 @@ function Roles() {
 function Audit() {
   const [d, , err] = useLoad('/admin/audit');
   const [q, setQ] = useState('');
-  const rows = useMemo(() => (d?.logs || []).filter(l => !q || JSON.stringify(l).toLowerCase().includes(q.toLowerCase())), [d, q]);
+  const rows = useMemo(() => (d?.logs || []).filter(l => !q || fold(JSON.stringify(l)).includes(fold(q))), [d, q]);
   if (err) return <Err err={err} />; if (!d) return <div className="skeleton" />;
   return (
     <section className="card"><input className="field" placeholder="Rechercher (action, joueur, tournoi…)" value={q} onChange={e => setQ(e.target.value)} />

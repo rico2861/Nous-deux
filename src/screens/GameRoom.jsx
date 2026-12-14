@@ -591,10 +591,7 @@ function Terms({ t }) {
     <table className="tbl terms"><tbody>
       <tr><td>Ta mise</td><td className="num"><b>{htg(t.stake)}</b></td></tr>
       <tr><td>Joueurs</td><td className="num">{t.players}</td></tr>
-      <tr><td>Pot (toutes les mises)</td><td className="num">{htg(t.pot)}</td></tr>
-      <tr><td>Commission Nous Deux ({t.commissionPct} % du pot)</td><td className="num">− {htg(t.commission)}</td></tr>
-      <tr><td>Si tu gagnes{t.winners > 1 ? ` (partagé entre ${t.winners})` : ''} : tu reçois</td><td className="num"><b>{htg(t.netPerWinner)}</b></td></tr>
-      <tr><td>Soit un gain net de</td><td className="num">{htg(t.profitPerWinner)}</td></tr>
+      <tr><td>Si tu gagnes : tu reçois</td><td className="num"><b>{htg(t.netPerWinner)}</b></td></tr>
       <tr><td>Si tu perds</td><td className="num">− {htg(t.stake)}</td></tr>
     </tbody></table>
   );
@@ -623,14 +620,14 @@ function MoneyBanner({ money, me, players, lobby, isHost, onLeave, done }) {
   if (S) {
     const mine = S.winners.find(w => w.userId === me.id);
     return <div className={'money-banner ' + (mine ? 'win' : S.outcome === 'win' ? 'lose' : '')}>
-      {S.outcome === 'win' ? <><b>{mine ? `Tu remportes ${htg(mine.net)}` : 'Partie réglée'}</b><span>Pot {htg(S.pot)} · commission {S.commissionPct} % ({htg(S.commission)}) · {S.winners.length > 1 ? `${S.winners.length} gagnants` : 'gain net versé au gagnant'}</span></>
+      {S.outcome === 'win' ? <><b>{mine ? `Tu remportes ${htg(mine.net)}` : 'Partie réglée'}</b><span>{mine ? 'Versé sur ton wallet' : S.winners.length > 1 ? `${S.winners.length} gagnants` : 'Gain versé au gagnant'}</span></>
         : <><b>{S.outcome === 'draw' ? 'Égalité : mises rendues' : 'Partie annulée : mises rendues'}</b><span>{S.reason}</span></>}
     </div>;
   }
   return (
     <div className="money-banner">
-      <b>Mise : {htg(money.stake)} par joueur · pot {htg(money.terms.pot)}</b>
-      <span>{lobby ? `${money.reserved.length}/${money.terms.players} mises réservées · la partie démarre quand tout le monde a misé` : done ? 'Règlement en cours…' : `Gagnant : ${htg(money.terms.netPerWinner)} après commission ${money.commissionPct} %`}</span>
+      <b>Mise : {htg(money.stake)} par joueur · le gagnant reçoit {htg(money.terms.netPerWinner)}</b>
+      <span>{lobby ? `${money.reserved.length}/${money.terms.players} mises réservées · la partie démarre quand tout le monde a misé` : done ? 'Règlement en cours…' : 'Que le meilleur gagne'}</span>
       {lobby && !isHost && money.mine === 'RESERVED' && <button className="link sm" onClick={onLeave}>Quitter et récupérer ma mise</button>}
       {lobby && isHost && <small className="muted">Annuler la partie rembourse tout le monde.</small>}
       {players && null}

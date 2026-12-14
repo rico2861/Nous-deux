@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { MODES, MODE, isAdult } from '../../shared/content.js';
 import { FAMILIES, GAME_FAMILY, GAME_INFO } from '../../shared/profile.js';
 import { generate, suggestion } from '../../shared/gen.js';
-import { api, artOf, META, useToast, Icon, usePages, Pager, GameIcon } from '../lib.jsx';
+import { api, artOf, META, useToast, Icon, usePages, Pager, GameIcon, fold } from '../lib.jsx';
 import { GameArt, HAS_ART } from '../art.jsx';
 import { PageHeader, EmptyState } from '../components/ui.jsx';
 import Rules from '../components/Rules.jsx';
@@ -103,8 +103,8 @@ export default function Games({ me, setMe, onOpen, canPlay = true }) {
   const today = useMemo(dayPick, []);
   const [tease, setTease] = useState(() => teaser(today));
   const adultOk = !!me?.adult;
-  const s = q.trim().toLowerCase();
-  const list = MODES.filter(m => inCat(m, cat) && (!s || (m.t + ' ' + m.s + ' ' + META[m.id].cat + ' ' + (HOOK[m.id] || '')).toLowerCase().includes(s)));
+  const s = fold(q);
+  const list = MODES.filter(m => inCat(m, cat) && (!s || s.split(' ').every(w => fold(m.t + ' ' + m.s + ' ' + META[m.id].cat + ' ' + (HOOK[m.id] || '')).includes(w))));
   const pg = usePages(list, 9);
   // entonnoir réel : jeux affichés, puis jeu consulté (règles ouvertes ou bouton Jouer)
   const shownKey = pg.items.map(m => m.id).join(',');
@@ -161,7 +161,7 @@ export default function Games({ me, setMe, onOpen, canPlay = true }) {
       {/* Tous les jeux */}
       <div className="cat-head" id="tous"><h2 className="h3">Tous les jeux</h2><span className="ndp">{list.length} jeu{list.length > 1 ? 'x' : ''}</span></div>
       <div className="toolbar cat-bar">
-        <div className="search"><Icon.search /><label htmlFor="gq" className="sr">Rechercher un jeu</label><input id="gq" className="field" placeholder="Rechercher un jeu" value={q} onChange={e => { setQ(e.target.value); pg.setPage(0); }} /></div>
+        <div className="search"><Icon.search /><label htmlFor="gq" className="sr">Rechercher un jeu</label><input id="gq" className="field" type="text" inputMode="search" enterKeyHint="search" autoComplete="off" autoCorrect="off" spellCheck={false} placeholder="Rechercher un jeu" value={q} onChange={e => { setQ(e.target.value.slice(0, 40)); pg.setPage(0); }} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setQ(''); }} />{q && <button type="button" className="search-x" aria-label="Effacer la recherche" onClick={() => { setQ(''); pg.setPage(0); document.getElementById('gq')?.focus(); }}><Icon.x /></button>}</div>
         <div className="chips" role="group" aria-label="Catégories">{CATS.map(c => (
           <button key={c} className={'chip' + (c === 'Tendance' ? ' hot' : '')} aria-pressed={cat === c} onClick={() => pick(c)}>{catLabel(c)}</button>
         ))}</div>

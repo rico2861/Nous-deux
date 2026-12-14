@@ -112,22 +112,8 @@ function Event({ slug, me, onBack, onOpen }) {
           <h3 className="sect">Récompenses</h3>
           {t.prizeMode === 'trophy' && <p>Un trophée pour {t.prizeSplit.length > 1 ? `les ${t.prizeSplit.length} premiers` : 'le champion'}, affiché sur le profil.</p>}
           {(t.prizeMode === 'cash' || t.entryFee > 0) && <div className="fin-box">
-            <div className="pot-flow" aria-label="Répartition du pot">
-              <span><small>Pot (inscriptions{fin.sponsor > 0 ? ' + garantie' : ''})</small><b>{g(fin.gross)} HTG</b></span>
-              <i>→</i>
-              <span><small>Commission Nous Deux ({fin.commissionPct} %)</small><b>− {g(fin.places.reduce((a, p) => a + p.commission, 0))} HTG</b></span>
-              <i>→</i>
-              <span className="net"><small>Aux gagnants</small><b>{g(fin.places.reduce((a, p) => a + p.net, 0))} HTG</b></span>
-            </div>
-            <p className="small"><b>Répartition transparente</b> (selon les inscriptions réellement payées), versée automatiquement sur le wallet des gagnants à la fin du tournoi.</p>
-            <table className="tbl small"><tbody>
-              <tr><td>Frais d'inscription</td><td className="num">{g(fin.entryFee)} HTG</td></tr>
-              <tr><td>Total des inscriptions ({fin.participants})</td><td className="num">{g(fin.collected)} HTG</td></tr>
-              {fin.sponsor > 0 && <tr><td>Garanti par l'organisateur</td><td className="num">{g(fin.sponsor)} HTG</td></tr>}
-              <tr><td>Récompense brute</td><td className="num">{g(fin.gross)} HTG</td></tr>
-              {fin.places.map(p => <tr key={p.place}><td>{p.place}e ({p.pct} %) : brut {g(p.gross)} − commission {fin.commissionPct} %</td><td className="num"><b>{g(p.net)} HTG</b></td></tr>)}
-            </tbody></table>
-            <p className="small muted">{fin.note} Si le tournoi est complet : {g(fin.maxIfFull)} HTG bruts.</p>
+            <ul className="prize-list" aria-label="Ce que reçoivent les gagnants">{fin.places.map(p => <li key={p.place}><span>{p.place === 1 ? 'Le champion reçoit' : `${p.place}e place`}</span><b>{g(p.net)} HTG</b></li>)}</ul>
+            <p className="small muted">Selon les inscriptions réellement payées. Versé automatiquement sur le wallet des gagnants à la fin du tournoi.</p>
           </div>}
         </section>
         <section className="card">

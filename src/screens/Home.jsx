@@ -85,7 +85,7 @@ export default function Home({ me, setMe, onOpen, goGames, goFind, go = () => {}
         <div>
           <p className="eyebrow">{f?.stakes?.enabled ? 'Argent réel · HTG' : 'Gratuit ou avec mise'}</p>
           <h2 className="h2">{f?.stakes?.enabled ? 'Défie un ami pour de l\'argent' : 'Joue gratuitement, défie tes amis'}</h2>
-          <p>{f?.stakes?.enabled ? `Mise dès ${f.stakes.min} HTG. Le gagnant reçoit le pot moins la commission, directement sur son wallet.` : 'Toutes les parties sont gratuites pour le moment. Les parties avec mise s\'ouvriront ici dès leur activation.'}</p>
+          <p>{f?.stakes?.enabled ? `Mise dès ${f.stakes.min} HTG. Le gagnant reçoit son gain directement sur son wallet.` : 'Toutes les parties sont gratuites pour le moment. Les parties avec mise s\'ouvriront ici dès leur activation.'}</p>
         </div>
         <div className="dash-money-act">
           <button className="btn light" onClick={() => go('multi')}><Icon.swords />{f?.stakes?.enabled ? 'Jouer avec mise' : 'Défier mes amis'}</button>

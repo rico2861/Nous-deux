@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, Avatar, Icon, usePages, Pager } from '../lib.jsx';
+import { api, Avatar, Icon, usePages, Pager, fold } from '../lib.jsx';
 import InviteFlow, { PseudoField } from '../components/Invite.jsx';
 import Find from './Find.jsx';
 import { genderLabel, ago } from '../components/Social.jsx';
@@ -85,8 +85,8 @@ function MyPlayers({ me, setMe, onOpen, onProfile }) {
   const load = () => api('/players').then(d => { setList(d.players); setErr(''); }).catch(x => setErr(x.message));
   useEffect(() => { load(); const t = setInterval(load, 30000); return () => clearInterval(t); }, []);
 
-  const f = filter.trim().toLowerCase().replace(/^@/, '');
-  const shown = (list || []).filter(p => !f || (p.prenom + ' ' + p.pseudo).toLowerCase().includes(f));
+  const f = fold(filter);
+  const shown = (list || []).filter(p => !f || fold(p.prenom + ' ' + p.pseudo).includes(f));
   const pg = usePages(shown, 10);
 
   return (

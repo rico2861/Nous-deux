@@ -109,7 +109,6 @@ export default function Wallet() {
         <StatCard label="Total misé" value={`${g(T.staked)} HTG`} icon={Icon.swords} />
         <StatCard label="Total gagné" value={`${g(T.won)} HTG`} tone="good" icon={Icon.trophy} />
         <StatCard label="Total retiré" value={`${g(T.withdrawn)} HTG`} icon={Icon.send} />
-        <StatCard label="Commissions payées" value={`${g(T.commission)} HTG`} icon={Icon.chart} hint="Prélevées sur le pot des parties que tu as gagnées" />
       </section>
 
       {!d.eligibility.ok && <Eligibility d={d} onDone={load} />}
