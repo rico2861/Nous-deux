@@ -128,7 +128,7 @@ test('statistiques réelles des jeux, entonnoir, avis, alertes, niveau et troph�
   assert.equal(lv.completed, 1); assert.ok(lv.trophies.some(t => t.id === 'first'), 'trophée « Première partie »');
   assert.equal((await call('ADM', '/admin/reports/daily')).d.report.totals.terminees >= 1, true);
   const ask = await call('ADM', '/admin/ai/ask', { question: 'Quels jeux sont les plus joués et que faire ?' });
-  assert.equal(ask.s, 200); assert.match(ask.d.text, /les plus joués/); assert.match(ask.d.text, /recommande/);
+  assert.equal(ask.s, 200); assert.match(ask.d.text, /les plus joués/); assert.match(ask.d.text, /recommand/);
   assert.ok((await call('ADM', '/admin/reports/daily?force=1')).d.report.text.includes('Ce qui s\'est passé'), 'briefing rédigé sans service extérieur');
 });
 

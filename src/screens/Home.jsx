@@ -16,6 +16,8 @@ export default function Home({ me, setMe, onOpen, goGames, goFind }) {
   const seenExp = useRef(new Set());
   const expose = k => { const e = exp[k]; if (e && !seenExp.current.has(e.id)) { seenExp.current.add(e.id); api('/me/experiments/seen', { id: e.id }).catch(() => {}); } };
   const [wk, setWk] = useState(null);
+  const [disc, setDisc] = useState(null);
+  useEffect(() => { api('/games/discover').then(d => setDisc(d.games)).catch(() => {}); }, []);
   useEffect(() => { api('/me/weekly').then(d => setWk(d.weekly)).catch(() => {}); }, []);
   useEffect(() => { expose('home_title'); if (wk) expose('weekly_pos'); if (recs?.length) expose('rec_label'); }, [exp, wk, recs]); // eslint-disable-line react-hooks/exhaustive-deps
   const [live, setLive] = useState(null);
@@ -74,6 +76,17 @@ export default function Home({ me, setMe, onOpen, goGames, goFind }) {
             <button key={r.mode} className="rec-item" onClick={() => { track('rec_click', r.mode); play(r.mode); }}>
               <span className="mini-ic" style={{ background: artOf(r.mode) }}><GameIcon mode={r.mode} /></span>
               <span><b>{MODE[r.mode]?.t}</b><small>{r.why}</small></span>
+            </button>
+          ))}</div>
+        </section>
+      )}
+      {disc?.filter(x => !recs?.some(r => r.mode === x.mode)).length > 0 && (
+        <section className="recs discover">
+          <h2 className="sect">À découvrir</h2>
+          <div className="rec-list">{disc.filter(x => MODE[x.mode] && !recs?.some(r => r.mode === x.mode)).map(x => (
+            <button key={x.mode} className="rec-item" onClick={() => { track('rec_click', x.mode); play(x.mode); }}>
+              <span className="mini-ic" style={{ background: artOf(x.mode) }}><GameIcon mode={x.mode} /></span>
+              <span><b>{MODE[x.mode].t}{x.isNew && <em className="new-badge">Nouveau</em>}</b><small>{META[x.mode]?.cat || ''}{x.isNew ? ' · sois le premier à l\'essayer' : ' · encore peu connu'}</small></span>
             </button>
           ))}</div>
         </section>

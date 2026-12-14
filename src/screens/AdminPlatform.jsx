@@ -23,7 +23,7 @@ export default function Platform({ page, rest, me, perms, onNav, onUser, onGame 
     catalogue: <Catalogue />, tournois: rest[0] === 'nouveau' ? <TournamentForm onDone={id => onNav('tournois/' + id)} /> : rest[0] ? <TournamentAdmin id={rest[0]} edit={rest[1] === 'modifier'} onNav={onNav} onGame={onGame} perms={perms} me={me} /> : <TournamentList onNav={onNav} />,
     finance: <FinanceOverview onUser={onUser} onNav={onNav} />, transactions: <Transactions key="t" preset={rest[0] ? { q: rest[0] } : {}} onUser={onUser} />, depots: <Transactions key="d" preset={{ type: 'deposit' }} onUser={onUser} />,
     commissions: <Commissions />, tresorerie: <Treasury />, paiement: <Gateway />, rapports: <Reports />,
-    wallets: <Wallets onUser={onUser} onNav={onNav} />, retraits: <Payouts />, registre: <Ledger />, fraude: <Fraud />, parametres: <Settings />, roles: <Roles />, audit: <Audit />,
+    wallets: <Wallets onUser={onUser} onNav={onNav} />, retraits: <Payouts />, registre: <Ledger />, fraude: <Fraud />, parametres: <Settings />, roles: <Roles />, audit: <Audit />, erreurs: <ErrorLog onUser={onUser} onGame={onGame} />,
   };
   return P[page] || <p>Page inconnue.</p>;
 }
@@ -220,7 +220,7 @@ function Bars({ data, field, label }) {
   return (
     <figure className="chart" aria-label={label}>
       <svg viewBox={`0 0 ${W} ${H + 24}`} role="img" onMouseLeave={() => setTip(null)}>
-        {[0.5, 1].map(f => <g key={f}><line x1="40" x2={W} y1={H - f * (H - 10)} y2={H - f * (H - 10)} className="grid" /><text x="36" y={H - f * (H - 10) + 4} className="axis" textAnchor="end">{g(Math.round(max * f))}</text></g>)}
+        {(max >= 2 ? [0.5, 1] : [1]).map(f => <g key={f}><line x1="40" x2={W} y1={H - f * (H - 10)} y2={H - f * (H - 10)} className="grid" /><text x="36" y={H - f * (H - 10) + 4} className="axis" textAnchor="end">{g(Math.round(max * f))}</text></g>)}
         <line x1="40" x2={W} y1={H} y2={H} className="base" />
         {data.map((d, i) => { const x = 44 + i * ((W - 44) / data.length), hh = (d[field] / max) * (H - 10); return (
           <g key={d.day} onMouseEnter={() => setTip({ x, d })}>
@@ -576,5 +576,71 @@ function Audit() {
   return (
     <section className="card"><input className="field" placeholder="Rechercher (action, joueur, tournoi…)" value={q} onChange={e => setQ(e.target.value)} />
       <ul className="adm-list">{rows.map(l => <li key={l.id}><span><b>{l.action}</b> <small className="muted">{l.target}</small><br /><small className="muted">{dt(l.at)} · {l.prenom || l.actor || 'système'} · {JSON.stringify(l.detail)}</small></span></li>)}</ul></section>
+  );
+}
+
+/* ======================= Journal des erreurs ======================= */
+const SIDE = { serveur: 'Serveur', navigateur: 'Navigateur' };
+const GST = { open: 'À corriger', resolved: 'Corrigée', ignored: 'Ignorée' };
+function ErrorLog({ onUser, onGame }) {
+  const toast = useToast();
+  const [f, setF] = useState({ days: 7, side: '', status: 'open', q: '' });
+  const [draft, setDraft] = useState('');
+  const qs = `days=${f.days}${f.side ? '&side=' + f.side : ''}${f.status ? '&status=' + f.status : ''}${f.q ? '&q=' + encodeURIComponent(f.q) : ''}`;
+  const [d, load, err] = useLoad('/admin/logs?' + qs, [qs]);
+  const [open, setOpen] = useState(null);
+  useEffect(() => { if (d?.found) { setOpen(d.found); setF(x => ({ ...x, q: '' })); } }, [d]);
+  if (err) return <Err err={err} />; if (!d) return <div className="skeleton" />;
+  if (d.found) return <div className="skeleton" />;
+  const K = d.kpis;
+  return (
+    <div className="adm-stack">
+      <p className="small muted">Toutes les erreurs du serveur et des navigateurs des joueurs arrivent ici, et seulement ici : rien n'est affiché dans la console. Données personnelles et secrets sont masqués ; conservation limitée. Un joueur qui voit « réf. ERR-… » peut te donner cette référence : cherche-la ci-dessous.</p>
+      <div className="kpis">
+        <Kpi label="Erreurs serveur (24 h)" value={K.srv24} tone={K.srv24 ? 'warn' : 'good'} />
+        <Kpi label="Erreurs navigateur (24 h)" value={K.cli24} tone={K.cli24 ? 'warn' : 'good'} />
+        <Kpi label="Sur 7 jours" value={K.week} />
+        <Kpi label="Problèmes à corriger" value={K.open} tone={K.open ? 'warn' : 'good'} />
+        <Kpi label="Revenues après correction" value={K.regressions} tone={K.regressions ? 'warn' : ''} />
+      </div>
+      <section className="card">
+        <div className="filters">
+          <div className="seg-tabs">{[[1, '24 h'], [7, '7 jours'], [30, '30 jours'], [90, '90 jours']].map(([k, l]) => <button key={k} className={f.days === k ? 'on' : ''} onClick={() => setF({ ...f, days: k })}>{l}</button>)}</div>
+          <div className="row start wrap">
+            <select className="field inline" value={f.status} onChange={e => setF({ ...f, status: e.target.value })}><option value="">Tous les statuts</option>{Object.entries(GST).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+            <select className="field inline" value={f.side} onChange={e => setF({ ...f, side: e.target.value })}><option value="">Serveur et navigateur</option>{Object.entries(SIDE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+            <form className="row start" onSubmit={e => { e.preventDefault(); setF({ ...f, q: draft.trim() }); }}><input className="field inline" placeholder="ERR-… ou mot du message / route" value={draft} onChange={e => setDraft(e.target.value)} /><button className="btn sm">Chercher</button></form>
+          </div>
+        </div>
+        <Bars data={d.daily.map(x => ({ day: x.day, n: x.n }))} field="n" label="Erreurs" />
+      </section>
+      <section className="card">
+        <h2 className="h3">Problèmes ({d.groups.length})</h2>
+        {d.groups.length ? <ul className="adm-list err-list">{d.groups.map(g => (
+          <li key={g.fingerprint} className={'lvl-' + g.level}>
+            <span>
+              <b>{g.message}</b>
+              <small className="muted block">{SIDE[g.side]} · <code>{g.route || '—'}</code> · {g.recent} fois sur la période ({g.count} au total) · {g.users} joueur(s) touché(s) · dernière {dt(g.last_at)}{g.regressions ? ` · revenue ${g.regressions} fois après correction` : ''}</small>
+              <small className="block">Cause probable : {g.cause}</small>
+              <small className="block">Correction : {g.fix}</small>
+            </span>
+            <span className="row start"><Badge s={g.status} map={GST} /><button className="link sm" onClick={() => setOpen(open === g.fingerprint ? null : g.fingerprint)}>Détails</button></span>
+            {open === g.fingerprint && <ErrorDetail fp={g.fingerprint} canResolve={d.canResolve} onUser={onUser} onGame={onGame} onChange={() => { load(); toast('Statut mis à jour (journal d\'audit)'); }} />}
+          </li>))}</ul> : <p className="muted">Aucune erreur sur ces critères. 🎉</p>}
+      </section>
+    </div>
+  );
+}
+function ErrorDetail({ fp, canResolve, onUser, onGame, onChange }) {
+  const toast = useToast();
+  const [d, , err] = useLoad('/admin/logs/' + fp, [fp]);
+  if (err) return <Err err={err} />; if (!d) return <div className="skeleton short" />;
+  const act = async a => { const note = a === 'resolve' ? prompt('Qu\'est-ce qui a été corrigé ? (version, commit, explication)') : ''; if (a === 'resolve' && note == null) return; try { await api(`/admin/logs/${fp}/${a}`, { note }); onChange(); } catch (x) { toast(x.message, false); } };
+  return (
+    <div className="err-detail">
+      <p className="small">Première fois : {dt(d.group.first_at)} · dernière : {dt(d.group.last_at)} · {d.group.count} occurrence(s){d.group.note ? ` · note : ${d.group.note}` : ''}</p>
+      {canResolve && <div className="row start">{d.group.status !== 'resolved' && <button className="btn sm" onClick={() => act('resolve')}>Marquer corrigée</button>}{d.group.status !== 'ignored' && <button className="btn sm ghost" onClick={() => act('ignore')}>Ignorer</button>}{d.group.status !== 'open' && <button className="btn sm ghost" onClick={() => act('reopen')}>Rouvrir</button>}</div>}
+      <MiniTable rows={d.occurrences} cols={[['Référence', r => <code>{r.id}</code>], ['Date', r => dt(r.at)], ['Requête', r => <><code>{r.method || ''} {r.route || ''}</code>{r.status ? <small className="muted block">HTTP {r.status}{r.code ? ` · ${r.code}` : ''}</small> : null}{r.page && <small className="muted block">page {r.page}</small>}</>], ['Joueur', r => (r.user ? <button className="link" onClick={() => onUser(r.user.id)}>{r.user.name}</button> : '—')], ['Partie', r => (r.gameId ? <button className="link" onClick={() => onGame(r.gameId)}>{r.gameId}</button> : '—')], ['Où (pile d\'appels)', r => <small className="mono">{r.stack || '—'}</small>]]} />
+    </div>
   );
 }

@@ -141,6 +141,8 @@ export default function GameRoom({ id, me, setMe, onExit, onOpen, bell }) {
   const top = <>
     <Top title={m.t} sub={G.id} onBack={onExit} online={online} onRules={() => setShowRules(true)} bell={bell} />
     {showRules && <Rules mode={G.mode} onClose={() => setShowRules(false)} />}
+    {G.status === 'play' && <FirstRules mode={G.mode} />}
+    {G.status === 'done' && <NextUp mode={G.mode} gameId={G.id} onOpen={onOpen} />}
   </>;
 
   /* ----- salle d'attente ----- */
@@ -417,6 +419,7 @@ function Lobby({ G, players, me, mail, arena, onStart, onChoose, onSettings, onC
         </label>
       </section>
 
+      {host && players.length < 2 && !G.money && !open && <WaitHelp G={G} msg={msg} arena={m.k === 'arena'} onPublic={() => onSettings({ public: true })} onStart={onStart} />}
       <div className="lb-foot">
         {m.k === 'arena' && G.money && players.length < (arena?.config?.players || 2)
           ? <p className="lb-wait"><span className="typing"><i /><i /><i /></span>Partie avec mise : elle démarre seule quand les {arena?.config?.players} joueurs ont misé (pas de robot).</p>
@@ -614,6 +617,57 @@ function MoneyBanner({ money, me, players, lobby, isHost, onLeave, done }) {
       {lobby && !isHost && money.mine === 'RESERVED' && <button className="link sm" onClick={onLeave}>Quitter et récupérer ma mise</button>}
       {lobby && isHost && <small className="muted">Annuler la partie rembourse tout le monde.</small>}
       {players && null}
+    </div>
+  );
+}
+
+/* ----- donner envie de jouer : règles claires, aide quand personne n'arrive, jeu suivant ----- */
+// la première fois qu'un joueur lance un jeu : les règles en 3 étapes (les abandons avant la première réponse viennent souvent de là)
+function FirstRules({ mode }) {
+  const key = 'nd-rules-seen';
+  const [show, setShow] = useState(() => { try { return !(JSON.parse(localStorage.getItem(key) || '[]')).includes(mode); } catch { return true; } });
+  const rules = (META[mode]?.rules || []).slice(0, 3);
+  if (!show || !rules.length) return null;
+  const done = () => { try { const l = JSON.parse(localStorage.getItem(key) || '[]'); localStorage.setItem(key, JSON.stringify([...new Set([...l, mode])].slice(-60))); } catch { /* stockage indisponible */ } setShow(false); };
+  return (
+    <div className="first-rules" role="dialog" aria-label={`Comment jouer à ${MODE[mode]?.t}`}>
+      <p className="eyebrow">Première partie de {MODE[mode]?.t}</p>
+      <h2 className="h3">Comment jouer, en 3 étapes</h2>
+      <ol>{rules.map((r, k) => <li key={k}>{r}</li>)}</ol>
+      <button className="btn full" onClick={done}>C'est parti !</button>
+    </div>
+  );
+}
+// salon où personne n'arrive : après une minute, trois façons de lancer quand même la partie
+function WaitHelp({ G, msg, arena, onPublic, onStart }) {
+  const [late, setLate] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setLate(true), Math.max(0, 60000 - (Date.now() - (G.createdAt || Date.now())))); return () => clearTimeout(t); }, [G.createdAt]);
+  if (!late) return null;
+  return (
+    <section className="lb-card wait-help" aria-live="polite">
+      <h2 className="lb-t">Personne encore ? Lance-la autrement</h2>
+      <div className="wh-actions">
+        <a className="btn sm" href={`https://wa.me/?text=${encodeURIComponent(msg)}`} target="_blank" rel="noreferrer">Envoyer sur WhatsApp</a>
+        {!G.isPublic && <button className="btn sm ghost" onClick={onPublic}>Rendre la partie publique</button>}
+        {arena && <button className="btn sm ghost" onClick={onStart}>Jouer contre l'IA</button>}
+      </div>
+      <p className="small muted">{G.isPublic ? 'Ta partie est visible par les joueurs connectés : quelqu\'un peut la rejoindre à tout moment.' : 'Une partie publique est proposée aux joueurs en ligne dans « Trouver un partenaire ».'}</p>
+    </section>
+  );
+}
+// fin de partie : un jeu voisin à essayer, pour ne pas toujours rejouer au même
+function NextUp({ mode, gameId, onOpen }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const cat = META[mode]?.cat, adult = isAdult(mode);
+  const pool = MODES.filter(x => x.id !== mode && x.id !== 'open' && isAdult(x.id) === adult && (META[x.id]?.cat === cat || x.k === MODE[mode]?.k));
+  const alt = pool.length ? pool[[...gameId].reduce((a, c) => a + c.charCodeAt(0), 0) % pool.length] : null;
+  if (!alt) return null;
+  return (
+    <div className="next-up">
+      <span className="mini-ic" style={{ background: artOf(alt.id) }}><GameIcon mode={alt.id} /></span>
+      <span><small className="muted">Encore une ? Essaie aussi</small><b>{alt.t}</b></span>
+      <button className="btn sm" disabled={busy} onClick={async () => { setBusy(true); try { const d = await api('/games', { mode: alt.id, qs: pickQs(alt.id) }); onOpen(d.game.id); } catch (x) { toast(x.message, false); setBusy(false); } }}>Jouer</button>
     </div>
   );
 }

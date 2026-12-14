@@ -42,6 +42,7 @@ export const ADMIN_MENU = [
   { group: 'Système', items: [
     ['parametres', 'Paramètres', 'gear', 'settings.manage'],
     ['roles', 'Rôles et permissions', 'users', 'roles.manage'],
+    ['erreurs', 'Journal des erreurs', 'flag', 'logs.view'],
     ['audit', 'Journal d\'audit', 'list', 'audit.view'],
     ['outils', 'Outils', 'gear', 'owner'],
   ] },

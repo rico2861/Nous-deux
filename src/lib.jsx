@@ -58,7 +58,7 @@ export const META = {
     rules: ['Pour chaque étape de la soirée (repas, activité, dessert…), choisis ce qui te fait envie.', 'Quand vous choisissez la même chose, c\'est validé pour votre soirée.', 'Quand vous n\'êtes pas d\'accord, à vous de trancher… ou de tirer à pile ou face !'],
     score: 'À la fin, la page résume votre date night : les choix communs, et ceux qu\'il reste à décider.' },
   guessnum: { cat: 'Tendance', min: 7, q: 10, how: 'Inspiré du « Guess the number » : note-toi sur 10, puis devine la note que l\'autre s\'est donnée.',
-    rules: ['Chaque question demande une note sur 10 (par tranche : 1 à 2, 3 à 4…).', 'Donne d\'abord ta propre note, en secret.', 'Puis devine la note que ton amour s\'est donnée.'],
+    rules: ['Chaque question demande une note sur 10 (par tranche : 1 à 2, 3 à 4…).', 'Donne d\'abord ta propre note, en secret.', 'Puis devine la note que l\'autre s\'est donnée.'],
     score: 'Chaque bonne devinette rapporte un point. Le score montre à quel point chacun connaît l\'autre.' },
   f54321: { cat: 'Tendance', min: 10, q: 5, how: 'Un compte à rebours tendre : 5 choses que tu aimes, 4 souvenirs, 3 rêves, 2 envies, 1 secret.',
     rules: ['Les étapes vont de 5 à 1 : écris autant de réponses que le chiffre affiché.', 'Écris librement, sincèrement : il n\'y a pas de bonne réponse.', 'Lisez les réponses de l\'autre ensemble, à voix haute si vous êtes côte à côte.'],
@@ -117,7 +117,7 @@ Object.assign(META, {
   c4: { cat: 'Classiques', min: 5, q: '∞', how: 'Puissance 4 : fais tomber tes jetons dans la grille et aligne-en quatre avant l\'autre.',
     rules: ['Rouge pour celui qui commence, jaune pour l\'autre.', 'Chacun son tour, touche une colonne : ton jeton tombe tout en bas.', 'Aligne 4 jetons (ligne, colonne ou diagonale) pour gagner la manche.', 'Manche suivante : l\'autre commence, le score continue.'],
     score: 'Une manche gagnée = 1 point.' },
-  hang: { cat: 'Classiques', min: 5, q: '∞', how: 'Le pendu, version cœurs : l\'un choisit un mot secret, l\'autre le devine lettre par lettre avant de perdre ses 7 cœurs.',
+  hang: { cat: 'Devinette', min: 5, q: '∞', how: 'Le pendu, version cœurs : l\'un choisit un mot secret, l\'autre le devine lettre par lettre avant de perdre ses 7 cœurs.',
     rules: ['Celui qui fait deviner écrit un mot (ou en tire un au hasard). L\'autre voit seulement le nombre de lettres.', 'Touche une lettre : si elle est dans le mot, elle apparaît. Sinon, tu perds un cœur.', 'Tu peux proposer le mot entier à tout moment, mais une erreur coûte 2 cœurs.', 'À la manche suivante, les rôles s\'inversent.'],
     score: 'Mot trouvé : 1 point pour celui qui devine. Plus de cœurs : 1 point pour celui qui a choisi le mot.' },
   rps: { cat: 'Classiques', min: 2, q: '3 pts', how: 'Le duel des réflexes : 3 secondes pour choisir, en secret. Premier à 3 points.',
@@ -162,6 +162,10 @@ Object.assign(META, {
   askme: { cat: 'À tour de rôle', min: 10, q: 6, how: 'La question interdite : des cartes thématiques, des relances, et une carte que l\'on ne peut pas passer.',
     rules: ['6 tours. À ton tour, tire 3 cartes (Souvenirs, Rêves, Valeurs, Drôle, Nous deux) et pose la question de ton choix.', 'L\'autre répond ; tu peux relancer une fois (« Et pourquoi ? »).', 'Carte interdite, une par partie : une question profonde, qu\'on ne peut pas passer.', 'Toutes les autres questions peuvent être passées.'],
     score: 'Pas de score : seulement des réponses sincères.' },
+  tttx: { cat: 'Stratégie', min: 5, q: '∞', how: 'Le morpion en grand : de 3×3 à 10×10, de 2 à 6 joueurs, en équipes ou contre l\'IA.',
+    rules: ['Chacun son tour, place ton symbole sur une case libre.', 'Aligne le nombre de symboles demandé (3 à 6) en ligne, en colonne ou en diagonale pour gagner la manche.', 'Le premier à gagner le nombre de manches prévu remporte la partie ; si le chrono est activé, ne laisse pas passer ton tour.'] },
+  domino: { cat: 'Stratégie', min: 15, q: '∞', how: 'Le domino comme au pays : Block, Draw ou All Fives, à 2, 3 ou 4, en équipes.',
+    rules: ['Chacun reçoit 7 dominos ; le plus gros double ouvre la première manche.', 'Pose un domino dont un côté a le même nombre qu\'un bout de la table ; sinon pioche (Draw) ou passe (Block).', 'Celui qui pose tous ses dominos gagne la manche et marque les points des autres mains ; le premier au score cible gagne.'] },
 });
 export const CATS = ['Tous', ...new Set(Object.values(META).map(m => m.cat))];
 const COLORS = ['#ff5a6e', '#2f7a57', '#c98a00', '#4a6fa5', '#a0527a', '#3a8f8a', '#8a6d3b', '#6b5ca5'];

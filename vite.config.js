@@ -18,5 +18,6 @@ function apiInDev() {
 
 export default defineConfig(({ mode }) => {
   Object.assign(process.env, loadEnv(mode, process.cwd(), ''));
-  return { plugins: [react(), apiInDev()], server: { port: 3000 } };
+  // en production : aucun message dans la console du navigateur (les erreurs vont au journal de l'admin)
+  return { plugins: [react(), apiInDev()], server: { port: 3000 }, esbuild: mode === 'production' ? { drop: ['console', 'debugger'] } : {} };
 });

@@ -21,6 +21,8 @@ import { walletRoutes, handleWebhook, openSession, sweepPayments, setPaymentNoti
 import * as stakes from '../lib/stakes.js';
 import { commissionBp } from '../lib/commission.js';
 import { can } from '../lib/roles.js';
+import { sameAnswer } from '../shared/lang.js';
+import { logError, logWarn, logsRoutes, purgeLogs, ref as errRef } from '../lib/logs.js';
 import { financeAdminRoutes } from '../lib/finance-admin.js';
 import { tournamentRoutes, setTournamentHooks, onGameDone, tick as tournamentTick } from '../lib/tournaments.js';
 import { track, userRoutes, adminRoutes, dailyJob, blockedIds, isBlocked, applyContent, countFlagVotes, flagCrowd } from '../lib/intel.js';
@@ -69,7 +71,7 @@ async function needUser(req) {
   return u;
 }
 async function needAdmin(req) { const u = await needUser(req); if (roleOf(u) !== 'admin') fail(403, 'Accès réservé à l\'administrateur.'); return u; }
-async function mailSafe(to, mail) { try { return await sendMail(to, mail); } catch (e) { console.error('[mail]', e.message); return false; } }
+async function mailSafe(to, mail) { try { return await sendMail(to, mail); } catch (e) { logError({ level: 'warning', err: e, path: '/interne/mail' }); return false; } }
 
 /* ---------- jetons (confirmation email, mot de passe oublié) ---------- */
 async function makeToken(kind, userId, seconds) {
@@ -115,7 +117,7 @@ async function migratePseudos() {
   try {
     const rows = await all(`select id, prenom, nom from nous_deux.users where role <> 'admin' and pseudo ~ '^[a-z0-9]+_[0-9a-f]{4,5}$' limit 500`);
     for (const r of rows) { const p = await claimPseudo(r.prenom, r.nom, r.id); await q('update nous_deux.users set pseudo = $2 where id = $1', [r.id, p]); }
-  } catch (e) { pseudoMigrated = false; console.error('[pseudos]', e.message); }
+  } catch (e) { pseudoMigrated = false; logError({ err: e, path: '/interne/pseudos' }); }
 }
 
 async function register(req, res, b) {
@@ -374,8 +376,8 @@ async function needQ25(id, u) {
 async function finish(g, result) {
   const r = await one(`update nous_deux.games set status = 'done', done_at = $2, result = $3, updated_at = $2 where id = $1 and status <> 'done' returning id, tournament_id`, [g.id, now(), result]);
   if (r) await notifyDone(g.id);
-  if (r?.tournament_id) await onGameDone(g.id).catch(e => console.error('[tournoi]', e.message));
-  if (r) await settleMoney(g.id).catch(e => console.error('[mises]', e.message));
+  if (r?.tournament_id) await onGameDone(g.id).catch(e => logError({ err: e, path: '/interne/tournoi', gameId: g.id }));
+  if (r) await settleMoney(g.id).catch(e => logError({ err: e, path: '/interne/mises', gameId: g.id }));
 }
 setPaymentNotifier((uid2, text) => notify(uid2, 'wallet', 'Wallet', text, null, null));
 /* ---------- parties avec mise : règlement à partir du seul état serveur du moteur de jeu ---------- */
@@ -456,7 +458,7 @@ async function notify(userId, kind, title, body, gameId, fromUser) {
       ['n_' + crypto.randomBytes(9).toString('base64url'), userId, kind, String(title).slice(0, 120), body ? String(body).slice(0, 200) : null, gameId || null, fromUser || null, now()]);
     // push : arrive aussi sur le téléphone quand l'application est fermée
     await sendPush(userId, { title: String(title).slice(0, 120), body: body ? String(body).slice(0, 200) : '', tag: gameId ? 'game-' + gameId : kind, url: gameId ? '/?game=' + gameId : '/' });
-  } catch (e) { console.error('[notify]', e.message); }
+  } catch (e) { logError({ level: 'warning', err: e, path: '/interne/notification' }); }
 }
 async function recordResult(x) {
   await q(`insert into nous_deux.results (id, game_id, mode, round, winner, loser, draw, detail, at) values ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9) on conflict (id) do nothing`,
@@ -977,7 +979,8 @@ async function ask(req, res, u, id, b) {
   if (moves.some(m => !m.answer)) fail(409, 'Attends la réponse à ta dernière question.');
   if (q25Used(g, moves) >= q25Max(g)) fail(409, 'Toutes les questions sont utilisées.');
   // une proposition exacte est validée tout de suite
-  const auto = kind === 'guess' && normWord(text) === normWord(g.secret);
+  // français ou créole, petites fautes comprises : « chen » valide « chien » ; sinon le maître du jeu juge
+  const auto = kind === 'guess' && (normWord(text) === normWord(g.secret) || sameAnswer(text, g.secret));
   await q(`insert into nous_deux.moves (game_id, user_id, kind, text, answer, created_at, answered_at) values ($1, $2, $3, $4, $5, $6, $7)`,
     [id, u.id, kind, text, auto ? 'correct' : null, now(), auto ? now() : null]);
   if (auto) await finish(g, 'guesser'); else await touch(id);
@@ -1544,7 +1547,7 @@ export default async function handler(req, res) {
       const t0 = Date.now();
       try { await db(); await one('select 1 as ok'); database = true; } catch (e) { error = e.message; code = e.code; }
       // toujours 200 : la page reste lisible pour diagnostiquer (aucun secret n'est affiché)
-      if (error) console.error('[health]', code, error); // le détail reste dans les journaux Vercel
+      if (error) logError({ level: 'warning', message: `${code} : ${error}`, path: '/interne/sante' }); // détail dans Admin → Journal des erreurs
       const hint = !error ? undefined : /allow_list|EADDRNOTALLOWED/i.test(error) ? 'network_restrictions' : /DATABASE_URL/.test(error) ? 'missing_database_url' : /password|28P01/i.test(error) ? 'bad_credentials' : 'unreachable';
       return json(res, 200, { ok: database, database, ms: Date.now() - t0, mail: mailReady(), storage: storageReady(), ai: true, push: pushReady(), admin: adminConfigured(), jwt: (process.env.JWT_SECRET || '').length >= 32, app_url: !!process.env.APP_URL, ...(hint ? { hint } : {}) });
     }
@@ -1558,6 +1561,8 @@ export default async function handler(req, res) {
     if (method === 'GET' && (mm = path.match(/^\/games\/(ND-[A-Z0-9]{5})\/preview$/))) { await limit('preview:' + ip(req), 60, 60); return await preview(req, res, mm[1]); }
     // tâche quotidienne lancée par Vercel Cron (protégée par CRON_SECRET)
     // retour du navigateur depuis MonCash : on vérifie chez MonCash (jamais sur la seule foi de l'URL), puis on renvoie vers le wallet
+    // erreurs du navigateur : enregistrées côté serveur, lues dans l'admin (jamais affichées dans la console)
+    if (method === 'POST' && path === '/log/client') return void await logsRoutes({ method, path, b, u: await currentUser(req).catch(() => null), res, json, url, ip: ip(req), limit });
     // notification signée de DealPAM (serveur à serveur) : vérifiée, dédupliquée, jamais crue sur parole
     if (method === 'POST' && path === '/pay/webhook') {
       try { return json(res, 200, await handleWebhook(req.headers, b)); }
@@ -1585,6 +1590,7 @@ export default async function handler(req, res) {
       const secret = process.env.CRON_SECRET;
       if (!secret || req.headers.authorization !== 'Bearer ' + secret) fail(401, 'Non autorisé.');
       const out = await dailyJob(adminEmail());
+      await purgeLogs();
       await sweepPayments(40).catch(() => {}); await moneyMaintenance().catch(() => {});
       return json(res, 200, out);
     }
@@ -1599,6 +1605,8 @@ export default async function handler(req, res) {
       res.statusCode = 302; res.setHeader('Location', to); res.setHeader('Cache-Control', 'no-store'); res.setHeader('Referrer-Policy', 'no-referrer'); return res.end();
     }
     const u = await needUser(req);
+    req._uid = u.id;
+    if (path.startsWith('/admin/logs')) { if ((await logsRoutes({ method, path, b, u, res, json, url, ip: ip(req), limit })) !== false) return; }
     if (method === 'POST' && path === '/auth/resend') {
       await limit('resend:' + u.id, 3, 3600);
       if (u.verified) return json(res, 200, { ok: true });
@@ -1723,13 +1731,15 @@ export default async function handler(req, res) {
     if (e instanceof HttpError) return json(res, e.status, { error: e.message, ...(e.code ? { code: e.code } : {}) });
     // erreurs métier des modules (wallet, tournois…) : message clair, jamais de détail technique
     if (e.status >= 400 && e.status < 500 && e.message) return json(res, e.status, { error: e.message, ...(e.code ? { code: e.code } : {}) });
-    console.error(e);
-    if (!(e.status >= 500 && e.status < 600 && e.message)) track('error', { data: { path: String(req.url || '').split('?')[0].slice(0, 80), msg: String(e.message || '').slice(0, 120) } }).catch(() => {});
-    if (e.status === 503 || e.status === 502) return json(res, e.status, { error: e.message, ...(e.code && /^[A-Z_]+$/.test(e.code) ? { code: e.code } : {}) });
+    // journal d'erreurs (admin) : référence donnée au joueur, détail technique gardé côté serveur seulement
+    const rid = errRef(), gw5 = e.status === 503 || e.status === 502;
+    await logError({ id: rid, side: 'serveur', level: gw5 ? 'warning' : 'error', err: e, method: req.method, path: String(req.url || ''), status: e.status || 500, code: e.code, userId: req._uid });
+    if (!(e.status >= 500 && e.status < 600 && e.message)) track('error', { data: { path: String(req.url || '').split('?')[0].slice(0, 80), msg: String(e.message || '').slice(0, 120), ref: rid } }).catch(() => {});
+    if (gw5) return json(res, e.status, { error: e.message, ref: rid, ...(e.code && /^[A-Z_]+$/.test(e.code) ? { code: e.code } : {}) });
     // base injoignable ou mal configurée : message clair au lieu d'une erreur générique
     const dbDown = ['ENOTFOUND', 'ECONNREFUSED', 'ETIMEDOUT', 'ECONNRESET', '28P01', '28000', '3D000', 'XX000'].includes(e.code) || /DATABASE_URL|connect|timeout|tenant|password authentication/i.test(e.message || '');
-    if (dbDown) return json(res, 503, { error: 'Service momentanément indisponible (base de données). Réessaie dans un instant.' });
+    if (dbDown) return json(res, 503, { error: 'Service momentanément indisponible (base de données). Réessaie dans un instant.', ref: rid });
     if (/JWT_SECRET/.test(e.message || '')) return json(res, 503, { error: 'Service mal configuré (JWT_SECRET). Contacte l\'administrateur.' });
-    json(res, 500, { error: 'Erreur du serveur. Réessaie dans un instant.' });
+    json(res, 500, { error: `Erreur du serveur. Réessaie dans un instant. (réf. ${rid})`, ref: rid });
   }
 }

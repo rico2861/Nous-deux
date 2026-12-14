@@ -1,3 +1,4 @@
+import { sameAnswer } from './lang.js';
 /* Moteur « en direct » des jeux à manches (Livrable 3, socle commun).
    Fonctions pures : aucune base de données, aucun accès au temps réel. Le serveur leur passe
    l'heure (now), les joueurs et les questions, puis enregistre l'état renvoyé.
@@ -199,7 +200,7 @@ RULES.know = {
       if (s === 0) return true;
       // valider la supposition de l'autre sur moi, sauf texte identique (validé d'office)
       const g = st.players.find(q => target(st, q) === p), mine = st.ans[akey(r, 0, p)], theirs = g && st.ans[akey(r, 0, g)];
-      return !!(mine && theirs && norm(mine.own) !== norm(theirs.guess));
+      return !!(mine && theirs && !sameAnswer(mine.own, theirs.guess));
     }
     const c = knowCible(st, r);
     return s === 0 ? p === c : p !== c && !!st.ans[akey(r, 0, c)]; // pas de réponse de la cible : rien à deviner
@@ -254,9 +255,9 @@ RULES.know = {
       for (const g of st.players) {
         const q = target(st, g), mine = get(0, g), theirs = get(0, q);
         if (!mine || !theirs) { open[g] = { guess: mine?.guess || null, own: theirs?.own || null, verdict: null }; continue; }
-        const v = norm(mine.guess) === norm(theirs.own) ? 'yes' : get(1, q)?.verdict || null;
+        const same = sameAnswer(mine.guess, theirs.own), v = same ? 'yes' : get(1, q)?.verdict || null;
         per[g] += v === 'yes' ? 300 : v === 'close' ? 150 : 0;
-        open[g] = { about: q, guess: mine.guess, own: theirs.own, verdict: v, auto: norm(mine.guess) === norm(theirs.own) };
+        open[g] = { about: q, guess: mine.guess, own: theirs.own, verdict: v, auto: same };
       }
       return { points: Object.values(per).reduce((x, y) => x + y, 0), match: false, per, a, open, final: true };
     }

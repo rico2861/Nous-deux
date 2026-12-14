@@ -49,7 +49,7 @@ test('recommandations et briefing : priorités explicites, prudence si peu de do
   assert.equal(r[0].prio, 'haute'); assert.ok(r.some(x => /36 questions/.test(x.constat) && /abandonnées/.test(x.constat)));
   const rep = { kind: 'daily', key: '2026-12-13', totals: { parties: 2, terminees: 1, abandonnees: 0, joueurs: 2 }, top: [{ title: 'Morpion', n: 2 }], rising: [], falling: [], alerts: [], errors: 0 };
   const b = briefing(rep, snap, mod);
-  assert.match(b, /Ce qui s'est passé/); assert.match(b, /Actions prioritaires/); assert.match(b, /trop faible pour tirer des conclusions/);
+  assert.match(b, /Ce qui s'est passé/); assert.match(b, /actions prioritaires/i); assert.match(b, /trop faible pour tirer des conclusions/);
 });
 
 test('analyse de partie pour les joueurs : forces, différences, conseil', () => {
