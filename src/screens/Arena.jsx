@@ -75,7 +75,7 @@ export default function Arena({ id, view, me, apply, top, onOpen, onExit }) {
       {view.spectator && <p className="notice small">Tu regardes ce match en spectateur.</p>}
       <Players A={A} now={now} left={left} />
       <p className={'ar-status' + (myTurn ? ' mine' : '')} aria-live="polite">
-        {A.over ? (A.winner ? (A.winner === A.me ? "Tu gagnes la partie" : `${who(A, A.winner)} gagne la partie`) : 'Partie nulle') : A.phase === 'roundover' ? roundText(A) : simul ? (myTurn ? (A.game === 'quiz' ? 'Choisis ta réponse' : 'Choisis en secret !') : `En attente : ${(A.picked || A.answered || []).length}/${A.seats.length - A.out.length} ont joué`) : myTurn ? (A.game === 'tttx' ? `À toi : place ton ${A.symbols[A.me]}` : 'À toi de jouer') : `Au tour de ${nameOf(A, A.turn)}…`}
+        {A.over ? (A.winner ? (A.me >= 0 && (Array.isArray(A.winner.seats) ? A.winner.seats.includes(A.me) : A.winner.team != null ? A.me % 2 === A.winner.team : A.winner.seat === A.me) ? 'Tu gagnes la partie' : `${who(A, A.winner)} gagne la partie`) : 'Partie nulle') : A.phase === 'roundover' ? roundText(A) : simul ? (myTurn ? (A.game === 'quiz' ? 'Choisis ta réponse' : 'Choisis en secret !') : `En attente : ${(A.picked || A.answered || []).length}/${A.seats.length - A.out.length} ont joué`) : myTurn ? (A.game === 'tttx' ? `À toi : place ton ${A.symbols[A.me]}` : 'À toi de jouer') : `Au tour de ${nameOf(A, A.turn)}…`}
         {left != null && !A.over && A.phase === 'play' && <span className={'ar-clock' + (left < 5000 ? ' hot' : '')}>{Math.ceil(left / 1000)} s</span>}
       </p>
       {A.game === 'tttx' ? <TttBoard A={A} myTurn={myTurn} busy={busy} onPlace={cell => act({ type: 'place', cell })} />
