@@ -1700,8 +1700,8 @@ export default async function handler(req, res) {
       const players = Math.max(2, Math.min(6, Number(url.searchParams.get('players')) || 2)), teams = url.searchParams.get('teams') === '1';
       const stake = Math.round(Number(url.searchParams.get('stake')) || S['stakes.min']);
       const bp = await commissionBp({ mode, competition: 'stake' });
-      const { balancesHtg } = await import('../lib/wallet.js');
-      return json(res, 200, { enabled: S['finance.stakesEnabled'] && S['stakes.games'].includes(mode), open: !!S['finance.stakesEnabled'], games: S['stakes.games'], min: S['stakes.min'], max: S['stakes.max'], balance: await balancesHtg(u.id),
+      const { balancesHtg, eligibility } = await import('../lib/wallet.js');
+      return json(res, 200, { eligibility: await eligibility(u), country: u.country || null, enabled: S['finance.stakesEnabled'] && S['stakes.games'].includes(mode), open: !!S['finance.stakesEnabled'], games: S['stakes.games'], min: S['stakes.min'], max: S['stakes.max'], balance: await balancesHtg(u.id),
         terms: stakes.terms({ stake: stake * 100, players, bp, teams: teams && players % 2 === 0 }) });
     }
     if ((mm = path.match(/^\/games\/(ND-[A-Z0-9]{5})(\/[a-z-]+)?$/))) {

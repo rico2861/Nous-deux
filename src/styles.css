@@ -2532,3 +2532,10 @@ input[type="search"]::-webkit-search-cancel-button, input[type="search"]::-webki
 .prize-list li:first-child b { color: var(--leaf); }
 .search .search-x { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; display: grid; place-items: center; border-radius: 12px; color: var(--mute); }
 .search .search-x svg { position: static; transform: none; width: 18px; height: 18px; }
+
+/* Avant la première mise : 18 ans + pays, sur place */
+.stake-elig { display: grid; gap: 10px; padding: 14px 16px; margin: 4px 0 12px; border-radius: 16px; border: 1.5px solid var(--line); background: var(--soft); }
+.stake-elig-t { display: flex; align-items: center; gap: 8px; margin: 0; }
+.stake-elig-t svg { width: 18px; height: 18px; color: var(--rose); }
+.stake-elig-row { display: grid; gap: 6px; font-weight: 700; font-size: 14px; }
+.stake-elig .btn { justify-self: start; }

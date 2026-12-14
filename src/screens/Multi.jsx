@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, useToast, Icon, normId } from '../lib.jsx';
 import { GameArt } from '../art.jsx';
+import StakeEligibility from '../components/StakeEligibility.jsx';
 import { MODE } from '../../shared/content.js';
 
 /* Multijoueur : créer un salon (Arena), rejoindre par code, partie rapide contre l'IA, salons publics, parties en cours. */
@@ -32,12 +33,13 @@ export default function Multi({ onOpen, goPlayers }) {
   const [prev, setPrev] = useState(null);
   const [ok, setOk] = useState(false);
   const [bal, setBal] = useState(null);
+  const [rel, setRel] = useState(0);
   useEffect(() => {
     if (!money) return;
     const q = pick || QUICK[0];
     api(`/stakes/terms?mode=${q.mode}&players=${q.config.players || 2}&teams=${q.config.teams ? 1 : 0}&stake=${Number(stake) || 0}`).then(setPrev).catch(() => setPrev(null));
     setOk(false);
-  }, [money, pick, stake]);
+  }, [money, pick, stake, rel]);
   useEffect(() => { api('/games/mine').then(d => setMine(d.games.filter(x => x.status !== 'done' && MODE[x.mode]?.k === 'arena'))).catch(() => setMine([])); api('/wallet/balance').then(setBal).catch(() => {}); }, []);
   const create = async (q, ai) => {
     setBusy(q.t + ai);
@@ -101,6 +103,7 @@ export default function Multi({ onOpen, goPlayers }) {
       {money && prev?.enabled && (
         <section className="mp-stake card" aria-label="Mise">
           <div className="mp-stake-head"><div><p className="eyebrow">Partie avec mise</p><h2 className="h3">{sel.t}</h2></div><span className="mp-avail">Disponible <b>{avail != null ? Number(avail).toLocaleString('fr-FR') : '…'} HTG</b></span></div>
+          {prev.eligibility && !prev.eligibility.ok && <StakeEligibility why={prev.eligibility.why} country={prev.country} onDone={() => setRel(r => r + 1)} />}
           <label className="lbl" htmlFor="stk">Mise par joueur (entre {prev.min} et {prev.max} HTG)</label>
           <div className="wl-amount"><input id="stk" className="field" type="number" inputMode="numeric" min={prev.min} max={prev.max} step="1" value={stake} onChange={e => setStake(e.target.value)} /><span>HTG</span></div>
           <div className="chip-row">{[25, 50, 100, 250, 500, 1000].filter(v => v >= prev.min && v <= prev.max).map(v => <button key={v} className={'chip sm' + (Number(stake) === v ? ' on' : '')} onClick={() => setStake(v)}>{v}</button>)}</div>
@@ -108,7 +111,7 @@ export default function Multi({ onOpen, goPlayers }) {
           <p className="small muted">La mise est retirée de ton solde disponible et réservée jusqu'au résultat. Égalité ou partie annulée : mises rendues. Pas de robot.</p>
           <label className="check-row"><input type="checkbox" checked={ok} onChange={e => setOk(e.target.checked)} /> J'accepte de miser {stake} HTG selon ces règles.</label>
           <div className="row start wrap">
-            <button className="btn" disabled={!ok || busy === 'money' || (avail != null && avail < Number(stake))} onClick={createMoney}><Icon.wallet />{busy === 'money' ? 'Réservation…' : `Créer le salon et miser ${stake} HTG`}</button>
+            <button className="btn" disabled={!ok || busy === 'money' || prev.eligibility?.ok === false || (avail != null && avail < Number(stake))} onClick={createMoney}><Icon.wallet />{busy === 'money' ? 'Réservation…' : `Créer le salon et miser ${stake} HTG`}</button>
             {avail != null && avail < Number(stake) && <a className="btn ghost" href="/wallet?action=depot">Déposer de l'argent</a>}
           </div>
         </section>
