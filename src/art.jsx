@@ -9,6 +9,7 @@ const PAL = {
   hang: ['#831843', '#9333ea', '#f5d0fe'], rps: ['#065f46', '#0ea5e9', '#a7f3d0'],
 };
 const DEF = ['#312e81', '#6366f1', '#c7d2fe'];
+export const HAS_ART = id => !!PAL[id];
 
 function Motif({ mode, c }) {
   switch (mode) {

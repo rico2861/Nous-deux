@@ -22,6 +22,7 @@ export default function Profile({ me, setMe, onLogout }) {
     finally { setBusy(false); }
   }
 
+  const [view, setView] = useState(admin ? 'info' : 'apercu');
   const [st, setSt] = useState(null);
   const [bal, setBal] = useState(null);
   useEffect(() => { if (admin) return; api('/leaderboards?tab=general').then(d => setSt(d.me)).catch(() => {}); api('/wallet/balance').then(setBal).catch(() => {}); }, [admin]);
@@ -56,8 +57,10 @@ export default function Profile({ me, setMe, onLogout }) {
         )}
       </section>
 
-      <div className="two-col">
-        <form className="card" onSubmit={save} noValidate>
+      <nav className="prof-tabs" role="tablist" aria-label="Sections du profil">{(admin ? [['info', 'Informations', Icon.user], ['securite', 'Sécurité', Icon.shield]] : [['apercu', 'Aperçu', Icon.chart], ['info', 'Informations', Icon.user], ['profil', 'Mon profil', Icon.heart], ['prefs', 'Préférences', Icon.gear], ['securite', 'Sécurité', Icon.shield]]).map(([k, l, Ic]) => <button key={k} role="tab" aria-selected={view === k} className={view === k ? 'on' : ''} onClick={() => setView(k)}><Ic />{l}</button>)}</nav>
+      {!admin && ['apercu', 'profil', 'prefs'].includes(view) && <Extras toast={toast} view={view} />}
+      <div className="prof-grid">
+        {view === 'info' && <form className="card prof-card" onSubmit={save} noValidate>
           <h2 className="h3">Mes informations</h2>
           <p className="muted">Ton prénom est visible par les personnes avec qui tu joues.</p>
           <div className="two">
@@ -71,9 +74,9 @@ export default function Profile({ me, setMe, onLogout }) {
           <input className="field" id="pc" maxLength={40} value={f.city} onChange={set('city')} placeholder="Facultatif" />
           {err && <p className="err">{err}</p>}
           <button className="btn full" style={{ marginTop: 16 }} disabled={busy || !changed}>{busy ? 'Enregistrement…' : 'Enregistrer'}</button>
-        </form>
+        </form>}
 
-        <div className="card">
+        {view === 'securite' && <div className="card prof-card">
           <h2 className="h3">Confidentialité et sécurité</h2>
           <ul className="checks">
             <li><Icon.shield />Ton mot de passe est chiffré : il n'est jamais stocké en clair.</li>
@@ -82,15 +85,14 @@ export default function Profile({ me, setMe, onLogout }) {
           </ul>
           <p className="small" style={{ marginBottom: 12 }}>Identifiant de compte : <code>{me.id}</code>{me.adult ? ' · jeux 18+ activés' : ''}</p>
           <button className="btn ghost full" onClick={onLogout}><Icon.logout />Se déconnecter</button>
-        </div>
+        </div>}
       </div>
-      {!admin && <Extras toast={toast} />}
     </div>
   );
 }
 
 /* Mon profil Nous deux (facultatif), mon niveau, ma confidentialité, mes joueurs bloqués */
-function Extras({ toast }) {
+function Extras({ toast, view }) {
   const [d, setD] = useState(null);
   const [blocks, setBlocks] = useState([]);
   const [res, setRes] = useState(null);
@@ -103,20 +105,27 @@ function Extras({ toast }) {
   const setting = async patch => { try { await api('/me/settings', patch); load(); toast('Réglage enregistré'); } catch (x) { toast(x.message, false); } };
   const answer = async (key, body) => { try { await api('/me/profile', { key, ...body }); setEdit(null); setText(''); load(); } catch (x) { toast(x.message, false); } };
   const bySec = Object.entries(d.sections).map(([k, label]) => [label, d.questions.filter(q => q.section === k)]).filter(([, l]) => l.length);
-  return (
-    <>
-      <div className="two-col">
-        <section className="card">
+  if (view === 'apercu') return (
+    <div className="prof-grid">
+      <LevelCard level={d.level} trophies={d.trophies} />
+      {res ? <ResultsCard r={res} /> : <section className="card prof-card"><h2 className="h3">Mes résultats</h2><p className="muted">Joue tes premières parties : tes résultats apparaîtront ici.</p></section>}
+    </div>
+  );
+  if (view === 'prefs') return (
+    <div className="prof-grid">
+      <section className="card prof-card">
           <h2 className="h3">Sexe</h2>
           <p className="muted">Facultatif. S'il est renseigné, il est visible sur ton profil public et dans le réseau.</p>
           <div className="chips wrap">{[[null, 'Ne pas préciser'], ...Object.entries(GENDERS)].map(([k, l]) => <button key={l} className="chip" aria-pressed={d.settings.gender === k} onClick={() => setting({ gender: k })}>{l}</button>)}</div>
           <h2 className="h3" style={{ marginTop: 18 }}>Apparence</h2>
           <Theme />
-        </section>
-        <LevelCard level={d.level} trophies={d.trophies} />
-      </div>
-      {res && <ResultsCard r={res} />}
-      <section className="card">
+      </section>
+      <Prefs d={d} setting={setting} load={load} toast={toast} blocks={blocks} />
+    </div>
+  );
+  return (
+    <>
+      <section className="card prof-card">
         <div className="card-head"><h2 className="h3">Mon profil Nous deux</h2><span className="badge done">Complété à {d.completion.pct} %</span></div>
         <p className="muted">Tout est facultatif : réponds à ce que tu veux, modifie ou efface quand tu veux. Le pourcentage compte seulement les questions auxquelles tu as répondu ; ne pas répondre ne te pénalise jamais.</p>
         {bySec.map(([label, list]) => (
@@ -135,21 +144,26 @@ function Extras({ toast }) {
         ))}
         {d.history.length > 0 && <details className="pq-hist"><summary>Historique de mes réponses</summary><ul>{d.history.map((h, i) => <li key={i} className="small">{new Date(h.at).toLocaleDateString('fr-FR')} · {d.questions.find(q => q.key === h.key)?.q} → {h.value}</li>)}</ul></details>}
       </section>
-      <div className="two-col">
-        <section className="card">
+    </>
+  );
+}
+
+function Prefs({ d, setting, load, toast, blocks }) {
+  return (
+    <>
+        <section className="card prof-card">
           <h2 className="h3">Mes préférences</h2>
           <label className="check-row"><input type="checkbox" checked={d.settings.consentPerso} onChange={e => setting({ consentPerso: e.target.checked })} /> Utiliser mes parties et mon profil pour me recommander des jeux.</label>
           <label className="check-row"><input type="checkbox" checked={d.settings.profilePrompts} onChange={e => setting({ profilePrompts: e.target.checked })} /> Me proposer parfois une question facultative après une partie.</label>
           <label className="check-row"><input type="checkbox" checked={d.settings.mailReminders} onChange={e => setting({ mailReminders: e.target.checked })} /> Recevoir un rappel par e-mail quand une partie m'attend (au plus un par jour).</label>
           <button className="btn ghost sm" onClick={async () => { if (confirm('Effacer toutes tes réponses de profil et leur historique ?')) { await api('/me/profile/erase', {}); load(); toast('Profil effacé'); } }}>Effacer tout mon profil</button>
         </section>
-        <section className="card">
+        <section className="card prof-card">
           <h2 className="h3">Joueurs bloqués</h2>
           {!blocks.length ? <p className="muted">Personne. Bloquer quelqu'un depuis son profil le rend invisible pour toi, et toi pour lui.</p> : (
             <ul className="player-list">{blocks.map(b => <li key={b.pseudo} className="player-item"><span className="pl-txt"><b>{b.prenom}</b><small className="pseudo">@{b.pseudo}</small></span><button className="btn sm ghost" onClick={async () => { await api(`/users/${b.pseudo}/unblock`, {}); load(); }}>Débloquer</button></li>)}</ul>
           )}
         </section>
-      </div>
     </>
   );
 }

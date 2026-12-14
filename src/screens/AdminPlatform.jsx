@@ -514,7 +514,7 @@ function Fraud() {
   const toast = useToast();
   const [d, load, err] = useLoad('/admin/fraud');
   if (err) return <Err err={err} />; if (!d) return <div className="skeleton" />;
-  const R = { rapid_deposits: 'Dépôts rapprochés', high_value_deposit: 'Gros dépôt', high_value_withdrawal: 'Gros retrait', high_value_stake: 'Grosse mise', payment_review: 'Paiement à vérifier', provider_reference_reused: 'Référence MonCash réutilisée', reconciliation_mismatch: 'Incohérence de réconciliation', collusion_pattern: 'Mêmes adversaires, souvent, avec mise', many_deposit_attempts: 'Nombreuses tentatives de dépôt', moncash_replay: 'Transaction MonCash réutilisée', amount_mismatch: 'Montant reçu différent', large_deposit: 'Dépôt important' };
+  const R = { rapid_deposits: 'Dépôts rapprochés', high_value_deposit: 'Gros dépôt', high_value_withdrawal: 'Gros retrait', high_value_stake: 'Grosse mise', payment_review: 'Paiement à vérifier', provider_reference_reused: 'Référence MonCash réutilisée', reconciliation_mismatch: 'Incohérence de réconciliation', collusion_pattern: 'Mêmes adversaires, souvent, avec mise', many_deposit_attempts: 'Nombreuses tentatives de dépôt', moncash_replay: 'Transaction MonCash réutilisée', amount_mismatch: 'Montant reçu différent', large_deposit: 'Dépôt important', same_network_stake: 'Mise entre comptes sur la même connexion' };
   return (
     <section className="card">
       <p className="small muted">Une alerte déclenche une analyse humaine proportionnée ; aucun joueur n'est bloqué automatiquement sur un simple indicateur.</p>

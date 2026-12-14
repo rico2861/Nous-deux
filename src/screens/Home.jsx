@@ -91,7 +91,7 @@ export default function Home({ me, setMe, onOpen, goGames, goFind, go = () => {}
           <p>{f?.stakes?.enabled ? `Mise dès ${f.stakes.min} HTG. Le gagnant reçoit le pot moins la commission, directement sur son wallet.` : 'Toutes les parties sont gratuites pour le moment. Les parties avec mise s\'ouvriront ici dès leur activation.'}</p>
         </div>
         <div className="dash-money-act">
-          <button className="btn light" onClick={() => go('multi')}><Icon.swords />{f?.stakes?.enabled ? 'Jouer avec mise' : 'Créer un salon'}</button>
+          <button className="btn light" onClick={() => go('multi')}><Icon.swords />{f?.stakes?.enabled ? 'Jouer avec mise' : 'Défier mes amis'}</button>
           <button className="btn ghost-light" onClick={() => go('wallet')}><Icon.wallet />Mon wallet</button>
         </div>
         <div className="dash-money-art" aria-hidden="true"><GameArt mode="domino" /></div>
@@ -161,13 +161,13 @@ function Head({ title, sub, more, moreLabel = 'Tout voir' }) {
   return <div className="dash-head"><div><h2 className="h3">{title}</h2>{sub && <p className="muted small">{sub}</p>}</div>{more && <button className="link sm" onClick={more}>{moreLabel}<Icon.chev /></button>}</div>;
 }
 function Row({ title, sub, more, children }) {
-  return <section className="dash-sec"><Head title={title} sub={sub} more={more} /><div className="tile-row">{children}</div></section>;
+  return <section className="dash-sec"><Head title={title} sub={sub} more={more} /><div className="gtile-row">{children}</div></section>;
 }
 function Tile({ id, sub, badge, onClick, busy }) {
   return (
-    <button className="tile" onClick={onClick} disabled={busy}>
-      <span className="tile-art"><GameArt mode={id} />{badge && <em>{badge}</em>}</span>
-      <span className="tile-txt"><b>{MODE[id]?.t}</b><small>{sub}</small></span>
+    <button className="gtile" onClick={onClick} disabled={busy}>
+      <span className="gtile-art"><GameArt mode={id} />{badge && <em>{badge}</em>}</span>
+      <span className="gtile-txt"><b>{MODE[id]?.t}</b><small>{sub}</small></span>
     </button>
   );
 }

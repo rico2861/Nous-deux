@@ -4,6 +4,7 @@ import { MODES, MODE, isAdult } from '../../shared/content.js';
 import { FAMILIES, GAME_FAMILY, GAME_INFO } from '../../shared/profile.js';
 import { generate, suggestion } from '../../shared/gen.js';
 import { api, artOf, META, useToast, Icon, usePages, Pager, GameIcon } from '../lib.jsx';
+import { GameArt, HAS_ART } from '../art.jsx';
 import Rules from '../components/Rules.jsx';
 import AgeGate from '../components/AgeGate.jsx';
 import Modal from '../components/Modal.jsx';
@@ -126,7 +127,7 @@ export default function Games({ me, setMe, onOpen, canPlay = true }) {
   return (
     <>
       <header className="page-head">
-        <div><p className="eyebrow">Jouer</p><h1 className="h1">On joue à quoiÀ quoi on joue ce soir&nbsp;?nbsp;?</h1></div>
+        <div><p className="eyebrow">Jouer</p><h1 className="h1">À quoi on joue ce soir&nbsp;?</h1></div>
         {canPlay && <button className="btn" onClick={() => setInvite(true)}><Icon.users />Inviter à jouer</button>}
       </header>
 
@@ -190,13 +191,13 @@ function MiniCard({ id, locked, onPlay, onRules, busy, canPlay }) {
   return (
     <article className="mcard" role="listitem" style={{ '--g': artOf(id) }}>
       <button type="button" className="mcard-art" onClick={onRules} aria-label={'Règles de ' + m.t}>
-        <GameIcon mode={id} className="lg" /><span className="mcard-badge"><Badges m={m} /></span>
+        {HAS_ART(id) ? <span className="mcard-drawn"><GameArt mode={id} /></span> : <GameIcon mode={id} className="lg" />}<span className="mcard-badge"><Badges m={m} /></span>
         <span className="mcard-meta">{meta.min} min · {GAME_INFO[id]?.players ? GAME_INFO[id].players + ' joueurs' : m.k === 'q25' || m.k === 'board' ? '2 joueurs' : m.k === 'duel' ? 'à tour de rôle' : `${meta.q} questions`}</span>
       </button>
       <div className="mcard-b">
         <h3>{m.t}</h3>
         <p className="mcard-hook">{HOOK[id] || meta.how}</p>
-        {t ? <p className="mcard-q">« {t} »</p> : <p className="mcard-q locked">Contenu réservé aux adultes</p>}
+        {t ? <p className="mcard-q">« {t} »</p> : locked ? <p className="mcard-q locked">Contenu réservé aux adultes</p> : null}
         <button className="btn sm full" disabled={busy} onClick={onPlay}>{busy ? 'Création…' : canPlay ? 'Jouer' : 'Règles'}</button>
       </div>
     </article>
@@ -209,7 +210,7 @@ function Tile({ m, locked, busy, canPlay, onPlay, onRules }) {
   const [t, setT] = useState(() => (locked ? null : teaser(m.id)));
   return (
     <article className="game-tile">
-      <div className="tile-art" style={{ background: artOf(m.id) }}><GameIcon mode={m.id} className="lg" /><Badges m={m} /></div>
+      <div className={'tile-art' + (HAS_ART(m.id) ? ' drawn' : ' deco')} style={{ background: artOf(m.id) }}>{HAS_ART(m.id) ? <GameArt mode={m.id} /> : <GameIcon mode={m.id} className="lg" />}<Badges m={m} /></div>
       <div className="tile-body">
         <span className="tag">{meta.cat}</span>
         <h2 className="h3">{m.t}</h2>

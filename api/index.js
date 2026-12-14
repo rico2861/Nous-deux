@@ -17,7 +17,7 @@ import { pushReady, publicKey, saveSub, removeSub, sendPush } from '../lib/push.
 import { duoRoutes } from '../lib/duo.js';
 import { labUserRoutes, labAdminRoutes } from '../lib/lab.js';
 import { nudgeList, nudgeSend, mailStop } from '../lib/nudge.js';
-import { walletRoutes, handleWebhook, openSession, sweepPayments, setPaymentNotifier, externalConfirm, confirmByTransaction } from '../lib/wallet.js';
+import { walletRoutes, handleWebhook, openSession, sweepPayments, setPaymentNotifier, externalConfirm, confirmByTransaction, alert as walletAlert } from '../lib/wallet.js';
 import * as stakes from '../lib/stakes.js';
 import { commissionBp } from '../lib/commission.js';
 import { can } from '../lib/roles.js';
@@ -243,6 +243,17 @@ function needAdult(u, mode) {
   if (isAdult(mode) && !u.adultAt && roleOf(u) !== 'admin') fail(403, 'Ce jeu est réservé aux adultes. Confirme que tu as 18 ans ou plus.', 'adult_required');
 }
 
+// anti-triche des parties avec mise : deux comptes qui misent l'un contre l'autre depuis la même connexion
+// sont signalés à l'équipe (Admin → Fraude) ; l'adresse IP n'est jamais gardée en clair (empreinte salée)
+async function stakeNetwork(gameId, u, req) {
+  try {
+    const h = crypto.createHash('sha256').update((process.env.JWT_SECRET || 'nd') + '|' + ip(req)).digest('hex').slice(0, 32);
+    await q(`create table if not exists nous_deux.stake_network (game_id text not null, user_id text not null, net text not null, at bigint not null, primary key (game_id, user_id))`);
+    const same = await all(`select user_id from nous_deux.stake_network where game_id = $1 and net = $2 and user_id <> $3`, [gameId, h, u.id]);
+    await q(`insert into nous_deux.stake_network (game_id, user_id, net, at) values ($1, $2, $3, $4) on conflict do nothing`, [gameId, u.id, h, now()]);
+    if (same.length) await walletAlert(u.id, 'same_network_stake', 'high', { gameId, others: same.map(x => x.user_id) }, gameId);
+  } catch (e) { logError({ err: e, path: '/interne/anti-triche' }); }
+}
 async function createGame(req, res, u, b) {
   await limit('create:' + u.id, 40, 3600);
   const m = MODE[b.mode]; if (!m || m.retired) fail(400, 'Jeu inconnu.');
@@ -288,6 +299,7 @@ async function createGame(req, res, u, b) {
       // la mise de l'hôte est réservée tout de suite ; si son solde ne suffit pas, la partie n'existe pas
       try { await stakes.reserve(u, await loadGame(g.id), b.acceptStake, b.acceptTerms === true); }
       catch (e) { await q('delete from nous_deux.games where id = $1 and not exists (select 1 from nous_deux.game_stakes where game_id = $1)', [g.id]); throw e; }
+      await stakeNetwork(g.id, u, req);
       await track('stake_game_create', { userId: u.id, mode: g.mode, gameId: g.id, id: 'stake:' + g.id });
     }
     if (seats === 1 && !money) await startNow(g.id, u); // entraînement contre l'IA : on joue tout de suite
@@ -1335,6 +1347,7 @@ async function joinGame(req, res, u, id, b = {}) {
     if (g.money) {
       if ((await one('select count(*)::int as n from nous_deux.players where game_id = $1', [id])).n >= max) fail(409, `Cette partie est déjà complète (${max} joueurs).`, 'full');
       await stakes.reserve(u, g, b.acceptStake, b.acceptTerms === true);
+      await stakeNetwork(id, u, req);
     }
     // insertion conditionnelle : deux arrivées simultanées ne peuvent pas dépasser la limite
     const r = await one(

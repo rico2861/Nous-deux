@@ -304,9 +304,12 @@ export function Tile({ t, vertical, size = 1, glow, dim, back, onClick, label, d
   const half = (v, ox, oy) => (PIPS[v] || []).map(([r, c], k) => <circle key={k} cx={ox + 5 + c * 10} cy={oy + 5 + r * 10} r="2.6" />);
   const body = (
     <svg viewBox={`0 0 ${W} ${H}`} width={W * size} height={H * size} aria-hidden="true">
-      <rect x="0.75" y="0.75" width={W - 1.5} height={H - 1.5} rx="5" className="tile-body" />
-      {back ? <path d={`M6 6 L${W - 6} ${H - 6} M${W - 6} 6 L6 ${H - 6}`} className="tile-back" /> : <>
+      <rect x="0.75" y="1.5" width={W - 1.5} height={H - 2.25} rx="5" className="tile-edge" />
+      <rect x="0.75" y="0.75" width={W - 1.5} height={H - 2.5} rx="5" className="tile-body" />
+      <rect x="2.5" y="2.5" width={W - 5} height={H - 6} rx="4" className="tile-shine" />
+      {back ? <><rect x="6" y="6" width={W - 12} height={H - 14} rx="3" className="tile-back" /><circle cx={W / 2} cy={H / 2 - 1} r="3.2" className="tile-back-dot" /></> : <>
         <line x1={vertical ? 4 : 30} y1={vertical ? 30 : 4} x2={vertical ? 26 : 30} y2={vertical ? 30 : 26} className="tile-mid" />
+        <circle cx={vertical ? 15 : 30} cy={vertical ? 30 : 15} r="1.6" className="tile-pin" />
         <g className="tile-pips">{vertical ? <>{half(t[0], 0, 0)}{half(t[1], 0, 30)}</> : <>{half(t[0], 0, 0)}{half(t[1], 30, 0)}</>}</g>
       </>}
     </svg>
@@ -351,14 +354,15 @@ function DominoTable({ A, myTurn, busy, act }) {
     <div className="dom">
       <div className="dom-opps">
         {opponents.map(i => (
-          <div key={i} className={'dom-opp' + (A.turn === i && A.phase === 'play' ? ' active' : '')}>
-            <span className="dom-on">{nameOf(A, i)}</span>
+          <div key={i} className={'dom-opp' + (A.turn === i && A.phase === 'play' ? ' active' : '') + (A.config.teams && i % 2 === A.me % 2 ? ' mate' : '')}>
+            <span className="dom-seat"><Avatar id={A.seats[i]} name={nameOf(A, i)} /><span><b>{nameOf(A, i)}</b><small>{A.counts[i]} pièce{A.counts[i] > 1 ? 's' : ''}{A.config.teams && i % 2 === A.me % 2 ? ' · partenaire' : ''}</small></span></span>
             <span className="dom-backs">{showHands ? A.reveal[i].map((t, k) => <Tile key={k} t={t} vertical size={0.55} />) : Array.from({ length: A.counts[i] }, (_, k) => <Tile key={k} t={[0, 0]} vertical back size={0.45} />)}</span>
           </div>
         ))}
       </div>
       <div className="dom-felt">
-        <div className="dom-info"><span>Pioche : {A.boneyard}</span>{A.config.variant === 'fives' && A.ends && <span>Extrémités : {A.ends.join(' · ')}</span>}<span>Objectif : {A.config.target} pts</span></div>
+        <div className="dom-info"><span className="dom-chip">Pioche <b>{A.boneyard}</b></span>{A.config.variant === 'fives' && A.ends && <span className="dom-chip">Bouts <b>{A.ends.join(' · ')}</b></span>}<span className="dom-chip">Objectif <b>{A.config.target} pts</b></span></div>
+        <span className="dom-mark" aria-hidden="true">NOUS DEUX</span>
         <div className="dom-line" ref={lineRef}>
           {A.chain.length > 0 && <button data-end="left" className={'dom-end' + (target?.includes('left') ? ' on' : '')} disabled={!target?.includes('left')} onClick={() => pick != null && play(pick, 'left')} aria-label="Poser à gauche">{A.ends?.[0]}</button>}
           {A.chain.map((c, k) => <span key={k} className={'dom-link' + (k === 0 || k === A.chain.length - 1 ? ' edge' : '') + (lm?.type === 'play' && ((lm.side === 'left' && k === 0) || (lm.side === 'right' && k === A.chain.length - 1)) ? ' fresh' : '')}><Tile t={c.t} vertical={c.t[0] === c.t[1]} /></span>)}
