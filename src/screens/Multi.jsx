@@ -4,13 +4,21 @@ import { MODE } from '../../shared/content.js';
 
 /* Multijoueur : créer un salon (Arena), rejoindre par code, partie rapide contre l'IA, salons publics, parties en cours. */
 const QUICK = [
-  { mode: 'tttx', t: 'Morpion classique', d: '3×3 à deux', config: { size: 3, k: 3, players: 2 } },
-  { mode: 'tttx', t: 'Morpion géant', d: '8×8 · aligner 5 · jusqu\'à 4', config: { size: 8, k: 5, players: 4 } },
-  { mode: 'tttx', t: 'Morpion en équipes', d: '6×6 · 2 contre 2', config: { size: 6, k: 4, players: 4, teams: true } },
-  { mode: 'domino', t: 'Domino à deux', d: 'Block · 100 points', config: { players: 2, variant: 'block' } },
-  { mode: 'domino', t: 'Domino 2 contre 2', d: 'Partenaires face à face', config: { players: 4, teams: true, variant: 'block' } },
-  { mode: 'domino', t: 'Domino All Fives', d: 'Multiples de 5 · 150 points', config: { players: 3, variant: 'fives' } },
+  { mode: 'domino', g: 'trad', t: 'Domino à deux', d: 'Block · 100 points', config: { players: 2, variant: 'block' } },
+  { mode: 'domino', g: 'trad', t: 'Domino 2 contre 2', d: 'Partenaires face à face', config: { players: 4, teams: true, variant: 'block' } },
+  { mode: 'dames', g: 'trad', t: 'Dames 10×10', d: 'Prise obligatoire · dames volantes', config: { players: 2, size: 10 } },
+  { mode: 'rpsx', g: 'trad', t: 'Wòch Papye Sizo', d: 'Choix secret · premier à 3', config: { players: 2, target: 3 } },
+  { mode: 'quiz', g: 'trad', t: 'Quiz Ayiti', d: '10 questions · bonus de rapidité', config: { players: 2, count: 10 } },
+  { mode: 'rpsx', g: 'fast', t: 'Wòch Papye Sizo à 6', d: 'Tous ensemble · un seul champion', config: { players: 6, target: 3 } },
+  { mode: 'memory', g: 'fast', t: 'Défi Mémoire', d: '12 paires · 2 à 6 joueurs', config: { players: 2, pairs: 12 } },
+  { mode: 'tttx', g: 'fast', t: 'Morpion classique', d: '3×3 à deux', config: { size: 3, k: 3, players: 2 } },
+  { mode: 'othello', g: 'strat', t: 'Othello', d: '8×8 à deux', config: { players: 2 } },
+  { mode: 'dames', g: 'strat', t: 'Dames 8×8', d: 'Partie plus courte', config: { players: 2, size: 8 } },
+  { mode: 'tttx', g: 'strat', t: 'Morpion géant', d: '8×8 · aligner 5 · jusqu\'à 4', config: { size: 8, k: 5, players: 4 } },
+  { mode: 'tttx', g: 'strat', t: 'Morpion en équipes', d: '6×6 · 2 contre 2', config: { size: 6, k: 4, players: 4, teams: true } },
+  { mode: 'domino', g: 'strat', t: 'Domino All Fives', d: 'Multiples de 5 · 150 points', config: { players: 3, variant: 'fives' } },
 ];
+const GROUPS = { trad: 'Jeux traditionnels haïtiens', fast: 'Rapides et à plusieurs', strat: 'Stratégie' };
 export default function Multi({ onOpen, goPlayers }) {
   const toast = useToast();
   const [code, setCode] = useState('');
@@ -24,13 +32,13 @@ export default function Multi({ onOpen, goPlayers }) {
   useEffect(() => {
     if (!money) return;
     const q = pick || QUICK[0];
-    api(`/stakes/terms?mode=${q.mode}&players=${q.config.players}&teams=${q.config.teams ? 1 : 0}&stake=${Number(stake) || 0}`).then(setPrev).catch(() => setPrev(null));
+    api(`/stakes/terms?mode=${q.mode}&players=${q.config.players || 2}&teams=${q.config.teams ? 1 : 0}&stake=${Number(stake) || 0}`).then(setPrev).catch(() => setPrev(null));
     setOk(false);
   }, [money, pick, stake]);
   useEffect(() => { api('/games/mine').then(d => setMine(d.games.filter(x => x.status !== 'done' && MODE[x.mode]?.k === 'arena'))).catch(() => setMine([])); }, []);
   const create = async (q, ai) => {
     setBusy(q.t + ai);
-    try { const d = await api('/games', { mode: q.mode, config: { ...q.config, bots: ai ? q.config.players - 1 : 0 }, public: !ai && q.public }); onOpen(d.game.id); } catch (x) { toast(x.message, false); }
+    try { const d = await api('/games', { mode: q.mode, config: { ...q.config, bots: ai ? (q.config.players || 2) - 1 : 0 }, public: !ai && q.public }); onOpen(d.game.id); } catch (x) { toast(x.message, false); }
     setBusy(null);
   };
   const createMoney = async () => {
@@ -66,7 +74,7 @@ export default function Multi({ onOpen, goPlayers }) {
           {prev && prev.balance.available < Number(stake) && <p className="small">Solde insuffisant. <a href="/wallet">Ajouter de l'argent</a></p>}
         </>}
       </section>}
-      {!money && <div className="quick-grid">{QUICK.map(q => (
+      {!money && Object.entries(GROUPS).map(([g, label]) => <section key={g} className="quick-group"><h3 className="sect">{label}</h3><div className="quick-grid">{QUICK.filter(q => q.g === g).map(q => (
         <div key={q.t} className="card quick">
           <span className="mini-ic" style={{ background: artOf(q.mode) }}><GameIcon mode={q.mode} /></span>
           <div><b>{q.t}</b><small className="muted">{q.d}</small></div>
@@ -74,8 +82,8 @@ export default function Multi({ onOpen, goPlayers }) {
             <button className="btn sm" disabled={!!busy} onClick={() => create(q, false)}>{busy === q.t + false ? '…' : 'Inviter des amis'}</button>
             <button className="btn sm ghost" disabled={!!busy} onClick={() => create(q, true)}><Icon.spark />Contre l'IA</button>
           </div>
-        </div>))}</div>}
-      <p className="small muted">Dans le salon, tu règles tout : taille du plateau, alignement, nombre de joueurs, équipes, chrono, manches, robots.</p>
+        </div>))}</div></section>)}
+      <p className="small muted">Dans le salon, tu règles tout : nombre de joueurs, plateau, chrono, manches, robots. Chaque partie se termine par un gagnant désigné par le serveur.</p>
       <div className="two-col">
         <section className="card"><h2 className="h3">Salons publics</h2><p className="muted small">Des joueurs cherchent un partenaire en ce moment.</p><button className="btn ghost" onClick={() => goPlayers('find')}>Voir les parties ouvertes</button></section>
         <section className="card"><h2 className="h3">Mes parties multijoueur en cours</h2>

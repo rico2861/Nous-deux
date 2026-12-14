@@ -30,7 +30,8 @@
    • Partie : premier joueur (ou équipe) à atteindre le score cible (50 à 500 ; 100 par défaut, 150 en All Fives).
    • Chrono (facultatif) : à expiration, le serveur joue le premier coup légal (ou pioche/passe) pour le joueur absent. */
 
-export const ARENA_MODES = ['tttx', 'domino'];
+import { MORE } from './arena-more.js';
+export const ARENA_MODES = ['tttx', 'domino', ...Object.keys(MORE)];
 export const TTT_SIZES = [3, 4, 5, 6, 7, 8, 10];
 export const SYMBOLS = ['X', 'O', '△', '□', '★', '◆'];
 export const DOMINO_VARIANTS = { block: 'Block (classique)', draw: 'Draw (avec pioche)', fives: 'All Fives (multiples de 5)' };
@@ -58,9 +59,10 @@ export function arenaConfig(mode, raw = {}, allowed = {}) {
     const teams = !!raw.teams && players === 4;
     return { mode, variant, players, teams, timer: TIMERS.includes(Number(raw.timer)) ? Number(raw.timer) : 0, target: clamp(raw.target, 50, 500, variant === 'fives' ? 150 : 100), bots: Math.min(bots, players - 1) };
   }
+  if (MORE[mode]) return MORE[mode].config(raw, bots);
   return { error: 'Jeu inconnu.' };
 }
-export const describeConfig = c => (c.mode === 'tttx'
+export const describeConfig = c => (MORE[c.mode] ? MORE[c.mode].describe(c) : c.mode === 'tttx'
   ? `${c.size}×${c.size} · aligner ${c.k} · ${c.players} joueurs${c.teams ? ' en 2 équipes' : ''}${c.timer ? ` · ${c.timer} s par coup` : ''}${c.target > 1 ? ` · ${c.target} manches gagnantes` : ''}`
   : `${DOMINO_VARIANTS[c.variant]} · ${c.players} joueurs${c.teams ? ' en équipes' : ''} · ${c.target} points${c.timer ? ` · ${c.timer} s par coup` : ''}`);
 
@@ -73,6 +75,7 @@ export function arenaInit(config, humans, now, rand = Math.random) {
   for (let i = 0; seats.length < config.players && i < 5; i++) seats.push('bot:' + (i + 1));
   const names = {}; seats.forEach((id, i) => { if (isBot(id)) names[id] = BOT_NAMES[i % BOT_NAMES.length]; });
   const st = { engine: 'arena', game: config.mode, config, seats, names, seq: 0, round: 0, scores: seats.map(() => 0), teamScores: config.teams ? [0, 0] : null, strikes: seats.map(() => 0), out: [], quit: [], history: [], log: [], reactions: {}, over: false, winner: null };
+  if (MORE[config.mode]) { const E = MORE[config.mode]; return E.round(E.init ? E.init(st, rand) : st, now, rand); }
   return config.mode === 'tttx' ? tttRound(st, now, rand) : domRound(st, now, rand, true);
 }
 
@@ -139,6 +142,7 @@ function eliminate(st, seat, now, why) {
   }
   if (sides.size <= 1) {
     const w = left[0];
+    if (MORE[s.game]) return { state: MORE[s.game].endRound(s, w ?? null, now, 'forfait') };
     if (s.game === 'tttx') return { state: tttEndRound(s, w ?? null, now) };
     return { state: domEnd(s, w ?? null, now, 'forfait') };
   }
@@ -289,21 +293,30 @@ export function arenaMove(st, uid, m, now) {
   const seat = st.seats.indexOf(uid);
   if (seat < 0) return { error: 'Tu ne joues pas dans cette partie.' };
   if (st.out.includes(seat)) return { error: 'Tu as été éliminé de cette manche.' };
-  const r = st.game === 'tttx' ? tttMove(st, seat, m || {}, now) : domMove(st, seat, m || {}, now);
+  const r = m?.type === 'resign' && MORE[st.game] ? eliminate(st, seat, now, 'abandon') : MORE[st.game] ? MORE[st.game].move(st, seat, m || {}, now) : st.game === 'tttx' ? tttMove(st, seat, m || {}, now) : domMove(st, seat, m || {}, now);
   return r.error ? r : { state: { ...r.state, seq: st.seq + 1 } };
 }
 // le temps passe (constaté à chaque lecture) : manche suivante, coups des robots, chrono dépassé
 export function arenaTick(st, now, rand = Math.random) {
   if (!st || st.engine !== 'arena' || st.over) return st;
+  const E = MORE[st.game];
+  if (E?.tick) return E.tick(st, now, rand);                 // jeux à choix simultanés (Wòch Papye Sizo, Quiz)
+  const bot = (s, seat) => (E ? E.bot(s, seat, rand) : s.game === 'tttx' ? tttBot(s, seat) : domBot(s, seat));
   let s = st, guard = 0;
-  while (guard++ < 120) {
+  while (guard++ < 400) {
     if (s.over) break;
-    if (s.phase === 'roundover') { if (now < s.nextAt) break; s = { ...(s.game === 'tttx' ? tttRound(s, now) : domRound(s, now, rand, false)), seq: s.seq + 1 }; continue; }
+    if (s.phase === 'roundover') { if (now < s.nextAt) break; s = { ...(E ? E.round(s, now, rand) : s.game === 'tttx' ? tttRound(s, now) : domRound(s, now, rand, false)), seq: s.seq + 1 }; continue; }
+    if (E?.pre) { const p = E.pre(s, now); s = p.state; if (p.wait) break; if (s.over || s.phase !== 'play') continue; }
     const id = s.seats[s.turn];
-    if (isBot(id)) { const r = arenaMove(s, id, s.game === 'tttx' ? tttBot(s, s.turn) : domBot(s, s.turn), s.turnAt + 600); if (r.error) break; s = r.state; continue; }
+    if (isBot(id)) { const r = arenaMove(s, id, bot(s, s.turn), s.turnAt + 600); if (r.error) break; s = r.state; continue; }
     if (s.config.timer && now - s.turnAt > s.config.timer * 1000 + 1500) {
       const seat = s.turn, at = s.turnAt + s.config.timer * 1000;
-      if (s.game === 'domino') { const r = arenaMove(s, id, domBot(s, seat), at); if (r.error) break; s = { ...r.state, strikes: r.state.strikes.map((v, j) => (j === seat ? (st.strikes[j] || 0) + 1 : v)) }; }
+      if (s.game === 'domino' || E) {
+        // temps écoulé : le serveur joue un coup légal à la place de l'absent et compte un retard ; 3 retards = éliminé
+        const strikes = (s.strikes[seat] || 0) + 1;
+        if (E && strikes >= 3) { const r = eliminate({ ...s, strikes: s.strikes.map((v, j) => (j === seat ? strikes : v)) }, seat, at, 'temps écoulé 3 fois'); if (r.error) break; s = { ...r.state, seq: s.seq + 1 }; continue; }
+        const r = arenaMove(s, id, bot(s, seat), at); if (r.error) break; s = { ...r.state, strikes: r.state.strikes.map((v, j) => (j === seat ? strikes : v)) };
+      }
       else {
         const strikes = s.strikes.map((v, j) => (j === seat ? v + 1 : v));
         if (strikes[seat] >= 3) { const r = eliminate({ ...s, strikes }, seat, at, 'temps écoulé 3 fois'); s = { ...r.state, seq: s.seq + 1 }; }
@@ -319,6 +332,7 @@ export function arenaTick(st, now, rand = Math.random) {
 export function arenaView(st, uid, isAdmin = false) {
   if (!st || st.engine !== 'arena') return null;
   const me = st.seats.indexOf(uid);
+  if (MORE[st.game]) { const base = MORE[st.game].view ? MORE[st.game].view(st, me, isAdmin) : st; return { ...base, me, names: st.names, symbols: SYMBOLS.slice(0, st.seats.length) }; }
   const { hands, boneyard, ...pub } = st;
   const v = { ...pub, me, names: st.names, symbols: SYMBOLS.slice(0, st.seats.length) };
   if (st.game === 'domino') {

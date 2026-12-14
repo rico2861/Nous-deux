@@ -314,3 +314,25 @@ test('commission historisée, égalité remboursée, solde jamais négatif, vue 
   assert.equal(rec.ok, true, JSON.stringify(rec));
   assert.match((await call('ADM', '/admin/finance/report.csv?period=all&kind=commissions')).d, /Parties avec mise/);
 });
+
+test('Wòch Papye Sizo avec mise : mise débitée puis réservée, gagnant crédité du pot moins la commission, totaux du wallet', async () => {
+  await fund('B', 300); await fund('C', 300);
+  const before = { B: await bal('B'), C: await bal('C') };
+  const g = (await call('B', '/games', { mode: 'rpsx', config: { players: 2, target: 1 }, money: true, stake: 100, acceptStake: 100, acceptTerms: true })).d;
+  assert.ok(g.game, JSON.stringify(g));
+  const pct = g.money.commissionPct, pot = 200, net = pot - Math.round(pot * pct) / 100;
+  assert.equal((await bal('B')).available, before.B.available - 100); assert.equal((await bal('B')).reserved, 100);
+  assert.equal((await call('C', `/games/${g.game.id}/join`, { acceptStake: 100, acceptTerms: true })).s, 200);
+  const v = (await call('B', `/games/${g.game.id}`)).d;
+  assert.equal(v.game.status, 'play');
+  const seats = v.arena.seats, who = s => Object.keys(me).find(k => me[k].id === s);
+  assert.equal((await call(who(seats[0]), `/games/${g.game.id}/arena`, { move: { type: 'pick', choice: 'rock' } })).s, 200);
+  assert.equal((await call(who(seats[1]), `/games/${g.game.id}/arena`, { move: { type: 'pick', choice: 'scissors' } })).s, 200);
+  const end = (await call('B', `/games/${g.game.id}`)).d;
+  assert.equal(end.game.status, 'done'); assert.equal(end.money.settlement.outcome, 'win');
+  const W = who(seats[0]), L = who(seats[1]);
+  assert.equal((await bal(W)).available, before[W].available - 100 + net, 'gagnant crédité automatiquement');
+  assert.equal((await bal(L)).available, before[L].available - 100, 'perdant débité de sa mise');
+  const t = (await call(W, '/wallet')).d.totals;
+  assert.ok(t.won >= net && t.staked >= 100 && t.commission > 0, JSON.stringify(t));
+});

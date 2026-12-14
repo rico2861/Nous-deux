@@ -655,7 +655,7 @@ async function arenaRecord(g, before, after) {
   const pl = after.seats, uid = i => (isBot(pl[i]) ? null : pl[i]);
   for (const h of after.history.slice((before.history || []).length)) {
     const w = h.winner || {};
-    const seatsWon = w.team != null ? pl.map((_, i) => i).filter(i => i % 2 === w.team) : w.seat != null ? [w.seat] : [];
+    const seatsWon = w.team != null ? pl.map((_, i) => i).filter(i => i % 2 === w.team) : Array.isArray(w.seats) ? w.seats : w.seat != null ? [w.seat] : [];
     const losers = pl.map((_, i) => i).filter(i => !seatsWon.includes(i));
     const duel = seatsWon.length === 1 && losers.length === 1;
     await recordResult({ id: `${g.id}:a${h.round}`, gameId: g.id, mode: g.mode, round: h.round, winner: seatsWon.length ? uid(seatsWon[0]) : null, loser: duel ? uid(losers[0]) : null, draw: !seatsWon.length,

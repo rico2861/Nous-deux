@@ -2002,3 +2002,66 @@ ul.tight { padding-left: 18px; margin: 6px 0; }
 }
 @media (max-width: 360px) { .wl-act { font-size: 12px; } .wl-act span { width: 38px; height: 38px; } .wl-pay-btns { width: 100%; margin-left: 52px; } }
 .notice-card .small svg, .wl-form .small svg { width: 16px; height: 16px; vertical-align: -3px; }
+
+/* ===== Nouveaux jeux Arena ===== */
+.rps-x, .quiz-x, .oth-wrap, .dm-wrap, .mem-wrap { display: grid; gap: 12px; }
+.rps-clock { justify-self: center; font-family: var(--display); font-size: 34px; font-weight: 700; width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; background: var(--card); box-shadow: var(--shadow); border: 4px solid var(--peach); font-variant-numeric: tabular-nums; }
+.rps-clock.hot { border-color: #ef4444; color: #ef4444; animation: arpulse .8s infinite; }
+.rps-picks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.rps-pick { display: grid; justify-items: center; gap: 6px; padding: 18px 6px; border-radius: 22px; background: var(--card); box-shadow: var(--shadow); border: 2px solid var(--line); transition: transform .12s, border-color .15s; }
+.rps-pick span { font-size: clamp(40px, 12vw, 64px); line-height: 1; }
+.rps-pick b { font-family: var(--display); }
+.rps-pick:not(:disabled):hover { transform: translateY(-3px); border-color: var(--peach); }
+.rps-pick:not(:disabled):active { transform: scale(.94); }
+.rps-pick.on { border-color: var(--rose); background: var(--indigo-bg); }
+.rps-pick:disabled:not(.on) { opacity: .45; }
+.rps-reveal { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; }
+.rps-card { display: grid; justify-items: center; gap: 2px; padding: 12px 6px; border-radius: 18px; background: var(--card); box-shadow: var(--shadow); border: 2px solid transparent; animation: arpop .35s cubic-bezier(.3, 1.6, .5, 1) both; }
+.rps-card.win { border-color: var(--leaf); background: var(--ok-bg); }
+.rps-card .rps-big { font-size: 42px; }
+.rps-card small { color: var(--mute); font-weight: 700; }
+.quiz-top { display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; color: var(--mute); }
+.quiz-cat { background: var(--indigo-bg); color: var(--rose); padding: 2px 10px; border-radius: 99px; }
+.quiz-q { font-size: clamp(19px, 4.6vw, 24px); text-align: center; padding: 18px 12px; border-radius: 20px; background: var(--card); box-shadow: var(--shadow); }
+.quiz-opts { display: grid; gap: 8px; }
+@media (min-width: 640px) { .quiz-opts { grid-template-columns: 1fr 1fr; } }
+.quiz-opt { display: flex; align-items: center; gap: 12px; text-align: left; padding: 14px; min-height: 58px; border-radius: 16px; background: var(--card); border: 2px solid var(--line); font-weight: 700; transition: transform .1s, border-color .15s; }
+.quiz-opt i { flex: none; width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; font-style: normal; background: var(--tint2); font-weight: 900; }
+.quiz-opt:not(:disabled):hover { border-color: var(--rose); }
+.quiz-opt.on { border-color: var(--rose); background: var(--indigo-bg); }
+.quiz-opt.good { border-color: var(--leaf); background: var(--ok-bg); }
+.quiz-opt.bad { border-color: #ef4444; background: var(--ko-bg); }
+.quiz-opt.dim { opacity: .5; }
+.quiz-opt:disabled { cursor: default; color: inherit; }
+.oth { display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px; padding: 8px; border-radius: 18px; background: #14532d; width: min(100%, 520px); margin: 0 auto; box-shadow: 0 16px 34px -18px #14532dcc; }
+.oth-c { aspect-ratio: 1; border-radius: 6px; background: #15803d; display: grid; place-items: center; position: relative; }
+.oth-c.can::after { content: ''; width: 26%; height: 26%; border-radius: 50%; background: #ffffff66; }
+.oth-c.can:hover { background: #16a34a; }
+.oth-c.last { box-shadow: inset 0 0 0 2px var(--sun); }
+.oth-dot { display: block; width: 82%; height: 82%; border-radius: 50%; box-shadow: inset 0 -3px 6px #0005, 0 2px 4px #0006; }
+.oth-dot.b { background: radial-gradient(circle at 35% 30%, #4b5563, #0b0d14); }
+.oth-dot.w { background: radial-gradient(circle at 35% 30%, #fff, #d1d5db); }
+.oth-dot.flip { animation: othflip .35s ease-out; }
+@keyframes othflip { from { transform: rotateY(90deg); } to { transform: none; } }
+.ar-sym .oth-dot, .ar-sym .dm-dot { width: 24px; height: 24px; }
+.dm { display: grid; grid-template-columns: repeat(var(--n), 1fr); width: min(100%, 560px); margin: 0 auto; border-radius: 14px; overflow: hidden; border: 6px solid #78350f; box-shadow: 0 16px 34px -18px #78350fcc; }
+.dm-c { aspect-ratio: 1; background: #fde7c4; display: grid; place-items: center; position: relative; }
+.dm-c.dark { background: #a0522d; }
+.dm-c.can { box-shadow: inset 0 0 0 3px #fbbf24aa; }
+.dm-c.sel { background: #b45309; box-shadow: inset 0 0 0 3px var(--sun); }
+.dm-c.dest::after { content: ''; width: 30%; height: 30%; border-radius: 50%; background: #fbbf24; box-shadow: 0 0 0 4px #fbbf2455; }
+.dm-c.last { background: #92400e; }
+.dm-c:disabled { cursor: default; }
+.dm-dot { display: block; width: 78%; height: 78%; border-radius: 50%; position: relative; box-shadow: inset 0 -3px 5px #0006, 0 2px 4px #0007; }
+.dm-dot.w { background: radial-gradient(circle at 35% 30%, #fff, #e5e0d3); }
+.dm-dot.b { background: radial-gradient(circle at 35% 30%, #57534e, #1c1917); }
+.dm-dot.king::after { content: '♛'; position: absolute; inset: 0; display: grid; place-items: center; font-size: clamp(10px, 3vw, 18px); color: #d97706; }
+.mem { display: grid; grid-template-columns: repeat(var(--cols), 1fr); gap: 8px; width: min(100%, 560px); margin: 0 auto; }
+.mem-c { aspect-ratio: 3 / 4; border-radius: 14px; background: linear-gradient(140deg, #4f46e5, #7c3aed); box-shadow: var(--shadow); display: grid; place-items: center; font-size: clamp(22px, 7vw, 38px); transition: transform .25s; }
+.mem-c:not(.up)::before { content: '✦'; color: #ffffff55; font-size: 22px; }
+.mem-c:not(:disabled):not(.up):hover { transform: translateY(-3px); }
+.mem-c.up { background: var(--card); border: 2px solid var(--line); animation: othflip .3s ease-out; }
+.mem-c.found { border-color: var(--pc); background: color-mix(in srgb, var(--pc) 14%, var(--card)); }
+.mem-c.miss { border-color: #ef4444; }
+.mem-c:disabled { cursor: default; color: inherit; }
+@media (prefers-reduced-motion: reduce) { .oth-dot.flip, .mem-c.up, .rps-card { animation: none; } }

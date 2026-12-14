@@ -549,7 +549,22 @@ function ArenaSetup({ cfg, label, players, onChange }) {
   return (
     <div className="arena-setup">
       <p className="ar-cfg">{label}</p>
-      {ttt ? <>
+      {cfg.mode === 'rpsx' ? <>
+        <div className="rs-row col"><div className="rs-txt"><b>Joueurs</b><span>{cfg.players} au total, robots compris</span></div><Seg name="players" value={cfg.players} opts={[2, 3, 4, 5, 6, 7, 8]} /></div>
+        <div className="rs-row col"><div className="rs-txt"><b>Score cible</b><span>premier à {cfg.target} point{cfg.target > 1 ? 's' : ''}</span></div><Seg name="target" value={cfg.target} opts={[1, 2, 3, 5, 7]} /></div>
+        <div className="rs-row col"><div className="rs-txt"><b>Temps pour choisir</b><span>{cfg.timer} secondes</span></div><Seg name="timer" value={cfg.timer} opts={[10, 15, 20]} fmt={t => `${t} s`} /></div>
+      </> : cfg.mode === 'quiz' ? <>
+        <div className="rs-row col"><div className="rs-txt"><b>Joueurs</b><span>{cfg.players} au total, robots compris</span></div><Seg name="players" value={cfg.players} opts={[2, 3, 4, 5, 6, 7, 8]} /></div>
+        <div className="rs-row col"><div className="rs-txt"><b>Questions</b><span>{cfg.count} questions</span></div><Seg name="count" value={cfg.count} opts={[5, 10, 15]} /></div>
+        <div className="rs-row col"><div className="rs-txt"><b>Temps par question</b><span>{cfg.timer} secondes</span></div><Seg name="timer" value={cfg.timer} opts={[15, 20, 30]} fmt={t => `${t} s`} /></div>
+      </> : ['othello', 'dames', 'memory'].includes(cfg.mode) ? <>
+        {cfg.mode === 'dames' && <div className="rs-row col"><div className="rs-txt"><b>Damier</b><span>{cfg.size} × {cfg.size}</span></div><Seg name="size" value={cfg.size} opts={[10, 8]} fmt={n => `${n}×${n}`} /></div>}
+        {cfg.mode === 'memory' && <>
+          <div className="rs-row col"><div className="rs-txt"><b>Joueurs</b><span>{cfg.players} au total, robots compris</span></div><Seg name="players" value={cfg.players} opts={[2, 3, 4, 5, 6]} /></div>
+          <div className="rs-row col"><div className="rs-txt"><b>Paires</b><span>{cfg.pairs} paires ({cfg.pairs * 2} cartes)</span></div><Seg name="pairs" value={cfg.pairs} opts={[8, 12, 18]} /></div>
+        </>}
+        <div className="rs-row col"><div className="rs-txt"><b>Manches gagnantes</b><span>le premier à {cfg.target}</span></div><Seg name="target" value={cfg.target} opts={[1, 2, 3]} /></div>
+      </> : ttt ? <>
         <div className="rs-row col"><div className="rs-txt"><b>Plateau</b><span>{cfg.size} × {cfg.size}</span></div><Seg name="size" value={cfg.size} opts={TTT_SIZES} fmt={n => `${n}×${n}`} /></div>
         <div className="rs-row col"><div className="rs-txt"><b>Pour gagner</b><span>aligner {cfg.k} symboles</span></div><Seg name="k" value={cfg.k} opts={kOpts} fmt={k => `${k} alignés`} /></div>
         <div className="rs-row col"><div className="rs-txt"><b>Joueurs</b><span>{cfg.players} au total, robots compris</span></div><Seg name="players" value={cfg.players} opts={[2, 3, 4, 5, 6]} /></div>
@@ -561,7 +576,7 @@ function ArenaSetup({ cfg, label, players, onChange }) {
         {cfg.players === 4 && <label className="rs-row switch-row"><div className="rs-txt"><b>2 contre 2</b><span>Partenaires face à face</span></div><input type="checkbox" className="toggle" checked={!!cfg.teams} onChange={e => set({ teams: e.target.checked })} /></label>}
         <div className="rs-row col"><div className="rs-txt"><b>Score cible</b><span>{cfg.target} points</span></div><Seg name="target" value={cfg.target} opts={[50, 100, 150, 200]} /></div>
       </>}
-      <div className="rs-row col"><div className="rs-txt"><b>Chrono par coup</b><span>{cfg.timer ? `${cfg.timer} secondes` : 'Sans chrono'}</span></div><Seg name="timer" value={cfg.timer} opts={TIMERS} fmt={t => (t ? `${t} s` : 'Aucun')} /></div>
+      {!['rpsx', 'quiz'].includes(cfg.mode) && <div className="rs-row col"><div className="rs-txt"><b>Chrono par coup</b><span>{cfg.timer ? `${cfg.timer} secondes` : 'Sans chrono'}</span></div><Seg name="timer" value={cfg.timer} opts={TIMERS} fmt={t => (t ? `${t} s` : 'Aucun')} /></div>}
       <div className="rs-row col"><div className="rs-txt"><b>Robots IA</b><span>{cfg.bots ? `${cfg.bots} place${cfg.bots > 1 ? 's' : ''} pour l'IA` : 'Seulement des humains'} · {players} humain{players > 1 ? 's' : ''} déjà là</span></div><Seg name="bots" value={cfg.bots} opts={Array.from({ length: cfg.players }, (_, i) => i).filter(b => cfg.players - b >= players)} /></div>
     </div>
   );

@@ -166,6 +166,16 @@ Object.assign(META, {
     rules: ['Chacun son tour, place ton symbole sur une case libre.', 'Aligne le nombre de symboles demandé (3 à 6) en ligne, en colonne ou en diagonale pour gagner la manche.', 'Le premier à gagner le nombre de manches prévu remporte la partie ; si le chrono est activé, ne laisse pas passer ton tour.'] },
   domino: { cat: 'Stratégie', min: 15, q: '∞', how: 'Le domino comme au pays : Block, Draw ou All Fives, à 2, 3 ou 4, en équipes.',
     rules: ['Chacun reçoit 7 dominos ; le plus gros double ouvre la première manche.', 'Pose un domino dont un côté a le même nombre qu\'un bout de la table ; sinon pioche (Draw) ou passe (Block).', 'Celui qui pose tous ses dominos gagne la manche et marque les points des autres mains ; le premier au score cible gagne.'] },
+  rpsx: { cat: 'Rapides', min: 2, q: '3 pts', how: 'Wòch papye sizo jusqu\'à 8 : choix secret, révélation simultanée, un seul champion.',
+    rules: ['Avant la fin du chrono, choisis en secret Pierre ✊, Feuille ✋ ou Ciseaux ✌️.', 'Révélation : si deux signes différents sortent, ceux qui ont le signe gagnant marquent 1 point (un seul signe ou les trois : lancer nul).', 'Le premier à atteindre le score cible, seul en tête, est champion. Pas de choix à temps : le serveur choisit pour toi, 3 retards = éliminé.'] },
+  dames: { cat: 'Stratégie', min: 15, q: '∞', how: 'Jwèt dam : prise obligatoire et maximale, dames volantes, 10×10 ou 8×8.',
+    rules: ['Tes pions avancent d\'une case en diagonale ; tu prends en sautant une pièce adverse, en avant comme en arrière.', 'La prise est obligatoire et tu dois prendre le plus de pièces possible. Un pion qui finit sur la dernière rangée devient dame et se déplace loin en diagonale.', 'Tu gagnes quand l\'adversaire n\'a plus de pièce ou plus de coup.'] },
+  quiz: { cat: 'Quiz', min: 5, q: '10', how: 'Les mêmes questions pour tous, sur Haïti et la culture générale, avec bonus de rapidité.',
+    rules: ['Une question, quatre réponses : choisis avant la fin du chrono.', 'Bonne réponse : 100 points, plus jusqu\'à 50 points de bonus selon ta rapidité.', 'Le meilleur total gagne ; à égalité, le plus rapide l\'emporte.'] },
+  othello: { cat: 'Stratégie', min: 10, q: '∞', how: 'Encadre les pions adverses pour les retourner. Le plus de pions gagne.',
+    rules: ['Pose un pion qui encadre au moins une ligne de pions adverses : ils prennent ta couleur.', 'Si tu n\'as aucun coup, tu passes ; quand personne ne peut jouer, la manche s\'arrête.', 'Celui qui a le plus de pions gagne la manche.'] },
+  memory: { cat: 'Réflexion', min: 5, q: '∞', how: 'Trouve les paires : retourne deux cartes, une paire te fait rejouer.',
+    rules: ['À ton tour, retourne deux cartes.', 'Une paire ? Tu la gardes et tu rejoues. Sinon les cartes se referment : retiens bien où elles sont !', 'Quand toutes les paires sont trouvées, le plus de paires gagne la manche.'] },
 });
 export const CATS = ['Tous', ...new Set(Object.values(META).map(m => m.cat))];
 const COLORS = ['#ff5a6e', '#2f7a57', '#c98a00', '#4a6fa5', '#a0527a', '#3a8f8a', '#8a6d3b', '#6b5ca5'];
@@ -179,6 +189,7 @@ export const ART = {
   photo: ['#0ea5e9', '#6366f1'], flirt: ['#e11d48', '#f97316'], avhot: ['#be123c', '#7c3aed'], wyrhot: ['#db2777', '#f43f5e'],
   wyl: ['#ff6a88', '#ff99ac'], flag: ['#e53935', '#43a047'], tot: ['#2563eb', '#ec4899'], mash: ['#f59e0b', '#ef4444'], guessnum: ['#10b981', '#3b82f6'], f54321: ['#a855f7', '#f472b6'],
   q25: ['#7f5af0', '#ff4f6d'], tttx: ['#2563eb', '#06b6d4'], domino: ['#166534', '#ca8a04'],
+  rpsx: ['#0f766e', '#22d3ee'], dames: ['#7c2d12', '#ea580c'], quiz: ['#1d4ed8', '#dc2626'], othello: ['#14532d', '#4ade80'], memory: ['#7c3aed', '#f59e0b'],
   fid: ['#ff416c', '#ff4b2b'], know: ['#f857a6', '#ff5858'], q36: ['#f7971e', '#ffd200'], truth: ['#11998e', '#38ef7d'],
   never: ['#8e2de2', '#f15f79'], sync: ['#ff5a6e', '#ff8a5b'], who: ['#2193b0', '#6dd5ed'], blind: ['#cc2b5e', '#753a88'],
   askme: ['#6d5dfc', '#c084fc'], ttt: ['#4f46e5', '#ec4899'], c4: ['#e11d48', '#f59e0b'], hang: ['#db2777', '#9333ea'], rps: ['#059669', '#0ea5e9'], compli: ['#ee9ca7', '#f6a35b'], emoji: ['#56ab2f', '#a8e063'], riddle: ['#4568dc', '#b06ab3'],
@@ -312,7 +323,7 @@ export async function copyText(text) {
 
 /* ---------- icône d'un jeu (à la place des lettres) ---------- */
 const CAT_ICON = { Devinette: 'chat', Tendance: 'spark', Confiance: 'shield', Connaissance: 'users', Intime: 'heart', Soirée: 'flame', Complicité: 'heart', Souvenirs: 'music', Tendresse: 'heart', Texto: 'chat', Réflexion: 'bulb', Photo: 'camera', 'Coquin 18+': 'flame', 'À tour de rôle': 'spark', Classiques: 'grid' };
-const MODE_ICON = { tttx: 'grid', domino: 'swords' };
+const MODE_ICON = { tttx: 'grid', domino: 'swords', rpsx: 'flame', dames: 'grid', quiz: 'bulb', othello: 'grid', memory: 'star' };
 export function GameIcon({ mode, className }) {
   const Ic = Icon[MODE_ICON[mode] || CAT_ICON[META[mode]?.cat] || 'heart'] || Icon.heart;
   return <span className={'game-ic ' + (className || '')} aria-hidden="true"><Ic /></span>;
