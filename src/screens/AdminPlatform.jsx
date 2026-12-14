@@ -477,19 +477,57 @@ function Wallets({ onUser, onNav }) {
   );
 }
 
+const WD_ST = { REQUESTED: 'Demandé', UNDER_REVIEW: 'En revue', APPROVED: 'Approuvé · à envoyer', PROCESSING: 'Envoi en cours', PAID: 'Payé', REJECTED: 'Refusé', FAILED: 'Échoué', CANCELLED: 'Annulé' };
 function Payouts() {
   const toast = useToast();
   const [d, load, err] = useLoad('/admin/payouts');
+  const [open, setOpen] = useState(null);   // { id, mode: 'pay' | 'reject' }
+  const [val, setVal] = useState('');
+  const [busy, setBusy] = useState(false);
   if (err) return <Err err={err} />; if (!d) return <div className="skeleton" />;
-  const act = async (id, step) => { const reason = step === 'reject' ? prompt('Motif du refus :') : ''; if (step === 'reject' && !reason) return; try { await api(`/admin/payouts/${id}/${step}`, { reason }); toast('C\'est fait'); load(); } catch (x) { toast(x.message, false); } };
+  const act = async (id, step, body = {}) => {
+    setBusy(true);
+    try { await api(`/admin/payouts/${id}/${step}`, body); toast(step === 'pay' ? 'Retrait marqué payé : le joueur est prévenu avec l\'ID MonCash' : step === 'reject' ? 'Retrait refusé : montant rendu au joueur' : 'Retrait approuvé'); setOpen(null); setVal(''); load(); }
+    catch (x) { toast(x.message, false); }
+    setBusy(false);
+  };
+  const todo = d.requests.filter(r => ['REQUESTED', 'UNDER_REVIEW', 'APPROVED'].includes(r.status));
+  const done = d.requests.filter(r => !['REQUESTED', 'UNDER_REVIEW', 'APPROVED'].includes(r.status));
+  const Row = ({ r }) => (
+    <li className="wd-row">
+      <div className="wd-main">
+        <span className="wd-who"><b>{r.prenom}</b> <small>@{r.pseudo}</small></span>
+        <span className="wd-amt">{g(r.amount)} HTG</span>
+        <span className="wd-phone">MonCash <b>{r.phone}</b></span>
+        <Badge s={r.status} map={WD_ST} />
+        <small className="muted">{dt(r.created_at)} · {r.id}{r.provider_txn ? <> · ID MonCash <b>{r.provider_txn}</b></> : null}{r.reason ? ` · ${r.reason}` : ''}{r.reviewer ? ` · par ${r.reviewer}` : ''}</small>
+        {r.wager && <small className={r.wager.ok ? 'w' : 'err-text'}>{r.wager.ok ? `Règle de mise respectée (${g(r.wager.played)} HTG joués sur ${g(r.wager.deposited)} HTG déposés)` : `Règle de mise NON respectée : encore ${g(r.wager.remaining)} HTG à jouer`}</small>}
+      </div>
+      <div className="wd-act">
+        {['REQUESTED', 'UNDER_REVIEW'].includes(r.status) && <button className="btn sm" disabled={busy} onClick={() => act(r.id, 'approve')}>Approuver</button>}
+        {r.status === 'APPROVED' && <button className="btn sm" disabled={busy} onClick={() => { setOpen({ id: r.id, mode: 'pay' }); setVal(''); }}>J'ai envoyé l'argent</button>}
+        {['REQUESTED', 'UNDER_REVIEW', 'APPROVED'].includes(r.status) && <button className="btn sm ghost" disabled={busy} onClick={() => { setOpen({ id: r.id, mode: 'reject' }); setVal(''); }}>Refuser</button>}
+      </div>
+      {open?.id === r.id && (
+        <form className="wd-form" onSubmit={e => { e.preventDefault(); act(r.id, open.mode, open.mode === 'pay' ? { moncashTxn: val.trim() } : { reason: val.trim() }); }}>
+          {open.mode === 'pay' ? <>
+            <p className="small">1. Envoie <b>{g(r.amount)} HTG</b> au <b>{r.phone}</b> depuis le compte MonCash de la plateforme. 2. Saisis l'ID de la transaction MonCash : le joueur le verra dans son wallet.</p>
+            <input className="field" autoFocus placeholder="ID de transaction MonCash" value={val} onChange={e => setVal(e.target.value)} pattern="[A-Za-z0-9-]{4,40}" required />
+            <div className="row start"><button className="btn sm" disabled={busy || val.trim().length < 4}>Confirmer : le joueur a reçu</button><button type="button" className="btn sm ghost" onClick={() => setOpen(null)}>Annuler</button></div>
+          </> : <>
+            <input className="field" autoFocus placeholder="Motif du refus (montré au joueur)" value={val} onChange={e => setVal(e.target.value)} required minLength={3} />
+            <div className="row start"><button className="btn sm danger" disabled={busy || val.trim().length < 3}>Refuser et rendre le montant</button><button type="button" className="btn sm ghost" onClick={() => setOpen(null)}>Annuler</button></div>
+          </>}
+        </form>
+      )}
+    </li>
+  );
   return (
     <div className="adm-stack">
-      {!d.enabled && <p className="notice">Retraits désactivés. {d.payoutConfigured ? 'Le payout MonCash est configuré mais les retraits ne sont pas ouverts (Paramètres).' : 'MONCASH_PAYOUT_ENABLED=false : aucun retrait ne peut être exécuté ni simulé tant que le flux de décaissement MonCash n\'est pas officiellement autorisé et testé.'}</p>}
-      <section className="card"><h2 className="h3">Demandes</h2>
-        {d.requests.length ? <table className="tbl"><thead><tr><th>Joueur</th><th>Montant</th><th>Numéro</th><th>Statut</th><th>Date</th><th /></tr></thead><tbody>{d.requests.map(r => <tr key={r.id}><td>{r.prenom} @{r.pseudo}</td><td className="num">{g(r.amount)} HTG</td><td>{r.phone}</td><td><Badge s={r.status} /></td><td>{dt(r.created_at)}</td>
-          <td className="row">{r.status === 'REQUESTED' && <button className="btn sm ghost" onClick={() => act(r.id, 'review')}>Examiner</button>}{r.status === 'UNDER_REVIEW' && <button className="btn sm" onClick={() => act(r.id, 'approve')}>Approuver</button>}{r.status === 'APPROVED' && <button className="btn sm" onClick={() => act(r.id, 'pay')}>Payer via MonCash</button>}{['REQUESTED', 'UNDER_REVIEW'].includes(r.status) && <button className="btn sm ghost" onClick={() => act(r.id, 'reject')}>Refuser</button>}</td></tr>)}</tbody></table> : <p className="muted">Aucune demande.</p>}
-      </section>
-      <p className="small muted">Cycle : demandée → en revue → approuvée → en cours → payée ; ou refusée (montant rendu), échouée, annulée, annulée après paiement.</p>
+      {!d.enabled && <p className="notice">Retraits fermés aux joueurs (Paramètres → finance.withdrawalsEnabled).</p>}
+      <p className="small muted">{d.manual ? 'Paiement manuel : approuve la demande, envoie l\'argent depuis MonCash, puis saisis l\'ID de la transaction MonCash. Le montant est réservé dès la demande ; un refus le rend au joueur.' : 'Paiement automatique par l\'API MonCash.'} Minimum 100 HTG ; un joueur ne peut retirer qu'après avoir misé 75 % de ses dépôts.</p>
+      <section className="card"><h2 className="h3">À traiter ({todo.length})</h2>{todo.length ? <ul className="wd-list">{todo.map(r => <Row key={r.id} r={r} />)}</ul> : <p className="muted">Aucune demande en attente.</p>}</section>
+      <section className="card"><h2 className="h3">Historique</h2>{done.length ? <ul className="wd-list">{done.map(r => <Row key={r.id} r={r} />)}</ul> : <p className="muted">Aucun retrait traité.</p>}</section>
     </div>
   );
 }
