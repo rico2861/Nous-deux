@@ -4,45 +4,57 @@ import { api, artOf, META, useToast, Icon, GameIcon, Avatar } from '../lib.jsx';
 import Modal from './Modal.jsx';
 import AgeGate from './AgeGate.jsx';
 
-// Champ « pseudo » avec suggestions : on tape @sar… et on choisit dans la liste.
+// Champ « pseudo » : on tape, les résultats arrivent sans clignoter, flèches + Entrée au clavier, erreur réseau distincte de « personne ».
 export function PseudoField({ value, onPick, autoFocus, placeholder = 'Pseudo ou prénom' }) {
   const [q, setQ] = useState('');
-  const [list, setList] = useState(null); // null = rien cherché encore
+  const [res, setRes] = useState({ for: '', users: null, error: false });
   const [busy, setBusy] = useState(false);
-  const t = useRef(null);
-  const seq = useRef(0);
-  useEffect(() => {
-    clearTimeout(t.current);
-    const s = q.replace(/^@/, '').trim();
-    if (s.length < 2) { setList(null); setBusy(false); return; }
+  const [hi, setHi] = useState(0);
+  const seq = useRef(0), box = useRef(null), input = useRef(null);
+  const s = q.replace(/^@/, '').trim();
+  const run = (text, n = ++seq.current) => {
     setBusy(true);
+    return api('/users/search?q=' + encodeURIComponent(text))
+      .then(d => { if (n === seq.current) { setRes({ for: text, users: d.users || [], error: false }); setHi(0); } })
+      .catch(() => { if (n === seq.current) setRes(r => ({ ...r, for: text, error: true })); })
+      .finally(() => { if (n === seq.current) setBusy(false); });
+  };
+  useEffect(() => {
+    if (s.length < 2) { seq.current++; setBusy(false); setRes({ for: '', users: null, error: false }); return; }
     const n = ++seq.current;
-    t.current = setTimeout(() => api('/users/search?q=' + encodeURIComponent(s))
-      .then(d => { if (n === seq.current) setList(d.users); })
-      .catch(() => { if (n === seq.current) setList([]); })
-      .finally(() => { if (n === seq.current) setBusy(false); }), 200);
-    return () => clearTimeout(t.current);
-  }, [q]);
+    const t = setTimeout(() => run(s, n), 250);
+    return () => clearTimeout(t);
+  }, [s]); // eslint-disable-line react-hooks/exhaustive-deps
+  // sur téléphone, le clavier cache souvent la liste : on la fait remonter dans la zone visible
+  useEffect(() => { if (res.users?.length) box.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }); }, [res.users]);
   if (value) return (
     <div className="picked-user fade">
       <Avatar id={value.pseudo} name={value.prenom} />
       <span><b>{value.prenom}</b><small>@{value.pseudo}</small></span>
-      <button type="button" className="link sm" onClick={() => { onPick(null); setQ(''); }}>Changer</button>
+      <button type="button" className="link sm" onClick={() => { onPick(null); setQ(''); setTimeout(() => input.current?.focus(), 0); }}>Changer</button>
     </div>
   );
-  const s = q.replace(/^@/, '').trim();
+  const users = s.length >= 2 ? res.users : null;
+  const choose = u => { if (u) { onPick(u); setQ(''); } };
+  const key = e => {
+    if (e.key === 'ArrowDown' && users?.length) { e.preventDefault(); setHi(h => (h + 1) % users.length); }
+    else if (e.key === 'ArrowUp' && users?.length) { e.preventDefault(); setHi(h => (h - 1 + users.length) % users.length); }
+    else if (e.key === 'Enter') { e.preventDefault(); if (users?.length) choose(users[hi] || users[0]); }
+    else if (e.key === 'Escape' && q) { e.preventDefault(); e.stopPropagation(); setQ(''); }
+  };
   return (
-    <div className="pseudo-field">
-      <div className="at-field"><Icon.search />
-        <input className="field" type="search" value={q} autoFocus={autoFocus} placeholder={placeholder} autoComplete="off" autoCapitalize="off" spellCheck={false} enterKeyHint="search"
-          aria-label="Rechercher un joueur par pseudo ou prénom" onChange={e => setQ(e.target.value.slice(0, 40))}
-          onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); if (list?.length) onPick(list[0]); } }} />
-        {busy && <span className="spin" aria-hidden="true" />}
+    <div className="pseudo-field" ref={box}>
+      <div className="sfield">
+        <Icon.search />
+        <input ref={input} className="field" type="text" inputMode="search" value={q} autoFocus={autoFocus} placeholder={placeholder} autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} enterKeyHint="search"
+          role="combobox" aria-expanded={!!users?.length} aria-autocomplete="list" aria-label="Rechercher un joueur par pseudo ou prénom"
+          onChange={e => setQ(e.target.value.slice(0, 40))} onKeyDown={key} />
+        {busy ? <i className="sfield-spin" aria-label="Recherche…" /> : q && <button type="button" className="sfield-x" aria-label="Effacer" onClick={() => { setQ(''); input.current?.focus(); }}><Icon.x /></button>}
       </div>
-      {s.length > 0 && s.length < 2 && <p className="small hint-line">Tape au moins 2 lettres.</p>}
-      {list && list.length > 0 && (
-        <ul className="results" role="listbox" aria-label="Joueurs trouvés">{list.map(u => (
-          <li key={u.pseudo}><button type="button" role="option" aria-selected="false" onClick={() => onPick(u)}>
+      {s.length === 1 && <p className="small hint-line">Tape au moins 2 lettres.</p>}
+      {users && users.length > 0 && (
+        <ul className={'results' + (busy ? ' stale' : '')} role="listbox" aria-label="Joueurs trouvés">{users.map((u, i) => (
+          <li key={u.pseudo}><button type="button" role="option" aria-selected={i === hi} className={i === hi ? 'hi' : ''} onMouseEnter={() => setHi(i)} onClick={() => choose(u)}>
             <Avatar id={u.pseudo} name={u.prenom} />
             <span className="r-txt"><b>{u.prenom}</b><small>@{u.pseudo}</small></span>
             {u.known && <span className="badge soft">Déjà joué ensemble</span>}
@@ -50,7 +62,8 @@ export function PseudoField({ value, onPick, autoFocus, placeholder = 'Pseudo ou
           </button></li>
         ))}</ul>
       )}
-      {list && list.length === 0 && !busy && <p className="no-res">Aucun joueur trouvé pour « {s} ». Vérifie l'orthographe, ou envoie-lui plutôt le lien de la partie.</p>}
+      {res.error && s.length >= 2 && !busy && <p className="no-res err">Recherche impossible pour le moment (connexion). <button type="button" className="link sm" onClick={() => run(s)}>Réessayer</button></p>}
+      {!res.error && users && users.length === 0 && !busy && res.for === s && <p className="no-res">Aucun joueur trouvé pour « {s} ». Vérifie l'orthographe, ou envoie-lui plutôt le lien de la partie.</p>}
     </div>
   );
 }
@@ -155,11 +168,7 @@ export default function InviteFlow({ me, setMe, onClose, onOpen, preset, to }) {
               <div className="wl-amount"><input id="inv-stk" className="field" type="number" inputMode="numeric" min={terms.min} max={terms.max} step="1" value={stake} onChange={e => setStake(e.target.value)} /><span>HTG</span></div>
               <div className="chip-row">{[25, 50, 100, 250, 500, 1000].filter(v => v >= terms.min && v <= terms.max).map(v => <button type="button" key={v} className={'chip sm' + (n === v ? ' on' : '')} onClick={() => setStake(v)}>{v}</button>)}</div>
               {!mode ? <p className="small muted">Choisis un jeu pour voir le gain.</p> : (
-                <div className="pot-flow">
-                  <span><small>Pot (2 joueurs × {n || 0})</small><b>{terms.terms.pot} HTG</b></span>
-                  <span><small>Commission ({terms.terms.commissionPct} %)</small><b>− {terms.terms.commission} HTG</b></span>
-                  <span className="net"><small>Le gagnant reçoit</small><b>{terms.terms.netPerWinner} HTG</b></span>
-                </div>
+                <div className="win-gets"><small>Le gagnant reçoit</small><b>{Number(terms.terms.netPerWinner).toLocaleString('fr-FR')} HTG</b></div>
               )}
               {short && <p className="small err-line">Solde insuffisant : il te manque {(n - avail).toLocaleString('fr-FR')} HTG.</p>}
               <p className="small muted">Ta mise est réservée tout de suite. Si ton ami ne mise pas, tu peux annuler le salon : ta mise t'est rendue en entier. Égalité ou partie annulée : chacun récupère sa mise.</p>

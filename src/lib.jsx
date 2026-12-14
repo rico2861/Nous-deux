@@ -181,6 +181,8 @@ export const CATS = ['Tous', ...new Set(Object.values(META).map(m => m.cat))];
 const COLORS = ['#ff5a6e', '#2f7a57', '#c98a00', '#4a6fa5', '#a0527a', '#3a8f8a', '#8a6d3b', '#6b5ca5'];
 export const colorOf = id => COLORS[[...String(id)].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length];
 export const greet = () => { const h = new Date().getHours(); return h < 12 ? 'Bonjour' : h < 18 ? 'Bon après-midi' : 'Bonsoir'; };
+// recherche : sans majuscules, sans accents, sans @ (« woch » trouve « Wòch », « nadege » trouve « Nadège »)
+export const fold = v => String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/^@/, '').replace(/\s+/g, ' ').trim();
 export const normId = v => { v = String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (v.startsWith('ND')) v = v.slice(2); return v.length === 5 ? 'ND-' + v : null; };
 export const setUrl = q => { try { history.replaceState(null, '', location.pathname + (q || '')); } catch { /* ignore */ } };
 

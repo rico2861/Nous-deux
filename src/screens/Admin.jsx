@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { MODES, MODE, range, itemOf, labelOf, compute } from '../../shared/content.js';
-import { api, usePages, Pager, Icon, Avatar, GameIcon, artOf, useToast } from '../lib.jsx';
+import { api, usePages, Pager, Icon, Avatar, GameIcon, artOf, useToast, fold } from '../lib.jsx';
 import { Photo } from '../components/Photo.jsx';
 import { Intelligence, AiCenter, Moderation, ContentEditor, Dossier, AdminGameState, Forecast, Lab } from './AdminIntel.jsx';
 import { adminTitle } from '../adminMenu.js';
@@ -110,8 +110,8 @@ function Overview({ data, reported, onUser, onGame, go }) {
 function Users({ data, onUser }) {
   const [q, setQ] = useState('');
   const [f, setF] = useState('all');
-  const t = q.trim().toLowerCase().replace(/^@/, '');
-  const list = data.users.filter(u => (f === 'all' || (f === 'banned' ? u.banned : !u.banned)) && (!t || [u.prenom, u.nom, u.pseudo, u.email, u.id, u.city].join(' ').toLowerCase().includes(t)));
+  const t = fold(q);
+  const list = data.users.filter(u => (f === 'all' || (f === 'banned' ? u.banned : !u.banned)) && (!t || fold([u.prenom, u.nom, u.pseudo, u.email, u.id, u.city].join(' ')).includes(t)));
   const pg = usePages(list, 12);
   return (
     <div className="fade">

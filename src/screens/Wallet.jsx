@@ -106,7 +106,6 @@ export default function Wallet() {
         <Stat label="Total misé" v={T.staked} />
         <Stat label="Total gagné" v={T.won} tone="plus" />
         <Stat label="Total retiré" v={T.withdrawn} />
-        <Stat label="Commissions payées" v={T.commission} hint="Prélevées sur le pot des parties que tu as gagnées" />
       </section>
 
       {!d.eligibility.ok && <Eligibility d={d} onDone={load} />}
