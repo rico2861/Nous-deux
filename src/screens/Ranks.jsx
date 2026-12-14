@@ -4,7 +4,7 @@ import { Medal, TrophyArt } from '../art.jsx';
 
 /* Classements : mes statistiques, général, par jeu, semaine, mois, tournois, mes championnats, mon historique.
    Tous les chiffres viennent des résultats enregistrés par le serveur (3 points par victoire, 1 par nul). */
-const TABS = [['general', 'Général'], ['game', 'Par jeu'], ['week', 'Semaine'], ['month', 'Mois'], ['tournaments', 'Tournois'], ['mine', 'Mes championnats'], ['history', 'Mon historique']];
+const TABS = [['mine', 'Mes championnats'], ['general', 'Général'], ['game', 'Par jeu'], ['week', 'Semaine'], ['month', 'Mois'], ['tournaments', 'Palmarès'], ['history', 'Mon historique']];
 const T_STATUS = { DRAFT: 'Brouillon', SCHEDULED: 'À venir', REGISTRATION: 'Inscriptions ouvertes', LIVE: 'En cours', PAUSED: 'En pause', COMPLETED: 'Terminé', CANCELLED: 'Annulé' };
 const MY_STATUS = { registered: 'Inscrit', eliminated: 'Éliminé', disqualified: 'Disqualifié', pending_approval: 'En attente de validation' };
 const g = n => Number(n || 0).toLocaleString('fr-FR', { maximumFractionDigits: 2 });
@@ -12,13 +12,13 @@ const when = t => (t ? new Date(t).toLocaleDateString('fr-FR', { day: 'numeric',
 const medal = r => <Medal rank={r} />;
 
 export default function Ranks({ goPlayer }) {
-  const [tab, setTab] = useState(() => new URLSearchParams(location.search).get('onglet') || 'general');
+  const [tab, setTab] = useState(() => new URLSearchParams(location.search).get('onglet') || 'mine');   // par défaut : mes championnats
   const [mode, setMode] = useState('');
   const [d, setD] = useState(null);
   useEffect(() => {
     setD(null);
     api(`/leaderboards?tab=${tab}${mode ? '&mode=' + mode : ''}`).then(setD).catch(() => setD({ err: true }));
-    try { history.replaceState(null, '', '/classements' + (tab !== 'general' ? '?onglet=' + tab : '')); } catch { /* ignore */ }
+    try { history.replaceState(null, '', '/classements' + (tab !== 'mine' ? '?onglet=' + tab : '')); } catch { /* ignore */ }
   }, [tab, mode]);
   const me = d?.me;
   return (
@@ -119,6 +119,19 @@ function Mine({ d }) {
           <span><small>Classement</small><b>{t.rank ? `#${t.rank}` : '—'}</b></span>
           <span><small>Gains</small><b className={t.prize ? 'w' : ''}>{g(t.prize)} HTG</b></span>
         </div>
+        {t.standings?.length > 0 && (
+          <div className="rk-stand">
+            <table className="tbl rk-table">
+              <thead><tr><th>#</th><th>Joueur</th><th className="num" title="Matchs joués">J</th><th className="num">V</th><th className="num">N</th><th className="num">D</th><th className="num">Pts</th></tr></thead>
+              <tbody>{t.standings.map(p => (
+                <tr key={p.id} className={(p.me ? 'me' : '') + (p.out ? ' out' : '')}>
+                  <td className="rk-rank">{p.champion ? <Icon.trophy /> : p.rank}</td>
+                  <td><span className="rk-name"><Avatar id={p.id} name={p.prenom} /><span><b>{p.me ? 'Toi' : p.prenom}</b><small>{p.champion ? 'Champion' : p.out ? `Éliminé${t.rounds > 1 ? ` (tour ${p.round})` : ''}` : t.status === 'COMPLETED' ? '' : 'En course'}</small></span></span></td>
+                  <td className="num">{p.played}</td><td className="num w">{p.wins}</td><td className="num">{p.draws}</td><td className="num">{p.losses}</td><td className="num"><b>{p.points}</b></td>
+                </tr>))}</tbody>
+            </table>
+          </div>
+        )}
         {t.next?.length > 0 && <div className="rk-next">{t.next.map((n, k) => <p key={k}><Icon.swords /> Tour {n.round} : <b>toi contre {n.opponent}</b>{n.gameId ? <> · <a href={'/partie/' + n.gameId}>Jouer le match</a></> : ' · en attente du tirage'}</p>)}</div>}
         {t.champion && !t.won && <p className="small muted">Champion : {t.champion}</p>}
         <a className="link sm" href={'/tournois/' + t.slug}>Voir le tableau du tournoi</a>
