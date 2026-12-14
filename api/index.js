@@ -17,7 +17,7 @@ import { pushReady, publicKey, saveSub, removeSub, sendPush } from '../lib/push.
 import { duoRoutes } from '../lib/duo.js';
 import { labUserRoutes, labAdminRoutes } from '../lib/lab.js';
 import { nudgeList, nudgeSend, mailStop } from '../lib/nudge.js';
-import { walletRoutes, handleWebhook, openSession, sweepPayments, setPaymentNotifier } from '../lib/wallet.js';
+import { walletRoutes, handleWebhook, openSession, sweepPayments, setPaymentNotifier, externalConfirm } from '../lib/wallet.js';
 import * as stakes from '../lib/stakes.js';
 import { commissionBp } from '../lib/commission.js';
 import { can } from '../lib/roles.js';
@@ -48,6 +48,7 @@ async function readBody(req, max = 50000) {
   if (typeof req.body === 'string') { try { return JSON.parse(req.body); } catch { return {}; } }
   let raw = '';
   for await (const c of req) { raw += c; if (raw.length > max) fail(413, 'Requête trop grande.'); }
+  req.rawBody = raw; // gardé pour les signatures calculées sur le corps brut (confirmation DealPAM)
   try { return raw ? JSON.parse(raw) : {}; } catch { return {}; }
 }
 const str = (v, max, name, required = true) => {
@@ -1567,6 +1568,12 @@ export default async function handler(req, res) {
     if (method === 'POST' && path === '/pay/webhook') {
       try { return json(res, 200, await handleWebhook(req.headers, b)); }
       catch (e) { return json(res, e.status || 500, { error: e.status === 401 ? 'Notification refusée.' : 'Erreur.' }); }
+    }
+    // confirmation synchrone envoyée par DealPAM (page de retour MonCash partagée, même modèle que PeguyTBN)
+    if (method === 'POST' && path === '/payments/external/confirm') {
+      await limit('xconfirm:' + ip(req), 60, 60);
+      const r = await externalConfirm(req.headers['x-cross-signature'], typeof req.rawBody === 'string' ? req.rawBody : JSON.stringify(b), b);
+      return json(res, r.http, r.body);
     }
     if (path === '/cron/payments') {
       const secret = process.env.CRON_SECRET;

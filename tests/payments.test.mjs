@@ -84,10 +84,12 @@ before(async () => {
 });
 after(() => { srv?.close(); setTimeout(() => process.exit(0), 50); });
 
-test('dépôt : fermé par défaut, éligibilité, minimum 25 HTG, clé d\'idempotence obligatoire, aucune pièce', async () => {
+test('dépôt : fermable par l\'admin, éligibilité, minimum 25 HTG, clé d\'idempotence obligatoire, aucune pièce', async () => {
   const w = (await call('A', '/wallet')).d;
   assert.deepEqual(w.balances, { available: 0, reserved: 0, pending: 0, refundPending: 0 });
-  assert.equal(w.features.deposits, false); assert.ok(!('packages' in w) && !JSON.stringify(w).includes('coin'), 'aucune trace de pièces');
+  assert.equal(w.features.deposits, true, 'ouvert dès que la passerelle est configurée'); assert.equal(w.depositStatus, 'open');
+  await call('ADM', '/admin/settings', { 'finance.depositsEnabled': false });
+  assert.equal((await call('A', '/wallet')).d.depositStatus, 'closed'); assert.ok(!('packages' in w) && !JSON.stringify(w).includes('coin'), 'aucune trace de pièces');
   assert.equal((await deposit('A', 500)).d.code, 'DEPOSITS_DISABLED');
   assert.equal((await call('A', '/admin/settings', { 'finance.depositsEnabled': true })).s, 403, 'un joueur ne change pas les réglages');
   assert.equal((await call('ADM', '/admin/settings', { 'finance.depositsEnabled': true, 'finance.minDeposit': 10 })).d.settings['finance.minDeposit'], 25, 'jamais sous 25 HTG');
