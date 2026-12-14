@@ -34,7 +34,7 @@ export default function Wallet() {
   const histRef = useRef(null);
   const params = useMemo(() => new URLSearchParams(location.search), []);
   const back = params.get('depot'), retPay = params.get('pay');
-  const load = () => api('/wallet').then(setD).catch(e => toast(e.message, false));
+  const load = () => api('/wallet').then(w => { setD(w); dispatchEvent(new CustomEvent('nd-balance', { detail: { balances: w.balances, pending: w.payments.some(p => OPEN.includes(p.status)) } })); }).catch(e => toast(e.message, false));
   useEffect(() => {
     load();
     if (back || retPay) history.replaceState(null, '', '/wallet');
@@ -43,7 +43,17 @@ export default function Wallet() {
     if (params.get('action') === 'depot') setSheet('deposit');
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const waiting = d?.payments.some(p => OPEN.includes(p.status));
-  useEffect(() => { if (!waiting) return undefined; const i = setInterval(load, 6000); return () => clearInterval(i); }, [waiting]); // eslint-disable-line react-hooks/exhaustive-deps
+  // dépôt en attente : vérification automatique côté serveur, sans action du joueur
+  useEffect(() => { if (!waiting) return undefined; const i = setInterval(load, 5000); return () => clearInterval(i); }, [waiting]); // eslint-disable-line react-hooks/exhaustive-deps
+  // retour sur l'onglet après avoir payé sur MonCash : on revérifie tout de suite
+  useEffect(() => { const f = () => { if (document.visibilityState === 'visible') load(); }; document.addEventListener('visibilitychange', f); return () => document.removeEventListener('visibilitychange', f); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const credited = useRef(null);
+  useEffect(() => {
+    if (!d) return;
+    const ok = d.payments.find(p => p.status === 'SUCCESS' && p.confirmedAt && Date.now() - p.confirmedAt < 120000);
+    if (ok && credited.current !== ok.id) { if (credited.current !== null) toast(`Dépôt de ${g(ok.amount)} HTG confirmé : ton solde est à jour.`); credited.current = ok.id; }
+    else if (credited.current === null) credited.current = '';
+  }, [d]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const rows = useMemo(() => {
     if (!d) return [];
@@ -59,7 +69,6 @@ export default function Wallet() {
 
   if (!d) return <div className="wallet"><div className="skeleton wl-skel" /><div className="skeleton" /></div>;
   const B = d.balances, T = d.totals || {}, F = d.features, R = d.rules;
-  const usd = v => (R.usdRate ? `≈ ${(v / R.usdRate).toFixed(2)} USD` : '');
   const pending = d.payments.filter(p => OPEN.includes(p.status));
   const reserved = d.stakes.filter(s => s.status === 'RESERVED');
 
@@ -75,7 +84,6 @@ export default function Wallet() {
         <div className="wl-hero-main">
           <small>Solde disponible</small>
           <b className="wl-big">{g(B.available)} <span>HTG</span></b>
-          <span className="wl-usd">{usd(B.available)}</span>
           <div className="wl-pills">
             <span title="Mises de parties en cours et retraits demandés">Réservé <b>{g(B.reserved)} HTG</b></span>
             <span title="Dépôts pas encore confirmés par MonCash">En attente <b>{g(B.pending)} HTG</b></span>
@@ -100,12 +108,7 @@ export default function Wallet() {
 
       {!d.eligibility.ok && <Eligibility d={d} onDone={load} />}
 
-      {pending.length > 0 && (
-        <section className="card wl-pending">
-          <h2 className="h3">Paiements en cours</h2>
-          {pending.map(p => <PendingPay key={p.id} p={p} onChange={load} />)}
-        </section>
-      )}
+      {pending.length > 0 && <p className="wl-auto" role="status"><span className="wl-spin" aria-hidden="true" />Dépôt de {g(pending.reduce((a, p) => a + p.amount, 0))} HTG en cours de confirmation par MonCash. Ton solde se met à jour tout seul, tu n'as rien à faire.</p>}
 
       {reserved.length > 0 && (
         <section className="card">
@@ -162,29 +165,6 @@ function DetailSheet({ r, onClose }) {
   );
 }
 
-function PendingPay({ p, onChange }) {
-  const toast = useToast();
-  const act = async what => {
-    try {
-      const r = await api(`/wallet/deposit/${p.id}/${what}`, {});
-      const s = r.payment.status;
-      toast(s === 'SUCCESS' ? 'Paiement confirmé : solde crédité.' : `Statut : ${r.payment.statusLabel}`, s === 'SUCCESS' || s === 'CANCELLED');
-      onChange();
-    } catch (x) { toast(x.message, false); }
-  };
-  return (
-    <div className="wl-pay">
-      <span className="wl-ico dep"><Icon.clock /></span>
-      <span className="wl-mid"><b>{g(p.amount)} HTG · MonCash</b><small>Expire {p.expiresAt ? <Countdown to={p.expiresAt} /> : '—'}</small></span>
-      <span className="wl-pay-btns">
-        {p.payUrl && <a className="btn sm moncash" href={p.payUrl}>Payer</a>}
-        <button className="btn sm ghost" onClick={() => act('verify')}>Vérifier</button>
-        <button className="link sm" onClick={() => { if (confirm('Annuler ce paiement ? S\'il a déjà été payé, il sera crédité au lieu d\'être annulé.')) act('cancel'); }}>Annuler</button>
-      </span>
-    </div>
-  );
-}
-
 function DepositSheet({ d, onClose, onDone }) {
   const toast = useToast();
   const R = d.rules;
@@ -199,9 +179,15 @@ function DepositSheet({ d, onClose, onDone }) {
   async function pay() {
     setBusy(true);
     try {
+      // MonCash s'ouvre dans un nouvel onglet : le wallet reste ouvert ici et se met à jour dès la confirmation
+      const tab = window.open('', '_blank');
       const r = await api('/wallet/deposit', { amount: n, idempotencyKey: idem.current });
-      if (r.payment.payUrl) { location.href = r.payment.payUrl; return; }
-      toast('Paiement créé : retrouve-le dans « Paiements en cours ».'); onDone(); onClose();
+      if (r.payment.payUrl) {
+        if (tab) { tab.location.href = r.payment.payUrl; toast('Paie sur la page MonCash qui vient de s\'ouvrir. Ton solde se met à jour ici automatiquement.'); onDone(); onClose(); setBusy(false); return; }
+        location.href = r.payment.payUrl; return;
+      }
+      tab?.close();
+      toast('Paiement créé : il est vérifié automatiquement.'); onDone(); onClose();
     } catch (x) { toast(x.message, false); if (!/réessaie|ne répond pas/i.test(x.message)) idem.current = newKey(); }
     setBusy(false);
   }
@@ -229,11 +215,11 @@ function DepositSheet({ d, onClose, onDone }) {
         </div>
       ) : (
         <div className="wl-confirm">
-          <div className="wl-sum"><span>Tu déposes</span><b>{g(n)} HTG</b><small>{R.usdRate ? `≈ ${(n / R.usdRate).toFixed(2)} USD` : ''}</small></div>
+          <div className="wl-sum"><span>Tu déposes</span><b>{g(n)} HTG</b></div>
           <ul className="wl-checks">
             <li><Icon.check /> Tu paies sur la page officielle MonCash, avec ton numéro et ton code.</li>
             <li><Icon.check /> Le lien sert une seule fois et expire après {R.expiryMinutes} minutes.</li>
-            <li><Icon.check /> Ton solde est crédité automatiquement dès que MonCash confirme, jamais deux fois.</li>
+            <li><Icon.check /> MonCash s'ouvre dans un nouvel onglet ; ton solde est crédité ici automatiquement dès la confirmation, jamais deux fois.</li>
             <li><Icon.check /> Sans confirmation avant l'échéance, le paiement passe en échec tout seul.</li>
           </ul>
         </div>
@@ -277,13 +263,6 @@ function WithdrawSheet({ d, onClose, onDone }) {
       </div>
     </Modal>
   );
-}
-
-function Countdown({ to }) {
-  const [n, setN] = useState(Date.now());
-  useEffect(() => { const i = setInterval(() => setN(Date.now()), 1000); return () => clearInterval(i); }, []);
-  const s = Math.max(0, Math.floor((to - n) / 1000));
-  return s ? <b>dans {Math.floor(s / 60)} min {String(s % 60).padStart(2, '0')} s</b> : <b>expiré, vérification…</b>;
 }
 
 function Eligibility({ d, onDone, bare }) {

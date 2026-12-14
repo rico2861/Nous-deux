@@ -22,16 +22,38 @@ export default function Profile({ me, setMe, onLogout }) {
     finally { setBusy(false); }
   }
 
+  const [st, setSt] = useState(null);
+  const [bal, setBal] = useState(null);
+  useEffect(() => { if (admin) return; api('/leaderboards?tab=general').then(d => setSt(d.me)).catch(() => {}); api('/wallet/balance').then(setBal).catch(() => {}); }, [admin]);
+  const n = v => (v == null ? '…' : Number(v).toLocaleString('fr-FR', { maximumFractionDigits: 2 }));
   return (
-    <>
-      <section className="profile-head card">
-        <Avatar id={me.id} name={me.prenom} size="lg" />
-        <div>
-          <h1 className="h2">{me.prenom} {me.nom}</h1>
-          <p className="pseudo">@{me.pseudo}</p>
-          <p className="muted">{me.email}</p>
-          <span className={'badge ' + (admin ? 'live' : 'done')}>{admin ? 'Administrateur' : 'Joueur'}</span>
+    <div className="prof">
+      <section className="prof-hero">
+        <div className="prof-cover" aria-hidden="true" />
+        <div className="prof-id">
+          <Avatar id={me.id} name={me.prenom} size="lg" />
+          <div className="prof-name">
+            <h1 className="h2">{me.prenom} {me.nom}</h1>
+            <p>@{me.pseudo}{me.city ? ` · ${me.city}` : ''}</p>
+            <div className="prof-badges">
+              <span className="prof-badge">{admin ? 'Administrateur' : 'Joueur'}</span>
+              {me.adult && <span className="prof-badge ok"><Icon.shield />18+ vérifié</span>}
+              {st?.rank && <span className="prof-badge gold"><Icon.medal />Rang #{st.rank}</span>}
+            </div>
+          </div>
+          {!admin && <a className="btn sm" href="/wallet"><Icon.wallet />{bal ? `${n(bal.balances.available)} HTG` : 'Wallet'}</a>}
         </div>
+        {!admin && (
+          <div className="prof-stats">
+            <div><small>Points</small><b>{n(st?.points)}</b></div>
+            <div><small>Victoires</small><b className="w">{n(st?.wins)}</b></div>
+            <div><small>Défaites</small><b>{n(st?.losses)}</b></div>
+            <div><small>Taux</small><b>{st ? `${st.rate} %` : '…'}</b></div>
+            <div><small>Tournois</small><b>{n(st?.tournaments)}</b></div>
+            <div><small>Titres</small><b>{n(st?.tournamentsWon)}</b></div>
+            <div><small>Gains</small><b className="w">{st ? `${n(st.rewards)} HTG` : '…'}</b></div>
+          </div>
+        )}
       </section>
 
       <div className="two-col">
@@ -63,7 +85,7 @@ export default function Profile({ me, setMe, onLogout }) {
         </div>
       </div>
       {!admin && <Extras toast={toast} />}
-    </>
+    </div>
   );
 }
 
@@ -136,5 +158,5 @@ function Extras({ toast }) {
 export function applyTheme(t) { try { if (t === 'light' || t === 'dark') { localStorage.setItem('nd-theme', t); document.documentElement.dataset.theme = t; } else { localStorage.removeItem('nd-theme'); delete document.documentElement.dataset.theme; } } catch { /* stockage indisponible */ } }
 function Theme() {
   const [t, setT] = useState(() => { try { return localStorage.getItem('nd-theme') || 'auto'; } catch { return 'auto'; } });
-  return <div className="chips wrap" role="group" aria-label="Apparence">{[['auto', 'Automatique'], ['light', '☀️ Clair'], ['dark', '🌙 Sombre']].map(([k, l]) => <button key={k} className="chip" aria-pressed={t === k} onClick={() => { setT(k); applyTheme(k); }}>{l}</button>)}</div>;
+  return <div className="chips wrap" role="group" aria-label="Apparence">{[['auto', 'Automatique'], ['light', 'Clair'], ['dark', 'Sombre']].map(([k, l]) => <button key={k} className="chip" aria-pressed={t === k} onClick={() => { setT(k); applyTheme(k); }}>{l}</button>)}</div>;
 }

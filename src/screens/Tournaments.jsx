@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Avatar, api, useToast, Icon } from '../lib.jsx';
+import { GameArt, TrophyArt } from '../art.jsx';
 
 /* Nous Deux Tournament Arena — côté joueur : catalogue des tournois et page événement
    (compte à rebours, règles, répartition financière AVANT inscription, tableau des matchs, classement, mon match). */
@@ -22,12 +23,20 @@ function Catalog({ onPick }) {
   const list = d.tournaments.filter(groups[f][1]);
   return (
     <div className="tour">
-      <header className="stack-head tour-hero">
-        <p className="eyebrow">Nous Deux Tournament Arena</p>
-        <h1 className="h1">Tournois</h1>
-        <p className="muted">Inscris-toi, joue tes matchs à ton rythme dans le délai, et grimpe jusqu'à la finale.</p>
-      </header>
-      <div className="seg-tabs">{Object.entries(groups).map(([k, [l, ok]]) => <button key={k} className={f === k ? 'on' : ''} onClick={() => setF(k)}>{l} <em>{d.tournaments.filter(ok).length}</em></button>)}</div>
+      <section className="tr-hero">
+        <div>
+          <p className="eyebrow">Nous Deux Tournament Arena</p>
+          <h1 className="h1">Tournois et championnats</h1>
+          <p>Inscris-toi, joue tes matchs dans le délai et grimpe jusqu'à la finale. Les gains sont versés automatiquement sur le wallet des gagnants.</p>
+          <div className="tr-kpis">
+            <span><b>{d.tournaments.filter(groups.now[1]).length}</b><small>ouverts</small></span>
+            <span><b>{d.tournaments.filter(groups.live[1]).length}</b><small>en cours</small></span>
+            <span><b>{d.tournaments.filter(t => t.mine).length}</b><small>mes tournois</small></span>
+          </div>
+        </div>
+        <TrophyArt size={150} mode="domino" />
+      </section>
+      <div className="chip-row">{Object.entries(groups).map(([k, [l, ok]]) => <button key={k} className={'chip' + (f === k ? ' on' : '')} onClick={() => setF(k)}>{l} · {d.tournaments.filter(ok).length}</button>)}</div>
       {list.length ? <div className="t-grid">{list.map(t => <Card key={t.id} t={t} onPick={onPick} />)}</div>
         : <div className="card empty"><p className="muted">{f === 'mine' ? 'Tu n\'es inscrit(e) à aucun tournoi pour l\'instant.' : 'Aucun tournoi dans cette liste pour le moment.'}</p></div>}
     </div>
@@ -36,14 +45,14 @@ function Catalog({ onPick }) {
 function Card({ t, onPick }) {
   const [label, cls] = ST[t.status] || [t.status, 'soon'];
   return (
-    <a className={'card t-card ' + cls} href={'/tournois/' + t.slug} onClick={e => { e.preventDefault(); onPick(t.slug); }}>
-      <div className="t-img">{t.image}</div>
-      <div className="t-body">
-        <span className={'t-st ' + cls}>{label}</span>
+    <a className={'tr-card ' + cls} href={'/tournois/' + t.slug} onClick={e => { e.preventDefault(); onPick(t.slug); }}>
+      <div className="tr-art"><GameArt mode={t.mode} /><span className={'t-st ' + cls}>{label}</span><span className="tr-trophy"><TrophyArt size={46} mode={t.mode} /></span></div>
+      <div className="tr-body">
         <b>{t.name}</b>
         <small className="muted">{t.game} · {t.formatLabel}</small>
-        <small>{t.status === 'REGISTRATION_OPEN' ? `Clôture ${dt(t.regCloseAt)}` : `Début ${dt(t.startAt)}`}</small>
-        <div className="t-meta"><span><Icon.users />{t.registered}/{t.maxPlayers}</span><span>{t.entryFee ? `${g(t.entryFee)} HTG` : 'Gratuit'}</span><span>{t.prizeMode === 'cash' ? `💰 ${g(t.finance.gross)} HTG` : '🏆 Trophée'}</span></div>
+        <div className="tr-prize"><small>{t.prizeMode === 'cash' ? 'Récompense' : 'Récompense'}</small><b>{t.prizeMode === 'cash' ? `${g(t.finance.gross)} HTG` : 'Trophée'}</b></div>
+        <div className="tr-bar" aria-label={`${t.registered} inscrits sur ${t.maxPlayers}`}><i style={{ width: `${Math.min(100, 100 * t.registered / Math.max(1, t.maxPlayers))}%` }} /></div>
+        <div className="t-meta"><span><Icon.users />{t.registered}/{t.maxPlayers}</span><span><Icon.wallet />{t.entryFee ? `${g(t.entryFee)} HTG` : 'Gratuit'}</span><span><Icon.clock />{t.status === 'REGISTRATION_OPEN' ? `clôture ${dt(t.regCloseAt)}` : dt(t.startAt)}</span></div>
       </div>
     </a>
   );
@@ -74,7 +83,7 @@ function Event({ slug, me, onBack, onOpen }) {
     <div className="tour">
       <button className="back-link" onClick={onBack}><Icon.back />Tournois</button>
       <section className={'card t-event ' + cls}>
-        <div className="t-img big">{t.image}</div>
+        <div className="t-img big"><TrophyArt size={96} mode={t.mode} /></div>
         <div className="t-ev-body">
           <span className={'t-st ' + cls}>{label}</span>
           <h1 className="h2">{t.name}</h1>
@@ -95,7 +104,7 @@ function Event({ slug, me, onBack, onOpen }) {
       <div className="two-col">
         <section className="card">
           <h2 className="h3">Inscription</h2>
-          {t.me ? <p><b>{t.me.status === 'pending_approval' ? 'Inscription en attente de validation' : t.me.status === 'eliminated' ? 'Éliminé(e) — merci d\'avoir joué !' : t.me.rank === 1 ? '🏆 Champion(ne) !' : 'Tu es inscrit(e)'}</b>{t.me.rank ? ` · ${t.me.rank}e place` : ''}</p> : null}
+          {t.me ? <p><b>{t.me.status === 'pending_approval' ? 'Inscription en attente de validation' : t.me.status === 'eliminated' ? 'Éliminé(e) — merci d\'avoir joué !' : t.me.rank === 1 ? 'Champion(ne) !' : 'Tu es inscrit(e)'}</b>{t.me.rank ? ` · ${t.me.rank}e place` : ''}</p> : null}
           {t.status === 'REGISTRATION_OPEN' && !t.me && me.role !== 'admin' && <button className="btn full" onClick={() => { if (!t.entryFee || confirm(`Payer ${g(t.entryFee)} HTG depuis ton wallet pour t'inscrire ?`)) act('register'); }}>{t.entryFee ? `S'inscrire · ${g(t.entryFee)} HTG` : 'S\'inscrire gratuitement'}</button>}
           {t.me && ['PUBLISHED', 'REGISTRATION_OPEN'].includes(t.status) && <button className="btn ghost full" onClick={() => { if (confirm('Te désinscrire ?' + (t.entryFee ? ' Tes frais te seront rendus.' : ''))) act('unregister'); }}>Me désinscrire</button>}
           <h3 className="sect">Récompenses</h3>
@@ -148,10 +157,10 @@ function Event({ slug, me, onBack, onOpen }) {
       {t.standings.length > 0 && (
         <section className="card"><h2 className="h3">Classement</h2>
           <table className="tbl"><thead><tr><th>#</th><th>Joueur</th><th>V</th><th>D</th>{t.format === 'round_robin' && <><th>N</th><th>Pts</th></>}</tr></thead>
-            <tbody>{t.standings.map(s => <tr key={s.userId} className={s.userId === me.id ? 'me' : ''}><td>{s.rank === 1 && t.status === 'COMPLETED' ? '🏆' : s.rank}</td><td>{s.prenom} <small className="muted">@{s.pseudo}</small></td><td>{s.wins}</td><td>{s.losses}</td>{t.format === 'round_robin' && <><td>{s.draws}</td><td><b>{s.points}</b></td></>}</tr>)}</tbody></table>
+            <tbody>{t.standings.map(s => <tr key={s.userId} className={s.userId === me.id ? 'me' : ''}><td>{s.rank === 1 && t.status === 'COMPLETED' ? <Icon.trophy /> : s.rank}</td><td>{s.prenom} <small className="muted">@{s.pseudo}</small></td><td>{s.wins}</td><td>{s.losses}</td>{t.format === 'round_robin' && <><td>{s.draws}</td><td><b>{s.points}</b></td></>}</tr>)}</tbody></table>
         </section>
       )}
-      {t.format === 'round_robin' && t.matches.length > 0 && <section className="card"><h2 className="h3">Matchs</h2><ul className="adm-list">{t.matches.map(m => <li key={m.id}><span>{m.aName} <small className="muted">contre</small> {m.bName}</span><span className="small">{m.status === 'done' ? `🏆 ${m.winner === m.a ? m.aName : m.bName}` : m.status === 'live' ? 'en cours' : 'à venir'}</span>{m.status === 'live' && m.gameId && <button className="link sm" onClick={() => onOpen(m.gameId)}>{[m.a, m.b].includes(me.id) ? 'Jouer' : 'Regarder'}</button>}</li>)}</ul></section>}
+      {t.format === 'round_robin' && t.matches.length > 0 && <section className="card"><h2 className="h3">Matchs</h2><ul className="adm-list">{t.matches.map(m => <li key={m.id}><span>{m.aName} <small className="muted">contre</small> {m.bName}</span><span className="small">{m.status === 'done' ? `Vainqueur : ${m.winner === m.a ? m.aName : m.bName}` : m.status === 'live' ? 'en cours' : 'à venir'}</span>{m.status === 'live' && m.gameId && <button className="link sm" onClick={() => onOpen(m.gameId)}>{[m.a, m.b].includes(me.id) ? 'Jouer' : 'Regarder'}</button>}</li>)}</ul></section>}
       {t.me && t.matches.some(m => m.status === 'done' && [m.a, m.b].includes(me.id)) && t.status !== 'COMPLETED' && <Dispute t={t} me={me} onSend={(match, reason) => act('dispute', { match, reason })} />}
       {t.participants.length > 0 && <section className="card"><h2 className="h3">Participants</h2><div className="chips wrap">{t.participants.filter(p => p.status !== 'withdrawn').map(p => <span key={p.userId} className="chip">{p.prenom}</span>)}</div></section>}
     </div>

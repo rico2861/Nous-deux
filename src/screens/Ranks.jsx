@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, Avatar, Icon } from '../lib.jsx';
+import { Medal, TrophyArt } from '../art.jsx';
 
 /* Classements : mes statistiques, général, par jeu, semaine, mois, tournois, mes championnats, mon historique.
    Tous les chiffres viennent des résultats enregistrés par le serveur (3 points par victoire, 1 par nul). */
@@ -8,7 +9,7 @@ const T_STATUS = { DRAFT: 'Brouillon', SCHEDULED: 'À venir', REGISTRATION: 'Ins
 const MY_STATUS = { registered: 'Inscrit', eliminated: 'Éliminé', disqualified: 'Disqualifié', pending_approval: 'En attente de validation' };
 const g = n => Number(n || 0).toLocaleString('fr-FR', { maximumFractionDigits: 2 });
 const when = t => (t ? new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
-const medal = r => (r <= 3 ? ['🥇', '🥈', '🥉'][r - 1] : r);
+const medal = r => <Medal rank={r} />;
 
 export default function Ranks({ goPlayer }) {
   const [tab, setTab] = useState(() => new URLSearchParams(location.search).get('onglet') || 'general');
@@ -55,7 +56,7 @@ function Podium({ list, goPlayer }) {
   return (
     <div className="rk-podium">{top.map(p => (
       <button key={p.id} className={'rk-pod p' + p.rank + (p.me ? ' me' : '')} onClick={() => goPlayer(p.pseudo)}>
-        <span className="rk-medal">{medal(p.rank)}</span><Avatar id={p.id} name={p.prenom} size="lg" /><b>{p.me ? 'Toi' : p.prenom}</b><small>{p.points} pts · {p.wins} V</small><i style={{ height: [0, 86, 62, 46][p.rank] }} />
+        <span className="rk-medal"><Medal rank={p.rank} size={34} /></span><Avatar id={p.id} name={p.prenom} size="lg" /><b>{p.me ? 'Toi' : p.prenom}</b><small>{p.points} pts · {p.wins} V</small><i style={{ height: [0, 86, 62, 46][p.rank] }} />
       </button>))}</div>
   );
 }
@@ -95,10 +96,10 @@ function Champions({ d, goPlayer }) {
   return (
     <div className="two-col">
       <section className="card"><h2 className="h3">Derniers champions</h2>
-        {d.champions?.length ? <ul className="rk-champs">{d.champions.map(c => <li key={c.slug}><span className="rk-cimg">{c.image || '🏆'}</span><span className="rk-mid"><b>{c.prenom}</b><small>{c.name} · {c.game} · {when(c.at)}</small></span><a className="link sm" href={'/tournois/' + c.slug}>Voir</a></li>)}</ul> : <p className="muted">Aucun tournoi terminé pour l'instant.</p>}
+        {d.champions?.length ? <ul className="rk-champs">{d.champions.map(c => <li key={c.slug}><TrophyArt size={40} mode={c.mode} /><span className="rk-mid"><b>{c.prenom}</b><small>{c.name} · {c.game} · {when(c.at)}</small></span><a className="link sm" href={'/tournois/' + c.slug}>Voir</a></li>)}</ul> : <p className="muted">Aucun tournoi terminé pour l'instant.</p>}
       </section>
       <section className="card"><h2 className="h3">Palmarès (titres)</h2>
-        {d.titles?.length ? <ol className="rk-champs">{d.titles.map(t => <li key={t.id} className={t.me ? 'me' : ''}><span className="rk-cimg">{medal(t.rank)}</span><span className="rk-mid"><button className="link" onClick={() => goPlayer(t.pseudo)}>{t.me ? 'Toi' : t.prenom}</button></span><b>{t.titles} titre{t.titles > 1 ? 's' : ''}</b></li>)}</ol> : <p className="muted">Le premier titre t'attend.</p>}
+        {d.titles?.length ? <ol className="rk-champs">{d.titles.map(t => <li key={t.id} className={t.me ? 'me' : ''}><span className="rk-cimg plain">{medal(t.rank)}</span><span className="rk-mid"><button className="link" onClick={() => goPlayer(t.pseudo)}>{t.me ? 'Toi' : t.prenom}</button></span><b>{t.titles} titre{t.titles > 1 ? 's' : ''}</b></li>)}</ol> : <p className="muted">Le premier titre t'attend.</p>}
         <a className="btn sm ghost" href="/tournois">Voir les tournois</a>
       </section>
     </div>
@@ -111,9 +112,9 @@ function Mine({ d }) {
   return (
     <div className="rk-mine">{list.map(t => (
       <article key={t.id} className={'card rk-t' + (t.won ? ' won' : '')}>
-        <header><span className="rk-cimg">{t.image || '🏆'}</span><div className="rk-mid"><b>{t.name}</b><small>{t.game} · {t.players} joueurs · {when(t.at)}</small></div><span className={'rk-badge s-' + t.status.toLowerCase()}>{T_STATUS[t.status] || t.status}</span></header>
+        <header><TrophyArt size={44} mode={t.mode} /><div className="rk-mid"><b>{t.name}</b><small>{t.game} · {t.players} joueurs · {when(t.at)}</small></div><span className={'rk-badge s-' + t.status.toLowerCase()}>{T_STATUS[t.status] || t.status}</span></header>
         <div className="rk-t-stats">
-          <span><small>Mon statut</small><b>{t.won ? 'Champion 🏆' : MY_STATUS[t.myStatus] || t.myStatus}</b></span>
+          <span><small>Mon statut</small><b>{t.won ? 'Champion' : MY_STATUS[t.myStatus] || t.myStatus}</b></span>
           <span><small>Bilan</small><b>{t.wins} V · {t.losses} D{t.draws ? ` · ${t.draws} N` : ''}</b></span>
           <span><small>Classement</small><b>{t.rank ? `#${t.rank}` : '—'}</b></span>
           <span><small>Gains</small><b className={t.prize ? 'w' : ''}>{g(t.prize)} HTG</b></span>

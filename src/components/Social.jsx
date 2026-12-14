@@ -38,7 +38,7 @@ export function AfterGame({ id, mode }) {
     <div className="after-game">
       <section className="card fade">
         <h2 className="h3">Tu as aimé ce jeu ?</h2>
-        {sent ? <p className="muted">Merci pour ton avis {liked ? '💚' : '🙏'} : il aide à améliorer Nous deux.</p> : (
+        {sent ? <p className="muted">Merci pour ton avis : il aide à améliorer Nous deux.</p> : (
           <>
             <input className="field" maxLength={300} value={comment} onChange={e => setComment(e.target.value)} placeholder="Un mot ? (facultatif)" aria-label="Ton commentaire" />
             <div className="row" style={{ marginTop: 10 }}>
@@ -97,7 +97,7 @@ export function LevelCard({ level, trophies, compact }) {
     <section className="card level-card">
       <div className="lvl-row"><span className="lvl-badge">{level.level}</span><div><b>Niveau {level.level} · {level.name}</b><div className="lvl-bar" aria-label={`${pct} % vers le niveau suivant`}><i style={{ width: pct + '%' }} /></div><small className="muted">{level.xp} points d'expérience{level.next ? ` · niveau suivant à ${level.next}` : ' · niveau maximum'}</small></div></div>
       <h3 className="sect" style={{ marginTop: 14 }}>Trophées {got.length} / {trophies.length}</h3>
-      <ul className="trophies">{(compact ? got : trophies).map(t => <li key={t.id} className={t.at ? 'on' : ''} title={t.d}><span>{t.at ? '🏆' : '🔒'}</span><b>{t.t}</b><small>{t.at ? new Date(t.at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }) : t.d}</small></li>)}</ul>
+      <ul className="trophies">{(compact ? got : trophies).map(t => <li key={t.id} className={t.at ? 'on' : ''} title={t.d}><span className={'tr-ic' + (t.at ? ' on' : '')}>{t.at ? <Icon.trophy /> : <Icon.shield />}</span><b>{t.t}</b><small>{t.at ? new Date(t.at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }) : t.d}</small></li>)}</ul>
       {compact && !got.length && <p className="small">Aucun trophée pour l'instant.</p>}
     </section>
   );
@@ -145,7 +145,7 @@ export function HeadToHead({ id, me, players, refresh }) {
       <h3 className="h3">Toi contre {o?.name || 'l\'autre'}</h3>
       <div className="h2h-row"><span><b>{mw}</b><small>victoires à ce jeu</small></span><em>–</em><span><b>{ml}</b><small>pour {o?.name}</small></span></div>
       <p className="small lv-center">Tous jeux confondus : {aw} – {al}{d.mode[2] ? ` · ${d.mode[2]} égalité${d.mode[2] > 1 ? 's' : ''} à ce jeu` : ''}</p>
-      {d.rounds.length > 0 && <ol className="h2h-rounds">{d.rounds.map((r, k) => <li key={k} className={r.draw ? 'draw' : r.winner === me.id ? 'win' : 'lose'}><span>{r.round ? `Manche ${r.round}` : 'Partie'}</span><b>{r.draw ? 'Égalité' : `🏆 ${name(r.winner)}`}</b>{r.detail?.matchWon && <small>match pour {name(r.detail.matchWon)}</small>}</li>)}</ol>}
+      {d.rounds.length > 0 && <ol className="h2h-rounds">{d.rounds.map((r, k) => <li key={k} className={r.draw ? 'draw' : r.winner === me.id ? 'win' : 'lose'}><span>{r.round ? `Manche ${r.round}` : 'Partie'}</span><b>{r.draw ? 'Égalité' : `Victoire : ${name(r.winner)}`}</b>{r.detail?.matchWon && <small>match pour {name(r.detail.matchWon)}</small>}</li>)}</ol>}
     </section>
   );
 }

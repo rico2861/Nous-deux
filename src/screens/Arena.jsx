@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { MODE } from '../../shared/content.js';
 import { api, burst, useToast, Avatar, Icon } from '../lib.jsx';
 import { Outcome } from '../components/Social.jsx';
+import { Hand, MemoIcon, ReactIcon } from '../art.jsx';
 
 /* Nous Deux Arena : Morpion Arena (N×N, 2 à 6 joueurs, équipes) et Domino Arena (Block, Draw, All Fives).
    L'écran n'affiche que ce que le serveur lui envoie : jamais les pièces des adversaires. */
@@ -69,12 +70,12 @@ export default function Arena({ id, view, me, apply, top, onOpen, onExit }) {
       {top}
       <div className="ar-head">
         <div><p className="eyebrow">{MODE[G.mode].t} · manche {A.round}</p><p className="ar-cfg">{A.label}</p></div>
-        <button className="ar-sound" onClick={() => { const v = !sound; setSound(v); try { localStorage.setItem('nd-sound', v ? 'on' : 'off'); } catch { /* ignore */ } if (v) tone(660); }} aria-label={sound ? 'Couper le son' : 'Activer le son'} aria-pressed={sound}>{sound ? '🔊' : '🔈'}</button>
+        <button className="ar-sound" onClick={() => { const v = !sound; setSound(v); try { localStorage.setItem('nd-sound', v ? 'on' : 'off'); } catch { /* ignore */ } if (v) tone(660); }} aria-label={sound ? 'Couper le son' : 'Activer le son'} aria-pressed={sound}><SoundIcon on={sound} /></button>
       </div>
-      {view.spectator && <p className="notice small">👀 Tu regardes ce match en spectateur.</p>}
+      {view.spectator && <p className="notice small">Tu regardes ce match en spectateur.</p>}
       <Players A={A} now={now} left={left} />
       <p className={'ar-status' + (myTurn ? ' mine' : '')} aria-live="polite">
-        {A.over ? (A.winner ? `🏆 ${who(A, A.winner)} gagne la partie` : 'Partie nulle') : A.phase === 'roundover' ? roundText(A) : simul ? (myTurn ? (A.game === 'quiz' ? 'Choisis ta réponse' : 'Choisis en secret !') : `En attente : ${(A.picked || A.answered || []).length}/${A.seats.length - A.out.length} ont joué`) : myTurn ? (A.game === 'tttx' ? `À toi : place ton ${A.symbols[A.me]}` : 'À toi de jouer') : `Au tour de ${nameOf(A, A.turn)}…`}
+        {A.over ? (A.winner ? `${who(A, A.winner)} gagne la partie` : 'Partie nulle') : A.phase === 'roundover' ? roundText(A) : simul ? (myTurn ? (A.game === 'quiz' ? 'Choisis ta réponse' : 'Choisis en secret !') : `En attente : ${(A.picked || A.answered || []).length}/${A.seats.length - A.out.length} ont joué`) : myTurn ? (A.game === 'tttx' ? `À toi : place ton ${A.symbols[A.me]}` : 'À toi de jouer') : `Au tour de ${nameOf(A, A.turn)}…`}
         {left != null && !A.over && A.phase === 'play' && <span className={'ar-clock' + (left < 5000 ? ' hot' : '')}>{Math.ceil(left / 1000)} s</span>}
       </p>
       {A.game === 'tttx' ? <TttBoard A={A} myTurn={myTurn} busy={busy} onPlace={cell => act({ type: 'place', cell })} />
@@ -86,7 +87,7 @@ export default function Arena({ id, view, me, apply, top, onOpen, onExit }) {
                   : <MemoryBoard A={A} myTurn={myTurn} busy={busy} act={act} />}
       {A.me >= 0 && !A.over && (
         <div className="ar-tools">
-          <div className="ar-reacts" role="group" aria-label="Réactions rapides">{REACTS.map(e => <button key={e} onClick={() => act({ type: 'react', emoji: e })} aria-label={'Réagir ' + e}>{e}</button>)}</div>
+          <div className="ar-reacts" role="group" aria-label="Réactions rapides">{REACTS.map(e => <button key={e} onClick={() => act({ type: 'react', emoji: e })} aria-label="Réagir"><ReactIcon e={e} /></button>)}</div>
           {A.phase === 'play' && !A.out.includes(A.me) && <button className="link sm" onClick={() => { if (confirm('Abandonner ? Tu quittes la partie et tu perds.')) act({ type: 'resign' }); }}>Abandonner</button>}
         </div>
       )}
@@ -109,11 +110,12 @@ function roundText(A) {
   const w = A.roundWinner;
   if (A.game === 'quiz') return 'Question suivante…';
   if (!w || w === 'draw' || w.draw) return A.game === 'domino' ? 'Partie bloquée à égalité : manche nulle. Nouvelle manche…' : A.game === 'rpsx' ? 'Lancer nul ! On rejoue…' : 'Égalité ! Nouvelle manche…';
-  if (Array.isArray(w.seats)) return `${who(A, w)} ${w.seats.length > 1 ? 'marquent' : 'marque'} avec ${SIGN[w.sign]?.[0] || ''} ${SIGN[w.sign]?.[1] || ''}. Lancer suivant…`;
+  if (Array.isArray(w.seats)) return `${who(A, w)} ${w.seats.length > 1 ? 'marquent' : 'marque'} avec ${SIGN[w.sign]?.[1] || ''}. Lancer suivant…`;
   const how = w.how === 'domino' ? ' fait domino' : w.how === 'bloquée' ? ' gagne la partie bloquée' : w.how === 'forfait' ? ' gagne par forfait' : ' gagne la manche';
   return `${who(A, w)}${how}${A.roundPoints ? ` (+${A.roundPoints})` : ''}. Nouvelle manche…`;
 }
-const SIGN = { rock: ['✊', 'Wòch'], paper: ['✋', 'Papye'], scissors: ['✌️', 'Sizo'] };
+const SIGN = { rock: ['rock', 'Wòch'], paper: ['paper', 'Papye'], scissors: ['scissors', 'Sizo'] };
+const SoundIcon = ({ on }) => <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor" />{on ? <path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11" /> : <path d="M17 9l5 6M22 9l-5 6" />}</svg>;
 const scoreLine = A => (A.teamScores ? `Rouge ${A.teamScores[0]} – ${A.teamScores[1]} Bleu` : A.seats.map((_, i) => A.scores[i]).join(' – '));
 
 /* ---------------- joueurs, scores, chrono, réactions ---------------- */
@@ -126,7 +128,7 @@ function Players({ A, now, left }) {
         const react = A.reactions?.[i] && now - A.reactions[i].at < 4000 ? A.reactions[i].e : null;
         return (
           <div key={sid} role="listitem" className={'ar-p' + (active ? ' active' : '') + (out ? ' out' : '') + (i === A.me ? ' me' : '')} style={{ '--pc': color }}>
-            {react && <span className="ar-bubble" aria-live="polite">{react}</span>}
+            {react && <span className="ar-bubble" aria-live="polite"><ReactIcon e={react} size={26} /></span>}
             <span className="ar-sym" aria-hidden="true">{chipSym(A, i)}</span>
             <span className="ar-pn"><b>{i === A.me ? 'Toi' : nameOf(A, i)}</b><small>{chipSub(A, i)}</small></span>
             <span className="ar-sc">{A.teamScores ? A.teamScores[i % 2] : A.scores[i]}</span>
@@ -143,7 +145,7 @@ function chipSym(A, i) {
   if (A.game === 'domino') return A.counts?.[i] ?? '';
   if (A.game === 'othello') return <i className={'oth-dot ' + (i === A.first ? 'b' : 'w')} />;
   if (A.game === 'dames') return <i className={'dm-dot ' + (i === A.white ? 'w' : 'b')} />;
-  if (A.game === 'rpsx') return A.phase === 'roundover' && A.reveal?.[i] ? SIGN[A.reveal[i]][0] : (A.picked || []).includes(i) ? '✓' : '…';
+  if (A.game === 'rpsx') return A.phase === 'roundover' && A.reveal?.[i] ? <Hand sign={A.reveal[i]} size={26} tone="#0f766e" /> : (A.picked || []).includes(i) ? '✓' : '…';
   if (A.game === 'quiz') return (A.answered || []).includes(i) ? '✓' : '?';
   if (A.game === 'memory') return A.pairs?.[i] ?? 0;
   return '';
@@ -170,10 +172,10 @@ function RpsBoard({ A, myTurn, busy, act, now }) {
       {A.phase === 'play' && <div className={'rps-clock' + (left != null && left <= 3 ? ' hot' : '')} aria-live="polite">{left} s</div>}
       {reveal ? (
         <div className="rps-reveal" role="list">{A.seats.map((sid, i) => A.reveal[i] && (
-          <div key={sid} role="listitem" className={'rps-card' + (win.includes(i) ? ' win' : '') + (i === A.me ? ' me' : '')}><span className="rps-big">{SIGN[A.reveal[i]][0]}</span><b>{i === A.me ? 'Toi' : nameOf(A, i)}</b><small>{SIGN[A.reveal[i]][1]}{win.includes(i) ? ' · +1' : ''}</small></div>))}</div>
+          <div key={sid} role="listitem" className={'rps-card' + (win.includes(i) ? ' win' : '') + (i === A.me ? ' me' : '')}><span className="rps-big"><Hand sign={A.reveal[i]} size={64} /></span><b>{i === A.me ? 'Toi' : nameOf(A, i)}</b><small>{SIGN[A.reveal[i]][1]}{win.includes(i) ? ' · +1' : ''}</small></div>))}</div>
       ) : A.me >= 0 && !A.out.includes(A.me) ? (
         <div className="rps-picks" role="group" aria-label="Ton choix">
-          {Object.entries(SIGN).map(([k, [e, l]]) => <button key={k} className={'rps-pick' + (A.myPick === k ? ' on' : '')} disabled={!myTurn || busy} onClick={() => act({ type: 'pick', choice: k })}><span>{e}</span><b>{l}</b></button>)}
+          {Object.entries(SIGN).map(([k, [e, l]]) => <button key={k} className={'rps-pick' + (A.myPick === k ? ' on' : '')} disabled={!myTurn || busy} onClick={() => act({ type: 'pick', choice: k })}><span><Hand sign={k} size={78} /></span><b>{l}</b></button>)}
         </div>
       ) : <p className="muted center">Tu regardes la partie.</p>}
       {A.myPick && A.phase === 'play' && <p className="small center muted">Ton choix est enregistré en secret : {SIGN[A.myPick][1]}. Les autres ne le voient pas avant la révélation.</p>}
@@ -264,7 +266,7 @@ function MemoryBoard({ A, myTurn, busy, act }) {
           return (
             <button key={i} role="gridcell" className={'mem-c' + (f != null ? ' up' : '') + (owner != null ? ' found' : '') + (open && A.peek ? ' miss' : '')} style={owner != null ? { '--pc': COLORS[owner % COLORS.length] } : undefined}
               disabled={!myTurn || busy || f != null || !!A.peek} onClick={() => act({ type: 'flip', cell: i })} aria-label={f != null ? `Carte ${f}` : 'Carte face cachée'}>
-              <span>{f ?? ''}</span>
+              <span>{f ? <MemoIcon k={f} /> : null}</span>
             </button>
           );
         })}

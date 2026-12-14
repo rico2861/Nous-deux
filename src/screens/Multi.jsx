@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { api, useToast, Icon, GameIcon, artOf, normId } from '../lib.jsx';
+import { api, useToast, Icon, normId } from '../lib.jsx';
+import { GameArt } from '../art.jsx';
 import { MODE } from '../../shared/content.js';
 
 /* Multijoueur : créer un salon (Arena), rejoindre par code, partie rapide contre l'IA, salons publics, parties en cours. */
@@ -24,18 +25,20 @@ export default function Multi({ onOpen, goPlayers }) {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(null);
   const [mine, setMine] = useState(null);
-  const [money, setMoney] = useState(false);
+  const [money, setMoney] = useState(() => new URLSearchParams(location.search).has('argent'));
+  const [group, setGroup] = useState('all');
   const [stake, setStake] = useState(100);
-  const [pick, setPick] = useState(null);           // salon choisi en mode « avec mise »
-  const [prev, setPrev] = useState(null);           // conditions calculées par le serveur
+  const [pick, setPick] = useState(null);
+  const [prev, setPrev] = useState(null);
   const [ok, setOk] = useState(false);
+  const [bal, setBal] = useState(null);
   useEffect(() => {
     if (!money) return;
     const q = pick || QUICK[0];
     api(`/stakes/terms?mode=${q.mode}&players=${q.config.players || 2}&teams=${q.config.teams ? 1 : 0}&stake=${Number(stake) || 0}`).then(setPrev).catch(() => setPrev(null));
     setOk(false);
   }, [money, pick, stake]);
-  useEffect(() => { api('/games/mine').then(d => setMine(d.games.filter(x => x.status !== 'done' && MODE[x.mode]?.k === 'arena'))).catch(() => setMine([])); }, []);
+  useEffect(() => { api('/games/mine').then(d => setMine(d.games.filter(x => x.status !== 'done' && MODE[x.mode]?.k === 'arena'))).catch(() => setMine([])); api('/wallet/balance').then(setBal).catch(() => {}); }, []);
   const create = async (q, ai) => {
     setBusy(q.t + ai);
     try { const d = await api('/games', { mode: q.mode, config: { ...q.config, bots: ai ? (q.config.players || 2) - 1 : 0 }, public: !ai && q.public }); onOpen(d.game.id); } catch (x) { toast(x.message, false); }
@@ -46,50 +49,82 @@ export default function Multi({ onOpen, goPlayers }) {
     try { const d = await api('/games', { mode: q.mode, config: { ...q.config, bots: 0 }, money: true, stake: Number(stake), acceptStake: Number(stake), acceptTerms: ok }); toast(`Mise de ${stake} HTG réservée`); onOpen(d.game.id); } catch (x) { toast(x.message, false); }
     setBusy(null);
   };
+  const list = QUICK.filter(q => group === 'all' || q.g === group);
+  const sel = pick || QUICK[0];
+  const avail = prev?.balance?.available ?? bal?.balances?.available;
   return (
-    <div className="multi">
-      <header className="stack-head"><p className="eyebrow">Multijoueur</p><h1 className="h1">Jouer ensemble</h1><p className="muted">Crée un salon et invite tes amis par lien ou par code, rejoins une partie, ou entraîne-toi contre l'IA.</p></header>
-      <section className="card join-code">
-        <h2 className="h3">Rejoindre avec un code</h2>
-        <form className="row" onSubmit={e => { e.preventDefault(); const id = normId(code); if (id) onOpen(id); else toast('Code invalide (ex. ND-ABCDE)', false); }}>
-          <input className="field" placeholder="ND-ABCDE" value={code} onChange={e => setCode(e.target.value.toUpperCase())} aria-label="Code de la partie" />
-          <button className="btn">Rejoindre</button>
-        </form>
+    <div className="mp">
+      <section className="mp-hero">
+        <div className="mp-hero-txt">
+          <p className="eyebrow">Multijoueur</p>
+          <h1 className="h1">Joue à plusieurs, en direct</h1>
+          <p>Crée un salon, invite tes amis par lien ou par code, ou entraîne-toi contre l'IA. Chaque partie se termine par un gagnant désigné par le serveur.</p>
+          <form className="mp-join" onSubmit={e => { e.preventDefault(); const id = normId(code); if (id) onOpen(id); else toast('Code invalide (ex. ND-ABCDE)', false); }}>
+            <label className="sr" htmlFor="mpc">Code de la partie</label>
+            <input id="mpc" className="field" placeholder="Code ND-ABCDE" value={code} onChange={e => setCode(e.target.value.toUpperCase())} />
+            <button className="btn light">Rejoindre</button>
+          </form>
+        </div>
+        <div className="mp-hero-art" aria-hidden="true"><span><GameArt mode="rpsx" /></span><span><GameArt mode="dames" /></span><span><GameArt mode="domino" /></span></div>
       </section>
-      <div className="row between"><h2 className="sect">Créer un salon</h2>
-        <div className="seg-tabs" role="group" aria-label="Mode de la partie"><button className={!money ? 'on' : ''} onClick={() => setMoney(false)}>Gratuit</button><button className={money ? 'on' : ''} onClick={() => setMoney(true)}>Avec argent réel</button></div></div>
-      {money && <section className="card money-setup">
-        {prev && !prev.enabled ? <p className="notice small">Les parties avec mise ne sont pas encore ouvertes. Toutes les parties sont gratuites pour le moment.</p> : <>
-          <p className="small">Choisis le jeu, puis la mise. Chaque joueur devra avoir ce montant sur son solde disponible et l'accepter ; la somme est réservée jusqu'au résultat, décidé uniquement par le serveur. Pas de robot.</p>
-          <div className="chips wrap">{QUICK.map(q => <button key={q.t} className="chip" aria-pressed={(pick || QUICK[0]).t === q.t} onClick={() => setPick(q)}>{q.t}</button>)}</div>
-          <label className="lbl" htmlFor="stk">Mise par joueur (HTG){prev ? ` · entre ${prev.min} et ${prev.max}` : ''}</label>
-          <div className="row start"><input id="stk" className="field inline" type="number" min={prev?.min || 25} max={prev?.max} step="1" value={stake} onChange={e => setStake(e.target.value)} /><span className="small muted">Ton solde disponible : {prev ? `${prev.balance.available.toLocaleString('fr-FR')} HTG` : '…'}</span></div>
-          {prev && <table className="tbl terms"><tbody>
-            <tr><td>Pot ({prev.terms.players} joueurs)</td><td className="num">{prev.terms.pot} HTG</td></tr>
-            <tr><td>Commission ({prev.terms.commissionPct} % du pot)</td><td className="num">− {prev.terms.commission} HTG</td></tr>
-            <tr><td>Le gagnant{prev.terms.winners > 1 ? ' (par joueur de l\'équipe)' : ''} reçoit</td><td className="num"><b>{prev.terms.netPerWinner} HTG</b></td></tr>
-            <tr><td>Égalité ou partie annulée</td><td className="num">mises rendues</td></tr></tbody></table>}
-          <label className="check-row"><input type="checkbox" checked={ok} onChange={e => setOk(e.target.checked)} /> J'accepte de miser {stake} HTG selon ces règles.</label>
-          <button className="btn" disabled={!ok || busy === 'money' || (prev && prev.balance.available < Number(stake))} onClick={createMoney}>{busy === 'money' ? 'Réservation…' : `Créer le salon et miser ${stake} HTG`}</button>
-          {prev && prev.balance.available < Number(stake) && <p className="small">Solde insuffisant. <a href="/wallet">Ajouter de l'argent</a></p>}
-        </>}
-      </section>}
-      {!money && Object.entries(GROUPS).map(([g, label]) => <section key={g} className="quick-group"><h3 className="sect">{label}</h3><div className="quick-grid">{QUICK.filter(q => q.g === g).map(q => (
-        <div key={q.t} className="card quick">
-          <span className="mini-ic" style={{ background: artOf(q.mode) }}><GameIcon mode={q.mode} /></span>
-          <div><b>{q.t}</b><small className="muted">{q.d}</small></div>
-          <div className="quick-act">
-            <button className="btn sm" disabled={!!busy} onClick={() => create(q, false)}>{busy === q.t + false ? '…' : 'Inviter des amis'}</button>
-            <button className="btn sm ghost" disabled={!!busy} onClick={() => create(q, true)}><Icon.spark />Contre l'IA</button>
+
+      <div className="mp-bar">
+        <div className="mp-switch" role="tablist" aria-label="Type de partie">
+          <button role="tab" aria-selected={!money} className={!money ? 'on' : ''} onClick={() => setMoney(false)}><Icon.swords />Gratuit</button>
+          <button role="tab" aria-selected={money} className={money ? 'on' : ''} onClick={() => setMoney(true)}><Icon.wallet />Avec mise</button>
+        </div>
+        <div className="chip-row">{[['all', 'Tous'], ...Object.entries(GROUPS)].map(([k, l]) => <button key={k} className={'chip sm' + (group === k ? ' on' : '')} onClick={() => setGroup(k)}>{l}</button>)}</div>
+      </div>
+
+      {money && prev && !prev.enabled && <div className="mp-off"><Icon.shield /><div><b>Les parties avec mise ne sont pas encore ouvertes</b><p className="small muted">Elles s'activeront ici dès que l'administration les aura ouvertes. En attendant, toutes les parties sont gratuites.</p></div></div>}
+
+      <div className="mp-grid">{list.map(q => {
+        const chosen = money && sel.t === q.t;
+        return (
+          <article key={q.t} className={'mp-card' + (chosen ? ' chosen' : '')} onClick={money ? () => setPick(q) : undefined}>
+            <div className="mp-art"><GameArt mode={q.mode} /><span className="mp-tag">{GROUPS[q.g]}</span></div>
+            <div className="mp-body">
+              <h3>{q.t}</h3>
+              <p>{q.d}</p>
+              <div className="mp-meta"><span><Icon.users />{q.config.players || 2} joueurs</span><span><Icon.clock />{META_MIN[q.mode] || 5} min</span></div>
+              {!money ? (
+                <div className="mp-act">
+                  <button className="btn sm" disabled={!!busy} onClick={() => create(q, false)}><Icon.users />{busy === q.t + false ? '…' : 'Inviter'}</button>
+                  <button className="btn sm ghost" disabled={!!busy} onClick={() => create(q, true)}><Icon.spark />{busy === q.t + true ? '…' : 'Contre l\'IA'}</button>
+                </div>
+              ) : <button className={'btn sm ' + (chosen ? '' : 'ghost')} onClick={() => setPick(q)}>{chosen ? 'Jeu choisi' : 'Choisir ce jeu'}</button>}
+            </div>
+          </article>
+        );
+      })}</div>
+
+      {money && prev?.enabled && (
+        <section className="mp-stake card" aria-label="Mise">
+          <div className="mp-stake-head"><div><p className="eyebrow">Partie avec mise</p><h2 className="h3">{sel.t}</h2></div><span className="mp-avail">Disponible <b>{avail != null ? Number(avail).toLocaleString('fr-FR') : '…'} HTG</b></span></div>
+          <label className="lbl" htmlFor="stk">Mise par joueur (entre {prev.min} et {prev.max} HTG)</label>
+          <div className="wl-amount"><input id="stk" className="field" type="number" inputMode="numeric" min={prev.min} max={prev.max} step="1" value={stake} onChange={e => setStake(e.target.value)} /><span>HTG</span></div>
+          <div className="chip-row">{[25, 50, 100, 250, 500, 1000].filter(v => v >= prev.min && v <= prev.max).map(v => <button key={v} className={'chip sm' + (Number(stake) === v ? ' on' : '')} onClick={() => setStake(v)}>{v}</button>)}</div>
+          <div className="pot-flow">
+            <span><small>Pot ({prev.terms.players} joueurs)</small><b>{prev.terms.pot} HTG</b></span>
+            <span><small>Commission ({prev.terms.commissionPct} %)</small><b>− {prev.terms.commission} HTG</b></span>
+            <span className="net"><small>Le gagnant reçoit</small><b>{prev.terms.netPerWinner} HTG</b></span>
           </div>
-        </div>))}</div></section>)}
-      <p className="small muted">Dans le salon, tu règles tout : nombre de joueurs, plateau, chrono, manches, robots. Chaque partie se termine par un gagnant désigné par le serveur.</p>
-      <div className="two-col">
-        <section className="card"><h2 className="h3">Salons publics</h2><p className="muted small">Des joueurs cherchent un partenaire en ce moment.</p><button className="btn ghost" onClick={() => goPlayers('find')}>Voir les parties ouvertes</button></section>
-        <section className="card"><h2 className="h3">Mes parties multijoueur en cours</h2>
-          {mine == null ? <div className="skeleton short" /> : mine.length ? <ul className="adm-list">{mine.map(x => <li key={x.id}><span><b>{MODE[x.mode].t}</b> <small className="muted">{x.others.join(', ') || 'en attente'}</small></span><span className={'small ' + (x.turn === 'me' ? 'w' : 'muted')}>{x.turnText}</span><button className="link sm" onClick={() => onOpen(x.id)}>Ouvrir</button></li>)}</ul> : <p className="muted small">Aucune pour l'instant.</p>}
+          <p className="small muted">La mise est retirée de ton solde disponible et réservée jusqu'au résultat. Égalité ou partie annulée : mises rendues. Pas de robot.</p>
+          <label className="check-row"><input type="checkbox" checked={ok} onChange={e => setOk(e.target.checked)} /> J'accepte de miser {stake} HTG selon ces règles.</label>
+          <div className="row start wrap">
+            <button className="btn" disabled={!ok || busy === 'money' || (avail != null && avail < Number(stake))} onClick={createMoney}><Icon.wallet />{busy === 'money' ? 'Réservation…' : `Créer le salon et miser ${stake} HTG`}</button>
+            {avail != null && avail < Number(stake) && <a className="btn ghost" href="/wallet?action=depot">Déposer de l'argent</a>}
+          </div>
+        </section>
+      )}
+
+      <div className="mp-cols">
+        <section className="card"><div className="dash-head"><div><h2 className="h3">Salons publics</h2><p className="muted small">Des joueurs cherchent un adversaire en ce moment.</p></div></div><button className="btn ghost" onClick={() => goPlayers('find')}><Icon.search />Voir les parties ouvertes</button></section>
+        <section className="card"><h2 className="h3">Mes parties en cours</h2>
+          {mine == null ? <div className="skeleton short" /> : mine.length ? <ul className="mp-mine">{mine.map(x => <li key={x.id}><span className="pick-art"><GameArt mode={x.mode} /></span><span className="pick-mid"><b>{MODE[x.mode].t}</b><small>{x.others.join(', ') || 'en attente de joueurs'}</small></span><span className={'small ' + (x.turn === 'me' ? 'w' : 'muted')}>{x.turnText}</span><button className="btn sm ghost" onClick={() => onOpen(x.id)}>Ouvrir</button></li>)}</ul> : <p className="muted small">Aucune pour l'instant. Lance un salon ci-dessus.</p>}
         </section>
       </div>
     </div>
   );
 }
+const META_MIN = { domino: 15, dames: 15, rpsx: 2, quiz: 5, memory: 5, tttx: 5, othello: 10 };

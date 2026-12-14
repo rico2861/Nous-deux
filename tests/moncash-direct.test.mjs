@@ -92,3 +92,17 @@ test('MonCash direct : sans retour DealPAM, l\'ouverture du wallet suffit à cr�
   await new Promise(r => setTimeout(r, 3100)); // anti-rafale de la revérification
   assert.equal((await call('A', '/wallet')).d.balances.available, 350);
 });
+
+test('retour MonCash dans le navigateur : crédit vérifié puis wallet ; transaction d\'une autre application renvoyée vers sa page', async () => {
+  process.env.MONCASH_FORWARD_URL = 'https://dealpam.example';
+  const p = (await call('A', '/wallet/deposit', { amount: 75 }, { h: { 'idempotency-key': crypto.randomUUID() } })).d.payment;
+  const txn = pay(p.id, 75);
+  const r = await fetch(B + '/moncash/return?transactionId=' + txn, { redirect: 'manual' });
+  assert.equal(r.status, 302); assert.equal(r.headers.get('location'), '/wallet?pay=' + p.id);
+  const b = (await call('A', '/wallet/balance')).d;
+  assert.equal(b.balances.available, 425); assert.equal(b.pending, false);
+  const other = await fetch(B + '/moncash/return?transactionId=55555555', { redirect: 'manual' });
+  assert.equal(other.headers.get('location'), 'https://dealpam.example/?transactionId=55555555', 'paiement DealPAM : renvoyé chez DealPAM');
+  assert.equal((await fetch(B + '/moncash/return?transactionId=' + txn, { redirect: 'manual' })).headers.get('location'), '/wallet?pay=' + p.id, 'rejouer l\'URL : aucun second crédit');
+  assert.equal((await call('A', '/wallet/balance')).d.balances.available, 425);
+});

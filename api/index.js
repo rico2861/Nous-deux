@@ -17,7 +17,7 @@ import { pushReady, publicKey, saveSub, removeSub, sendPush } from '../lib/push.
 import { duoRoutes } from '../lib/duo.js';
 import { labUserRoutes, labAdminRoutes } from '../lib/lab.js';
 import { nudgeList, nudgeSend, mailStop } from '../lib/nudge.js';
-import { walletRoutes, handleWebhook, openSession, sweepPayments, setPaymentNotifier, externalConfirm } from '../lib/wallet.js';
+import { walletRoutes, handleWebhook, openSession, sweepPayments, setPaymentNotifier, externalConfirm, confirmByTransaction } from '../lib/wallet.js';
 import * as stakes from '../lib/stakes.js';
 import { commissionBp } from '../lib/commission.js';
 import { can } from '../lib/roles.js';
@@ -1583,8 +1583,17 @@ export default async function handler(req, res) {
       return json(res, 200, { ok: true, checked });
     }
     if (method === 'GET' && path === '/moncash/return') {
-      // retour du navigateur depuis MonCash : ce n'est jamais une preuve de paiement ; le wallet revérifie côté serveur
-      const to = '/wallet?depot=retour';
+      // retour du navigateur depuis MonCash : l'URL n'est jamais une preuve ; on relit la transaction chez MonCash.
+      // Paiement Nous Deux → crédit unique puis wallet. Paiement d'une autre application du même compte marchand
+      // (DealPAM, PeguyTBN) → renvoyé vers sa page de retour habituelle, avec les mêmes paramètres.
+      const tx = String(url.searchParams.get('transactionId') || url.searchParams.get('transaction_id') || '').trim();
+      let to = '/wallet?depot=retour';
+      if (/^[A-Za-z0-9_-]{4,64}$/.test(tx)) {
+        await limit('mcret:' + ip(req), 30, 60);
+        const r = await confirmByTransaction(tx, 'browser_return').catch(() => ({ http: 502 }));
+        if (r.pay) to = '/wallet?pay=' + encodeURIComponent(r.pay.id);
+        else if (r.http === 404 && process.env.MONCASH_FORWARD_URL) to = process.env.MONCASH_FORWARD_URL.replace(/\/$/, '') + '/' + url.search;
+      }
       res.statusCode = 302; res.setHeader('Location', to); res.setHeader('Cache-Control', 'no-store'); return res.end();
     }
     // désabonnement des rappels (lien signé dans l'e-mail, sans connexion)

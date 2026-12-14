@@ -332,7 +332,7 @@ const dames = {
 };
 
 /* =============================== Défi Mémoire =============================== */
-export const MEMO_FACES = ['🥭', '🍍', '🥥', '🌶️', '🐓', '🐟', '🌺', '⚽', '🎺', '🥁', '🏝️', '☀️', '🌙', '⭐', '🚌', '⛵', '🦜', '🐢'];
+export const MEMO_FACES = ['sun', 'moon', 'star', 'heart', 'leaf', 'drop', 'bolt', 'crown', 'anchor', 'bell', 'key', 'cloud', 'flame', 'fish', 'note', 'gem', 'flower', 'ball'];
 const memory = {
   config(raw, bots) {
     const players = clamp(raw.players, 2, 6, 2);

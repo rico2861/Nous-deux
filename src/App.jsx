@@ -24,12 +24,13 @@ const Wait = () => <div className="page"><div className="skeleton" /><div classN
 const params = new URLSearchParams(location.search);
 
 /* Chaque page a son adresse : /jeux, /parties, /joueurs, /joueurs/<pseudo>, /profil, /admin/<section>, /partie/<code> */
-const PATHS = { home: '/', games: '/jeux', multi: '/multijoueur', tournaments: '/tournois', ranks: '/classements', wallet: '/wallet', parties: '/parties', players: '/joueurs', profile: '/profil', admin: '/admin' };
+const PATHS = { home: '/dashboard', games: '/jeux', multi: '/multijoueur', tournaments: '/tournois', ranks: '/classements', wallet: '/wallet', parties: '/parties', players: '/joueurs', profile: '/profil', admin: '/admin' };
 const PSUB = { tous: 'all', 'parties-ouvertes': 'find', 'mes-joueurs': 'mine' };
 const PSUB_PATH = { all: 'tous', find: 'parties-ouvertes', mine: 'mes-joueurs' };
 function parsePath(p = location.pathname) {
   const seg = p.replace(/\/+$/, '').split('/').filter(Boolean).map(decodeURIComponent);
   if (seg[0] === 'partie' && seg[1]) return { game: normId(seg[1]) };
+  if (['home', 'accueil'].includes(seg[0])) return { tab: 'home' };
   const tab = Object.keys(PATHS).find(k => PATHS[k] === '/' + (seg[0] || '')) || (seg.length ? null : 'home');
   if (!tab) return { tab: null };
   if (tab === 'players' && seg[1]) return { tab, sub: PSUB[seg[1]] || (seg[2] === 'carnet' ? 'carnet' : null), pseudo: PSUB[seg[1]] ? null : seg[1].toLowerCase() };
@@ -119,6 +120,7 @@ export default function App() {
     <div className="app">
       <aside className="side" aria-label="Menu">
         <div className="side-brand"><span className="logo-mark"><LogoMark /></span><span className="brand">Nous Deux</span>{!admin && <NotifBell count={notif.count} onClick={() => setNotifOpen(true)} />}</div>
+        {!admin && <Balance onGo={() => go('wallet')} wide />}
         <nav className="side-nav">
           {nav.filter(n => !(admin && n[0] === 'admin')).map(([id, label, Ic]) => (
             <a key={id} href={pathOf(id)} className="side-link" aria-current={current === id && !(staff && id === 'admin') ? 'page' : undefined} onClick={e => { e.preventDefault(); go(id); }}><Ic />{label}</a>
@@ -135,11 +137,11 @@ export default function App() {
       <div className="main">
         <header className="mtop">
           <div className="side-brand"><span className="logo-mark"><LogoMark /></span><span className="brand">Nous Deux</span></div>
-          <div className="mtop-act">{!admin && <NotifBell count={notif.count} onClick={() => setNotifOpen(true)} />}<button className="avatar-btn" onClick={() => go('profile')} aria-label="Mon profil"><Avatar id={me.id} name={me.prenom} /></button></div>
+          <div className="mtop-act">{!admin && <Balance onGo={() => go('wallet')} />}{!admin && <NotifBell count={notif.count} onClick={() => setNotifOpen(true)} />}<button className="avatar-btn" onClick={() => go('profile')} aria-label="Mon profil"><Avatar id={me.id} name={me.prenom} /></button></div>
         </header>
         {offline && <div className="offline">Connexion perdue. Les données se mettront à jour dès le retour du réseau.</div>}
         <main className="page fade" key={current}>
-          {current === 'home' && <Home me={me} setMe={setMe} onOpen={openGame} goGames={() => go('games')} goFind={() => nav0('players', 'find')} goPlayer={ps => nav0('players', null, ps)} />}
+          {current === 'home' && <Home me={me} setMe={setMe} onOpen={openGame} go={go} goGames={() => go('games')} goFind={() => nav0('players', 'find')} goPlayer={ps => nav0('players', null, ps)} />}
           {current === 'games' && <Games me={me} setMe={setMe} onOpen={openGame} canPlay={!admin} />}
           {current === 'parties' && <MyGames onOpen={openGame} goPlay={() => go('games')} />}
           {current === 'players' && (pseudo ? (sub === 'carnet' ? <Duo pseudo={pseudo} me={me} onOpen={openGame} onBack={() => nav0('players', null, pseudo)} /> : <PlayerProfile pseudo={pseudo} me={me} setMe={setMe} onOpen={openGame} onBack={() => nav0('players')} onDuo={() => nav0('players', 'carnet', pseudo)} />)
@@ -169,4 +171,27 @@ export default function App() {
       {panel}
     </div>
   );
+}
+
+/* Solde du joueur visible sur toutes les pages ; un dépôt en attente est revérifié automatiquement par le serveur */
+function Balance({ onGo, wide }) {
+  const [b, setB] = useState(null);
+  useEffect(() => {
+    let t, alive = true;
+    const f = () => api('/wallet/balance').then(d => { if (!alive) return; setB(d); clearTimeout(t); t = setTimeout(f, d.pending ? 6000 : 45000); }).catch(() => { clearTimeout(t); t = setTimeout(f, 60000); });
+    f();
+    const vis = () => { if (document.visibilityState === 'visible') f(); };
+    const set = e => setB(e.detail);
+    document.addEventListener('visibilitychange', vis); addEventListener('nd-balance', set);
+    return () => { alive = false; clearTimeout(t); document.removeEventListener('visibilitychange', vis); removeEventListener('nd-balance', set); };
+  }, []);
+  const v = b ? Number(b.balances.available).toLocaleString('fr-FR', { maximumFractionDigits: 2 }) : '…';
+  if (wide) return (
+    <a href="/wallet" className="bal-card" onClick={e => { e.preventDefault(); onGo(); }}>
+      <span className="bal-ic"><Icon.wallet /></span>
+      <span className="bal-txt"><small>Mon solde{b?.pending ? ' · dépôt en cours' : ''}</small><b>{v} <em>HTG</em></b></span>
+      <span className="bal-plus" aria-hidden="true"><Icon.plus /></span>
+    </a>
+  );
+  return <a href="/wallet" className={'bal-chip' + (b?.pending ? ' wait' : '')} onClick={e => { e.preventDefault(); onGo(); }} aria-label={`Mon solde : ${v} HTG`}><Icon.wallet /><b>{v}</b><small>HTG</small></a>;
 }
