@@ -58,7 +58,8 @@ function rpsResolve(st, now) {
   if (used.length === 2) { sign = BEATS[used[0]] === used[1] ? used[0] : used[1]; winners = Object.keys(picks).filter(k => picks[k] === sign).map(Number); }
   const scores = st.scores.map((v, i) => (winners.includes(i) ? v + 1 : v));
   const s = { ...st, scores, phase: 'roundover', nextAt: now + 3800, reveal: { ...picks }, roundWinner: winners.length ? { seats: winners, sign } : { draw: true } };
-  s.history = [...st.history, { round: st.round, winner: winners.length === 1 ? { seat: winners[0] } : winners.length ? { seats: winners } : 'draw', sign, at: now }].slice(-80);
+  // un lancer nul n'est pas un résultat : seuls les lancers gagnants sont enregistrés
+  if (winners.length) s.history = [...st.history, { round: st.round, winner: winners.length === 1 ? { seat: winners[0] } : { seats: winners }, sign, at: now }].slice(-80);
   const inPlay = alive(s), top = Math.max(...inPlay.map(i => scores[i])), leaders = inPlay.filter(i => scores[i] === top);
   if (top >= s.config.target && leaders.length === 1) { s.over = true; s.phase = 'over'; s.winner = { seat: leaders[0] }; }
   return s;

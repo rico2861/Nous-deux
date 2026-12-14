@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, useToast, Icon } from '../lib.jsx';
+import { Avatar, api, useToast, Icon } from '../lib.jsx';
 
 /* Nous Deux Tournament Arena — côté joueur : catalogue des tournois et page événement
    (compte à rebours, règles, répartition financière AVANT inscription, tableau des matchs, classement, mon match). */
@@ -101,7 +101,14 @@ function Event({ slug, me, onBack, onOpen }) {
           <h3 className="sect">Récompenses</h3>
           {t.prizeMode === 'trophy' && <p>Un trophée pour {t.prizeSplit.length > 1 ? `les ${t.prizeSplit.length} premiers` : 'le champion'}, affiché sur le profil.</p>}
           {(t.prizeMode === 'cash' || t.entryFee > 0) && <div className="fin-box">
-            <p className="small"><b>Répartition transparente</b> (selon les inscriptions réellement payées)</p>
+            <div className="pot-flow" aria-label="Répartition du pot">
+              <span><small>Pot (inscriptions{fin.sponsor > 0 ? ' + garantie' : ''})</small><b>{g(fin.gross)} HTG</b></span>
+              <i>→</i>
+              <span><small>Commission Nous Deux ({fin.commissionPct} %)</small><b>− {g(fin.places.reduce((a, p) => a + p.commission, 0))} HTG</b></span>
+              <i>→</i>
+              <span className="net"><small>Aux gagnants</small><b>{g(fin.places.reduce((a, p) => a + p.net, 0))} HTG</b></span>
+            </div>
+            <p className="small"><b>Répartition transparente</b> (selon les inscriptions réellement payées), versée automatiquement sur le wallet des gagnants à la fin du tournoi.</p>
             <table className="tbl small"><tbody>
               <tr><td>Frais d'inscription</td><td className="num">{g(fin.entryFee)} HTG</td></tr>
               <tr><td>Total des inscriptions ({fin.participants})</td><td className="num">{g(fin.collected)} HTG</td></tr>
@@ -132,7 +139,7 @@ function Event({ slug, me, onBack, onOpen }) {
             <div key={r} className="br-col"><p className="br-t">{roundName(r, Math.max(rounds.length, Math.ceil(Math.log2(Math.max(2, t.registered)))))}</p>
               {t.matches.filter(m => m.round === r).map(m => (
                 <div key={m.id} className={'br-m ' + m.status}>
-                  {[m.a, m.b].map((p, k) => <div key={k} className={'br-p' + (m.winner && m.winner === p ? ' win' : m.winner && p ? ' lose' : '') + (p === me.id ? ' me' : '')}><span>{p ? (k ? m.bName : m.aName) : <i>exempt</i>}</span>{m.winner === p && p ? <b>✓</b> : null}</div>)}
+                  {[m.a, m.b].map((p, k) => <div key={k} className={'br-p' + (m.winner && m.winner === p ? ' win' : m.winner && p ? ' lose' : '') + (p === me.id ? ' me' : '')}>{p ? <Avatar id={p} name={k ? m.bName : m.aName} /> : null}<span>{p ? (p === me.id ? 'Toi' : k ? m.bName : m.aName) : <i>exempt</i>}</span>{p && m.score && m.score[p] != null ? <em>{m.score[p]}</em> : null}{m.winner === p && p ? <b>✓</b> : null}</div>)}
                   {m.status === 'live' && m.gameId && <button className="link sm" onClick={() => onOpen(m.gameId)}>{[m.a, m.b].includes(me.id) ? 'Jouer' : 'Regarder'}</button>}
                 </div>))}
             </div>))}</div>

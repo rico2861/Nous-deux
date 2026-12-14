@@ -68,6 +68,7 @@ export default function Home({ me, setMe, onOpen, goGames, goFind }) {
       </section>
 
       <InvitesInbox onOpen={onOpen} />
+      <HomeArena play={play} busy={busy} />
       {wk && exp.weekly_pos?.v !== 'B' && <Weekly w={wk} onPlay={() => play(wk.mode)} busy={busy} />}
       {recs?.length > 0 && (
         <section className="recs">
@@ -184,5 +185,70 @@ function Weekly({ w, onPlay, busy }) {
       </div>
       {!w.done && <button className="btn sm" disabled={busy} onClick={onPlay}>Jouer</button>}
     </section>
+  );
+}
+
+/* Vitrine : jeux pour de l'argent, jeux traditionnels haïtiens, les plus joués, tournois, derniers gagnants (données réelles du serveur). */
+function HomeArena({ play, busy }) {
+  const [f, setF] = useState(null);
+  useEffect(() => { api('/home/feed').then(setF).catch(() => setF({ popular: [], tournaments: [], winners: [], champions: [], stakes: {} })); }, []);
+  const trad = MODES.filter(x => x.trad);
+  const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 60 ? `il y a ${Math.max(1, m)} min` : m < 1440 ? `il y a ${Math.round(m / 60)} h` : `il y a ${Math.round(m / 1440)} j`; };
+  const Tile = ({ id, sub, badge }) => (
+    <button className="ha-tile" disabled={busy} onClick={() => play(id)} style={{ '--g': artOf(id) }}>
+      <span className="ha-art"><GameIcon mode={id} />{badge && <em>{badge}</em>}</span>
+      <b>{MODE[id]?.t}</b><small>{sub}</small>
+    </button>
+  );
+  return (
+    <>
+      <section className={'ha-money' + (f?.stakes?.enabled ? ' on' : '')}>
+        <div>
+          <p className="eyebrow">{f?.stakes?.enabled ? 'Argent réel · HTG' : 'Gratuit ou avec mise'}</p>
+          <h2 className="h2">{f?.stakes?.enabled ? 'Défie un ami pour de l\'argent' : 'Joue gratuitement, défie tes amis'}</h2>
+          <p>{f?.stakes?.enabled ? `Mise dès ${f.stakes.min} HTG, réservée sur ton wallet. Le gagnant reçoit le pot moins la commission, automatiquement.` : 'Toutes les parties sont gratuites pour le moment. Les parties avec mise s\'ouvriront ici dès qu\'elles seront activées.'}</p>
+        </div>
+        <div className="ha-money-act">
+          <a className="btn light" href="/multijoueur">{f?.stakes?.enabled ? 'Jouer avec mise' : 'Créer un salon'}</a>
+          <a className="btn ghost-light" href="/wallet">Mon wallet</a>
+        </div>
+      </section>
+
+      <section className="ha-sec">
+        <div className="ha-head"><h2 className="sect">🇭🇹 Jeux traditionnels haïtiens</h2><a className="link sm" href="/multijoueur">Tout voir</a></div>
+        <div className="ha-row">{trad.map(x => <Tile key={x.id} id={x.id} sub={META[x.id]?.how?.split(':')[0] || x.s} badge={['rpsx', 'dames', 'quiz'].includes(x.id) ? 'Nouveau' : null} />)}</div>
+      </section>
+
+      {f?.popular?.length > 0 && (
+        <section className="ha-sec">
+          <div className="ha-head"><h2 className="sect">🔥 Les plus joués</h2></div>
+          <div className="ha-row">{f.popular.slice(0, 8).map((p, k) => <Tile key={p.mode} id={p.mode} sub={`${p.n} partie${p.n > 1 ? 's' : ''} ce mois`} badge={k < 3 ? `#${k + 1}` : null} />)}</div>
+        </section>
+      )}
+
+      {f?.tournaments?.length > 0 && (
+        <section className="ha-sec">
+          <div className="ha-head"><h2 className="sect">🏆 Tournois</h2><a className="link sm" href="/tournois">Tous les tournois</a></div>
+          <div className="ha-row">{f.tournaments.map(t => (
+            <a key={t.id} className="ha-tour" href={'/tournois/' + t.slug}>
+              <span className="ha-timg">{t.image || '🏆'}</span>
+              <b>{t.name}</b>
+              <small>{t.game} · {t.registered}/{t.maxPlayers} joueurs</small>
+              <span className={'ha-tst s-' + t.status.toLowerCase()}>{t.status === 'LIVE' ? 'En cours' : t.status === 'REGISTRATION_OPEN' ? 'Inscriptions ouvertes' : 'Bientôt'}</span>
+              <small className="ha-prize">{t.prizeMode === 'cash' ? `💰 ${Number(t.finance?.gross || 0).toLocaleString('fr-FR')} HTG` : '🏅 Trophée'} · {t.entryFee ? `${t.entryFee} HTG` : 'Gratuit'}</small>
+            </a>))}</div>
+        </section>
+      )}
+
+      {(f?.winners?.length > 0 || f?.champions?.length > 0) && (
+        <section className="ha-sec">
+          <div className="ha-head"><h2 className="sect">⚡ Derniers gagnants</h2><a className="link sm" href="/classements">Classements</a></div>
+          <ul className="ha-win">
+            {f.champions.map(c => <li key={c.slug}><span className="ha-wi">🏆</span><span><b>{c.prenom}</b> remporte <a href={'/tournois/' + c.slug}>{c.name}</a></span><small>{ago(c.at)}</small></li>)}
+            {f.winners.map((w, k) => <li key={k}><span className="ha-wi">✓</span><span><b>{w.prenom}</b> gagne au {w.game}{w.won ? <b className="w"> · +{w.won.toLocaleString('fr-FR')} HTG</b> : ''}</span><small>{ago(w.at)}</small></li>)}
+          </ul>
+        </section>
+      )}
+    </>
   );
 }

@@ -336,3 +336,18 @@ test('Wòch Papye Sizo avec mise : mise débitée puis réservée, gagnant créd
   const t = (await call(W, '/wallet')).d.totals;
   assert.ok(t.won >= net && t.staked >= 100 && t.commission > 0, JSON.stringify(t));
 });
+
+test('classements : mes stats, onglets général / par jeu / semaine / mois / tournois / mes championnats / historique', async () => {
+  for (const tab of ['general', 'game', 'week', 'month', 'tournaments', 'mine', 'history']) {
+    const r = await call('B', `/leaderboards?tab=${tab}`);
+    assert.equal(r.s, 200, tab + ' ' + JSON.stringify(r.d));
+    assert.ok(r.d.me && typeof r.d.me.played === 'number', tab);
+  }
+  const g = (await call('B', '/leaderboards?tab=general')).d;
+  assert.ok(g.players.length >= 2 && g.players[0].points >= g.players[1].points);
+  const w = g.players.find(p => p.wins > 0); assert.equal(w.points, w.wins * 3 + w.draws);
+  assert.ok((await call('B', '/leaderboards?tab=game')).d.perGame.some(x => x.id === 'rpsx'));
+  assert.ok((await call('B', '/leaderboards?tab=game&mode=rpsx')).d.players.length >= 1);
+  const h = (await call('B', '/leaderboards?tab=history')).d.history;
+  assert.ok(h.length >= 1 && ['win', 'loss', 'draw'].includes(h[0].outcome));
+});

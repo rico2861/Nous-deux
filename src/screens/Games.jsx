@@ -12,9 +12,21 @@ import { Launch } from './Find.jsx';
 
 // catégories : grandes familles de jeux, plus « Multijoueur » (3 à 6 joueurs) et « Tendance »
 const famOf = id => GAME_FAMILY[id] || (isAdult(id) ? 'hot' : 'couple');
-const CATS = ['Tous', 'Tendance', 'Multijoueur', ...Object.keys(FAMILIES).filter(f => MODES.some(m => famOf(m.id) === f))];
+const MONEY = ['tttx', 'domino', 'rpsx', 'dames', 'othello', 'memory', 'quiz'];
+const FAST = ['rpsx', 'rps', 'ttt', 'tot', 'memory', 'quiz', 'c4', 'hang', 'guessnum', 'emoji', 'who'];
+const STRAT = ['tttx', 'domino', 'dames', 'othello', 'c4', 'riddle'];
+const CARDS = ['domino', 'memory'];
+const CATS = ['Tous', 'Populaires', 'Avec mises', 'Traditionnels', 'Rapides', 'Stratégie', 'Cartes et dominos', 'Multijoueur', 'Gratuits', 'Tendance', ...Object.keys(FAMILIES).filter(f => MODES.some(m => famOf(m.id) === f))];
 const catLabel = c => FAMILIES[c] || c;
-const inCat = (m, c) => c === 'Tous' || (c === 'Tendance' ? META[m.id]?.cat === 'Tendance' || m.trend : c === 'Multijoueur' ? m.k === 'arena' || ['social', 'competition'].includes(famOf(m.id)) : famOf(m.id) === c);
+const inCat = (m, c) => c === 'Tous' || (c === 'Tendance' ? META[m.id]?.cat === 'Tendance' || m.trend
+  : c === 'Populaires' ? !!m.hot || COLLECTIONS[0][2].includes(m.id)
+    : c === 'Avec mises' ? MONEY.includes(m.id)
+      : c === 'Traditionnels' ? !!m.trad
+        : c === 'Rapides' ? FAST.includes(m.id)
+          : c === 'Stratégie' ? STRAT.includes(m.id)
+            : c === 'Cartes et dominos' ? CARDS.includes(m.id)
+              : c === 'Gratuits' ? true
+                : c === 'Multijoueur' ? m.k === 'arena' || ['social', 'competition'].includes(famOf(m.id)) : famOf(m.id) === c);
 
 /* L'accroche de chaque jeu : une phrase qui donne envie */
 const HOOK = {
@@ -45,9 +57,18 @@ const HOOK = {
   c4: 'Quatre jetons alignés avant l\'autre. Facile ? Essaie.',
   hang: 'Un mot secret, 7 cœurs. Chaque mauvaise lettre fait mal.',
   rps: '3 secondes pour choisir. Premier à 3. Gare au coup inversé.',
+  rpsx: 'Jusqu\'à 8 joueurs, un choix secret, un seul champion.',
+  dames: 'Prise obligatoire, dames volantes : le jwèt dam comme au pays.',
+  quiz: 'Haïti, son histoire, sa culture : qui répond le plus vite ?',
+  othello: 'Encadre, retourne, renverse la partie en un coup.',
+  memory: 'Retiens où sont les paires. Une erreur et c\'est au suivant.',
+  tttx: 'Le morpion en grand, jusqu\'à 6 joueurs ou en équipes.',
+  domino: 'Le domino comme au pays : Block, Draw ou All Fives.',
 };
 const COLLECTIONS = [
-  ['Les plus joués', 'Ceux que tout le monde lance en ce moment', ['q25', 'truth', 'ttt', 'wyl', 'c4', 'tot', 'flag']],
+  ['Les plus joués', 'Ceux que tout le monde lance en ce moment', ['domino', 'rpsx', 'tttx', 'q25', 'truth', 'dames', 'quiz', 'ttt']],
+  ['Jouer pour de l\'argent', 'Des parties avec mise réelle, décidées par le serveur', MONEY],
+  ['Jeux traditionnels haïtiens', 'Domino, dames, wòch papye sizo, quiz Ayiti', ['domino', 'dames', 'rpsx', 'quiz']],
   ['Jeux classiques', 'Les jeux que tout le monde connaît, à deux en direct', ['ttt', 'c4', 'hang', 'rps', 'q25']],
   ['Chacun son tour', 'Vous écrivez les défis et les questions vous-mêmes', ['truth', 'photo', 'askme']],
   ['Testez votre complicité', 'Vous connaissez-vous vraiment ?', ['know', 'sync', 'guessnum', 'who', 'fid', 'mash']],

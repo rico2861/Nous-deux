@@ -1638,7 +1638,7 @@ export default async function handler(req, res) {
       await q('update nous_deux.games set host_name = $2 where host = $1', [u.id, row.prenom]);
       return json(res, 200, { user: publicUser(toUser(row)) });
     }
-    if (path === '/tournaments' || path === '/leaderboards' || path.startsWith('/tournaments/') || path.startsWith('/admin/tournaments')) { if ((await tournamentRoutes({ method, path, b, u, res, json, url })) !== false) return; }
+    if (path === '/tournaments' || path === '/leaderboards' || path === '/home/feed' || path.startsWith('/tournaments/') || path.startsWith('/admin/tournaments')) { if ((await tournamentRoutes({ method, path, b, u, res, json, url })) !== false) return; }
     if (path === '/wallet' || path.startsWith('/wallet/')) { if ((await walletRoutes({ method, path, b, u, res, json, url, req })) !== false) return; }
     if (roleOf(u) !== 'admin' && path.startsWith('/me/experiments')) { if ((await labUserRoutes({ method, path, b, u, res, json })) !== false) return; }
     if (roleOf(u) !== 'admin' && (path.startsWith('/duo/') || path === '/me/weekly')) { if ((await duoRoutes({ method, path, b, u, res, json, fail, str })) !== false) return; }
