@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import StakeEligibility from './StakeEligibility.jsx';
 import { MODES, pickQs, isAdult } from '../../shared/content.js';
 import { api, artOf, META, useToast, Icon, GameIcon, Avatar } from '../lib.jsx';
 import Modal from './Modal.jsx';
@@ -80,6 +81,7 @@ export default function InviteFlow({ me, setMe, onClose, onOpen, preset, to }) {
   const [stake, setStake] = useState(100);
   const [terms, setTerms] = useState(null);   // conditions calculées par le serveur
   const [ok, setOk] = useState(false);
+  const [rel, setRel] = useState(0);
   const stakeGames = terms?.games || [];
   const canStake = !!(mode && terms?.open && stakeGames.includes(mode));
   useEffect(() => {
@@ -87,7 +89,7 @@ export default function InviteFlow({ me, setMe, onClose, onOpen, preset, to }) {
     const t = setTimeout(() => api(`/stakes/terms?mode=${mode || 'domino'}&players=2&stake=${Number(stake) || 0}`).then(setTerms).catch(() => setTerms(null)), 150);
     setOk(false);
     return () => clearTimeout(t);
-  }, [money, mode, stake]);
+  }, [money, mode, stake, rel]);
   const pickMoney = v => { setMoney(v); if (v) { setChooser('me'); if (mode && terms?.games && !terms.games.includes(mode)) setMode(null); } };
   const avail = terms?.balance?.available;
   const n = Number(stake);
@@ -112,7 +114,8 @@ export default function InviteFlow({ me, setMe, onClose, onOpen, preset, to }) {
     } catch (x) { toast(x.message, false); setBusy(false); }
   }
 
-  const ready = money ? stakeOk && ok && !short : chooser && (chooser !== 'me' || mode);
+  const elig = terms?.eligibility;
+  const ready = money ? stakeOk && ok && !short && elig?.ok !== false : chooser && (chooser !== 'me' || mode);
   const games = money ? MODES.filter(m => stakeGames.includes(m.id)) : MODES;
   return (
     <>
@@ -161,6 +164,7 @@ export default function InviteFlow({ me, setMe, onClose, onOpen, preset, to }) {
           {money && terms?.open && (
             <section className="step-box fade">
               <h3 className="step-title"><span>3</span>Combien chacun mise ?</h3>
+              {elig && !elig.ok && <StakeEligibility why={elig.why} country={terms.country} onDone={u => { if (u) setMe?.(u); setRel(r => r + 1); }} />}
               <div className="inv-stake-top">
                 <label className="lbl" htmlFor="inv-stk">Mise par joueur (entre {terms.min} et {terms.max} HTG)</label>
                 <span className="mp-avail">Disponible <b>{avail != null ? Number(avail).toLocaleString('fr-FR') : '…'} HTG</b></span>

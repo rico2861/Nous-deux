@@ -230,7 +230,9 @@ test('mises : solde vérifié côté serveur, conditions acceptées, réservatio
   // A a 500 HTG ; B et C sont alimentés
   await fund('B', 400); await fund('C', 300);
   const create = (who, stake, extra = {}) => call(who, '/games', { mode: 'tttx', config: { size: 3, k: 3, players: 2, target: 1 }, money: true, stake, acceptStake: stake, acceptTerms: true, ...extra });
-  assert.equal((await create('A', 100)).d.code, 'STAKES_DISABLED');
+  assert.notEqual((await create('A', 10)).d.code, 'STAKES_DISABLED', 'ouvertes dès le déploiement');
+  await call('ADM', '/admin/settings', { 'finance.stakesEnabled': false });
+  assert.equal((await create('A', 100)).d.code, 'STAKES_DISABLED', 'l\'admin peut couper');
   await call('ADM', '/admin/settings', { 'finance.stakesEnabled': true });
   assert.equal((await create('A', 100, { config: { size: 3, players: 2, bots: 1 } })).d.code, 'NO_BOTS');
   assert.equal((await create('A', 10)).d.code, 'BAD_STAKE');
@@ -427,4 +429,29 @@ test('inviter un ami avec mise : chaque jeu à mise accepte une partie à deux, 
   const before = (await call('B', '/wallet/balance')).d.balances.available;
   assert.equal((await call('B', `/games/${g}/join`, { acceptStake: 50, acceptTerms: true })).s, 200);
   assert.equal((await call('B', '/wallet/balance')).d.balances.available, before - 50);
+});
+
+test('parties avec mise activées dès le déploiement (une seule fois), puis seul l\'admin décide ; 18 ans et pays réglés sur place', async () => {
+  const { settings } = await import('../lib/settings.js');
+  const { MIGRATIONS_SQL } = await import('../lib/schema.js');
+  // la migration a posé le marqueur et allumé les mises, sans action de l'admin
+  assert.ok(await db.one(`select 1 from nous_deux.settings where key = '_once.stakes_on_202612'`));
+  assert.equal((await db.one(`select value from nous_deux.settings where key = 'finance.stakesEnabled'`)).value, true);
+  // l'admin coupe : un redémarrage (migrations rejouées) ne rallume pas
+  await call('ADM', '/admin/settings', { 'finance.stakesEnabled': false });
+  await (await db.db()).exec(MIGRATIONS_SQL);
+  assert.equal((await db.one(`select value from nous_deux.settings where key = 'finance.stakesEnabled'`)).value, false);
+  await call('ADM', '/admin/settings', { 'finance.stakesEnabled': true });
+  await new Promise(r => setTimeout(r, 5100)); // cache des réglages
+  assert.equal((await settings())['finance.stakesEnabled'], true);
+  // nouveau joueur : l'écran de mise lui dit quoi régler, il le règle sans quitter l'écran
+  assert.equal((await call('Z', '/auth/register', { prenom: 'Zoé', email: 'pz@t.local', password: 'motdepasse1', consent: true })).s, 201);
+  let t = (await call('Z', '/stakes/terms?mode=domino&players=2&stake=50')).d;
+  assert.equal(t.open, true);
+  if (!t.eligibility.ok) {
+    if (!t.country) assert.equal((await call('Z', '/wallet/profile', { country: 'HT' })).s, 200);
+    if (t.eligibility.why.some(w => /18 ans/.test(w))) assert.equal((await call('Z', '/profile/adult', { confirm: true })).s, 200);
+    t = (await call('Z', '/stakes/terms?mode=domino&players=2&stake=50')).d;
+  }
+  assert.equal(t.eligibility.ok, true, JSON.stringify(t.eligibility));
 });

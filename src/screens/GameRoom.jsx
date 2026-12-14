@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import StakeEligibility from '../components/StakeEligibility.jsx';
 import { MODE, MODES, range, itemOf, pickQs, labelOf as labelRaw, compute, titleFor, isAdult, isDuel, canCustom, twoOnly, seatsOf } from '../../shared/content.js';
 import { useConfirm } from '../components/ui.jsx';
 import { api, store, burst, useToast, Avatar, Icon, copyText, artOf, META, GameIcon } from '../lib.jsx';
@@ -598,8 +599,9 @@ function Terms({ t }) {
 }
 function StakeJoin({ offer, onJoin, onCancel }) {
   const toast = useToast();
-  const [ok, setOk] = useState(false), [busy, setBusy] = useState(false), [bal, setBal] = useState(null);
-  useEffect(() => { api('/wallet').then(w => setBal(w.balances)).catch(() => {}); }, []);
+  const [ok, setOk] = useState(false), [busy, setBusy] = useState(false), [bal, setBal] = useState(null), [w, setW] = useState(null), [rel, setRel] = useState(0);
+  useEffect(() => { api('/wallet').then(d => { setW(d); setBal(d.balances); }).catch(() => {}); }, [rel]);
+  const el = w?.eligibility;
   const M = offer.money, t = M.terms, short = bal && bal.available < M.stake;
   return (
     <div className="card stake-join">
@@ -608,9 +610,10 @@ function StakeJoin({ offer, onJoin, onCancel }) {
       {offer.arenaLabel && <p className="muted">{offer.arenaLabel} · chrono obligatoire</p>}
       <Terms t={t} />
       <ul className="small">{t.rules.map(r => <li key={r}>{r}</li>)}</ul>
-      <p className="small">Ton solde disponible : <b>{bal ? htg(bal.available) : '…'}</b>{short && <> — insuffisant. <a href="/wallet">Ajouter de l'argent</a></>}</p>
+      {el && !el.ok && <StakeEligibility why={el.why} country={w.country} onDone={() => setRel(r => r + 1)} />}
+      <p className="small">Ton solde disponible : <b>{bal ? htg(bal.available) : '…'}</b>{short && <> — insuffisant. <a href="/wallet?action=depot">Déposer de l'argent</a></>}</p>
       <label className="check-row"><input type="checkbox" checked={ok} onChange={e => setOk(e.target.checked)} /> J'accepte de miser {htg(M.stake)} selon ces règles. La somme sera réservée sur mon solde jusqu'à la fin de la partie.</label>
-      <div className="row start"><button className="btn" disabled={!ok || busy || short} onClick={async () => { setBusy(true); try { await onJoin(); } catch (x) { toast(x.message, false); setBusy(false); } }}>{busy ? 'Réservation…' : `Miser ${htg(M.stake)} et rejoindre`}</button><button className="btn ghost" onClick={onCancel}>Non merci</button></div>
+      <div className="row start"><button className="btn" disabled={!ok || busy || short || el?.ok === false} onClick={async () => { setBusy(true); try { await onJoin(); } catch (x) { toast(x.message, false); setBusy(false); } }}>{busy ? 'Réservation…' : `Miser ${htg(M.stake)} et rejoindre`}</button><button className="btn ghost" onClick={onCancel}>Non merci</button></div>
       <p className="small muted">Tu préfères sans argent ? Propose une partie gratuite : elles restent toujours disponibles.</p>
     </div>
   );
