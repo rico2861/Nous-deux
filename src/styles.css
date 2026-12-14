@@ -2480,3 +2480,7 @@ button.tile.glow { touch-action: none; }
 .wd-wager { display: grid; gap: 6px; padding: 12px 14px; border-radius: 14px; border: 1px solid color-mix(in srgb, #d97706 45%, transparent); background: color-mix(in srgb, #d97706 10%, transparent); font-size: 14px; }
 .wd-wager .bar { height: 8px; border-radius: 9px; background: var(--soft); overflow: hidden; } .wd-wager .bar i { display: block; height: 100%; background: var(--grad); }
 .wd-wager small { color: var(--mute); }
+.rk-stand { overflow-x: auto; border-radius: 14px; border: 1px solid var(--line); }
+.rk-stand .tbl { display: table; }
+.rk-stand tr.out td { opacity: .6; }
+.rk-stand .rk-rank svg { width: 18px; height: 18px; color: #d97706; }

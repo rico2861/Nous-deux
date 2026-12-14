@@ -129,6 +129,13 @@ test('tournoi gratuit à élimination directe : de la création au champion, ré
   await call('ADM', `/admin/tournaments/${id}/close`, {});
   assert.equal((await tro(final.b)).length, 1, 'jamais deux fois');
   assert.equal((await call(key(final.b), '/wallet')).d.balances.available, 0, 'aucune pièce, aucun argent pour un tournoi gratuit');
+  // classements → « Mes championnats » : le classement réel du tournoi, calculé depuis les matchs joués
+  const mine = (await call(key(final.b), '/leaderboards?tab=mine')).d.championships.find(x => x.id === id);
+  assert.equal(mine.standings.length, 3);
+  assert.equal(mine.standings[0].id, final.b); assert.equal(mine.standings[0].champion, true); assert.equal(mine.standings[0].wins, 2); assert.equal(mine.standings[0].points, 6);
+  assert.equal(mine.standings[1].id, final.a); assert.equal(mine.standings[1].losses, 1);
+  assert.equal(mine.rank, 1); assert.equal(mine.wins, 2);
+  assert.equal(mine.standings.reduce((n, r) => n + r.played, 0), 4, '2 matchs joués × 2 joueurs (l\'exemption ne compte pas)');
 });
 
 test('tournoi : annulé si le minimum n\'est pas atteint ; privé = lien d\'invitation révocable ; litige', async () => {
