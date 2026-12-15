@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, useToast, Icon, normId } from '../lib.jsx';
 import { GameArt } from '../art.jsx';
 import StakeEligibility from '../components/StakeEligibility.jsx';
+import Modal from '../components/Modal.jsx';
 import { MODE } from '../../shared/content.js';
 
 /* Multijoueur : créer un salon (Arena), rejoindre par code, partie rapide contre l'IA, salons publics, parties en cours. */
@@ -34,6 +35,8 @@ export default function Multi({ onOpen, goPlayers }) {
   const [ok, setOk] = useState(false);
   const [bal, setBal] = useState(null);
   const [rel, setRel] = useState(0);
+  const [sheet, setSheet] = useState(false); // fenêtre de mise ouverte (choix du jeu → montant → valider)
+  const [nudge, setNudge] = useState(false);
   useEffect(() => {
     if (!money) return;
     const q = pick || QUICK[0];
@@ -46,7 +49,9 @@ export default function Multi({ onOpen, goPlayers }) {
     try { const d = await api('/games', { mode: q.mode, config: { ...q.config, bots: ai ? (q.config.players || 2) - 1 : 0 }, public: !ai && q.public }); onOpen(d.game.id); } catch (x) { toast(x.message, false); }
     setBusy(null);
   };
+  const openStake = q => { setPick(q); setSheet(true); setNudge(false); };
   const createMoney = async () => {
+    if (missing) { setNudge(true); return toast(missing, false); }
     const q = pick || QUICK[0]; setBusy('money');
     try { const d = await api('/games', { mode: q.mode, config: { ...q.config, bots: 0 }, money: true, stake: Number(stake), acceptStake: Number(stake), acceptTerms: ok }); toast(`Mise de ${stake} HTG réservée`); onOpen(d.game.id); } catch (x) { toast(x.message, false); }
     setBusy(null);
@@ -54,6 +59,9 @@ export default function Multi({ onOpen, goPlayers }) {
   const list = QUICK.filter(q => group === 'all' || q.g === group);
   const sel = pick || QUICK[0];
   const avail = prev?.balance?.available ?? bal?.balances?.available;
+  const short = avail != null && avail < Number(stake);
+  const missing = !prev ? 'Chargement des conditions…' : !prev.enabled ? 'Ce jeu n\'accepte pas de mise pour le moment.' : prev.eligibility?.ok === false ? 'Valide d\'abord l\'encadré « Avant ta première mise ».'
+    : !(Number(stake) >= prev.min && Number(stake) <= prev.max) ? `La mise doit être entre ${prev.min} et ${prev.max} HTG.` : !ok ? 'Coche la case pour accepter les règles de la mise.' : null;
   return (
     <div className="mp">
       <section className="mp-hero">
@@ -83,7 +91,7 @@ export default function Multi({ onOpen, goPlayers }) {
       <div className="mp-grid">{list.map(q => {
         const chosen = money && sel.t === q.t;
         return (
-          <article key={q.t} className={'mp-card' + (chosen ? ' chosen' : '')} onClick={money ? () => setPick(q) : undefined}>
+          <article key={q.t} className={'mp-card' + (chosen ? ' chosen' : '')} onClick={money ? () => openStake(q) : undefined}>
             <div className="mp-art"><GameArt mode={q.mode} /><span className="mp-tag">{GROUPS[q.g]}</span></div>
             <div className="mp-body">
               <h3>{q.t}</h3>
@@ -94,27 +102,35 @@ export default function Multi({ onOpen, goPlayers }) {
                   <button className="btn sm" disabled={!!busy} onClick={() => create(q, false)}><Icon.users />{busy === q.t + false ? '…' : 'Inviter'}</button>
                   <button className="btn sm ghost" disabled={!!busy} onClick={() => create(q, true)}><Icon.spark />{busy === q.t + true ? '…' : 'Contre l\'IA'}</button>
                 </div>
-              ) : <button className={'btn sm ' + (chosen ? '' : 'ghost')} onClick={() => setPick(q)}>{chosen ? 'Jeu choisi' : 'Choisir ce jeu'}</button>}
+              ) : <button className="btn sm" onClick={e => { e.stopPropagation(); openStake(q); }}><Icon.wallet />Miser sur ce jeu</button>}
             </div>
           </article>
         );
       })}</div>
 
-      {money && prev?.enabled && (
-        <section className="mp-stake card" aria-label="Mise">
-          <div className="mp-stake-head"><div><p className="eyebrow">Partie avec mise</p><h2 className="h3">{sel.t}</h2></div><span className="mp-avail">Disponible <b>{avail != null ? Number(avail).toLocaleString('fr-FR') : '…'} HTG</b></span></div>
-          {prev.eligibility && !prev.eligibility.ok && <StakeEligibility why={prev.eligibility.why} country={prev.country} onDone={() => setRel(r => r + 1)} />}
-          <label className="lbl" htmlFor="stk">Mise par joueur (entre {prev.min} et {prev.max} HTG)</label>
-          <div className="wl-amount"><input id="stk" className="field" type="number" inputMode="numeric" min={prev.min} max={prev.max} step="1" value={stake} onChange={e => setStake(e.target.value)} /><span>HTG</span></div>
-          <div className="chip-row">{[25, 50, 100, 250, 500, 1000].filter(v => v >= prev.min && v <= prev.max).map(v => <button key={v} className={'chip sm' + (Number(stake) === v ? ' on' : '')} onClick={() => setStake(v)}>{v}</button>)}</div>
-          <div className="win-gets"><small>{prev.terms.winners > 1 ? 'Chaque gagnant reçoit' : 'Le gagnant reçoit'}</small><b>{Number(prev.terms.netPerWinner).toLocaleString('fr-FR')} HTG</b></div>
-          <p className="small muted">La mise est réservée jusqu'au résultat. Sans adversaire, tu annules et tu la récupères (automatique au bout de 2 h). Une fois que tout le monde a misé, pas de retour en arrière : celui qui abandonne perd. Égalité : mises rendues. <a href="/regles">Les règles</a></p>
-          <label className="check-row"><input type="checkbox" checked={ok} onChange={e => setOk(e.target.checked)} /> J'accepte de miser {stake} HTG selon ces règles.</label>
-          <div className="row start wrap">
-            <button className="btn" disabled={!ok || busy === 'money' || prev.eligibility?.ok === false || (avail != null && avail < Number(stake))} onClick={createMoney}><Icon.wallet />{busy === 'money' ? 'Réservation…' : `Créer le salon et miser ${stake} HTG`}</button>
-            {avail != null && avail < Number(stake) && <a className="btn ghost" href="/wallet?action=depot">Déposer de l'argent</a>}
-          </div>
-        </section>
+      {money && sheet && (
+        <Modal onClose={() => setSheet(false)} labelledBy="stk-title" title={`Miser sur ${sel.t}`} className="stake-modal"
+          footer={<>
+            <button className="btn ghost" onClick={() => setSheet(false)}>Annuler</button>
+            {short && prev?.enabled
+              ? <a className="btn" href="/wallet?action=depot"><Icon.plus />Déposer de l'argent</a>
+              : <button className={'btn' + (missing ? ' soft-off' : '')} aria-disabled={!!missing} disabled={busy === 'money'} onClick={createMoney}><Icon.wallet />{busy === 'money' ? 'Réservation…' : `Miser ${stake || 0} HTG et créer le salon`}</button>}
+          </>}>
+          {!prev ? <div className="skeleton" /> : !prev.enabled ? (
+            <div className="mp-off"><Icon.shield /><div><b>Pas de mise sur ce jeu pour le moment</b><p className="small muted">Choisis un autre jeu, ou joue-le gratuitement.</p></div></div>
+          ) : <>
+            <div className="stake-top"><span className="pick-art"><GameArt mode={sel.mode} /></span><span><b>{sel.t}</b><small>{sel.d} · {sel.config.players || 2} joueurs</small></span><span className="mp-avail">Disponible <b>{avail != null ? Number(avail).toLocaleString('fr-FR') : '…'} HTG</b></span></div>
+            {prev.eligibility && !prev.eligibility.ok && <StakeEligibility why={prev.eligibility.why} country={prev.country} onDone={() => setRel(r => r + 1)} />}
+            <label className="lbl" htmlFor="stk">Mise par joueur (entre {prev.min} et {prev.max} HTG)</label>
+            <div className="wl-amount"><input id="stk" className="field" type="number" inputMode="numeric" min={prev.min} max={prev.max} step="1" value={stake} onChange={e => setStake(e.target.value)} /><span>HTG</span></div>
+            <div className="chip-row">{[25, 50, 100, 250, 500, 1000].filter(v => v >= prev.min && v <= prev.max).map(v => <button key={v} className={'chip sm' + (Number(stake) === v ? ' on' : '')} onClick={() => setStake(v)}>{v}</button>)}</div>
+            <div className="win-gets"><small>{prev.terms.winners > 1 ? 'Chaque gagnant reçoit' : 'Le gagnant reçoit'}</small><b>{Number(prev.terms.netPerWinner).toLocaleString('fr-FR')} HTG</b></div>
+            {short && <p className="small err-line">Solde insuffisant : il te manque {(Number(stake) - avail).toLocaleString('fr-FR')} HTG.</p>}
+            <p className="small muted">Ta mise est réservée jusqu'au résultat. Sans adversaire, tu annules et tu la récupères (automatique au bout de 2 h). Une fois que tout le monde a misé, pas de retour en arrière : celui qui abandonne perd. <a href="/regles">Les règles</a></p>
+            <label className={'check-row' + (nudge && !ok ? ' nudge' : '')}><input type="checkbox" checked={ok} onChange={e => setOk(e.target.checked)} /> J'accepte de miser {stake || 0} HTG selon ces règles.</label>
+            {nudge && missing && <p className="small err-line" role="alert">{missing}</p>}
+          </>}
+        </Modal>
       )}
 
       <div className="mp-cols">

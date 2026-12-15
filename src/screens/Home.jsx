@@ -88,7 +88,7 @@ export default function Home({ me, setMe, onOpen, goGames, goFind, go = () => {}
           <p>{f?.stakes?.enabled ? `Mise dès ${f.stakes.min} HTG. Le gagnant reçoit son gain directement sur son wallet.` : 'Toutes les parties sont gratuites pour le moment. Les parties avec mise s\'ouvriront ici dès leur activation.'}</p>
         </div>
         <div className="dash-money-act">
-          <button className="btn light" onClick={() => go('multi')}><Icon.swords />{f?.stakes?.enabled ? 'Jouer avec mise' : 'Défier mes amis'}</button>
+          <button className="btn light" onClick={() => { go('multi'); if (f?.stakes?.enabled) history.replaceState(null, '', '/multijoueur?argent'); }}><Icon.swords />{f?.stakes?.enabled ? 'Jouer avec mise' : 'Défier mes amis'}</button>
           <button className="btn ghost-light" onClick={() => go('wallet')}><Icon.wallet />Mon wallet</button>
         </div>
         <div className="dash-money-art" aria-hidden="true"><GameArt mode="domino" /></div>

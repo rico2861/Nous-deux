@@ -115,7 +115,11 @@ export default function InviteFlow({ me, setMe, onClose, onOpen, preset, to }) {
   }
 
   const elig = terms?.eligibility;
-  const ready = money ? stakeOk && ok && !short && elig?.ok !== false : chooser && (chooser !== 'me' || mode);
+  const missing = money
+    ? (!mode ? 'Choisis un jeu.' : !terms ? 'Chargement des conditions…' : !terms.open ? 'Les parties avec mise ne sont pas ouvertes.' : !canStake ? 'Ce jeu n\'accepte pas de mise.' : elig?.ok === false ? 'Valide d\'abord l\'encadré « Avant ta première mise ».' : !stakeOk ? `La mise doit être entre ${terms.min} et ${terms.max} HTG.` : !ok ? 'Coche la case pour accepter la mise.' : null)
+    : (!chooser ? 'Indique qui choisit le jeu.' : chooser === 'me' && !mode ? 'Choisis un jeu.' : null);
+  const ready = !missing && !(money && short);
+  const [nudge, setNudge] = useState(false);
   const games = money ? MODES.filter(m => stakeGames.includes(m.id)) : MODES;
   return (
     <>
@@ -124,7 +128,7 @@ export default function InviteFlow({ me, setMe, onClose, onOpen, preset, to }) {
         <button className="btn ghost" onClick={onClose}>Annuler</button>
         {money && short
           ? <a className="btn" href="/wallet?action=depot">Déposer de l'argent</a>
-          : <button className="btn" disabled={busy || !ready} onClick={() => create()}>{busy ? 'Création…' : money ? `Miser ${n || 0} HTG et ${who ? `inviter ${who.prenom}` : 'créer le salon'}` : who ? `Inviter ${who.prenom}` : 'Créer l\'invitation'}</button>}
+          : <button className={'btn' + (ready ? '' : ' soft-off')} aria-disabled={!ready} disabled={busy} onClick={() => { if (!ready) { setNudge(true); return toast(missing, false); } create(); }}>{busy ? 'Création…' : money ? `Miser ${n || 0} HTG et ${who ? `inviter ${who.prenom}` : 'créer le salon'}` : who ? `Inviter ${who.prenom}` : 'Créer l\'invitation'}</button>}
       </>}>
 
           <section className="step-box">
@@ -176,7 +180,7 @@ export default function InviteFlow({ me, setMe, onClose, onOpen, preset, to }) {
               )}
               {short && <p className="small err-line">Solde insuffisant : il te manque {(n - avail).toLocaleString('fr-FR')} HTG.</p>}
               <p className="small muted">Ta mise est réservée tout de suite. Tant que ton ami n'a pas misé, tu peux annuler : ta mise t'est rendue en entier (automatiquement au bout de 2 h sans adversaire). Égalité : chacun récupère sa mise.</p>
-              {canStake && <label className="check-row"><input type="checkbox" checked={ok} onChange={e => setOk(e.target.checked)} /> J'accepte de miser {n || 0} HTG, et mon ami devra miser le même montant.</label>}
+              {canStake && <label className={'check-row' + (nudge && !ok ? ' nudge' : '')}><input type="checkbox" checked={ok} onChange={e => setOk(e.target.checked)} /> J'accepte de miser {n || 0} HTG, et mon ami devra miser le même montant.</label>}
             </section>
           )}
 
