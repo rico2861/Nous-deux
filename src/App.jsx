@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { Component, lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { api, normId, setUrl, store, useToast, Icon, Avatar, LogoMark } from './lib.jsx';
 import Auth from './screens/Auth.jsx';
 import Home from './screens/Home.jsx';
@@ -21,6 +21,16 @@ const Multi = lazy(() => import('./screens/Multi.jsx'));
 const Ranks = lazy(() => import('./screens/Ranks.jsx'));
 const Rules = lazy(() => import('./screens/Rules.jsx'));
 const isRules = () => /^\/regles\/?$/.test(location.pathname);
+// une page qui plante n'emporte pas toute l'application : le menu reste utilisable, l'erreur part au journal
+class PageGuard extends Component {
+  constructor(p) { super(p); this.state = { err: null }; }
+  static getDerivedStateFromError(err) { return { err }; }
+  componentDidCatch(err, info) { try { fetch('/api/log/client', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ msg: String(err?.message || err).slice(0, 200), where: 'page admin', page: location.pathname, stack: `${err?.stack || ''}\n${info?.componentStack || ''}`.slice(0, 600) }) }).catch(() => {}); } catch { /* hors ligne */ } }
+  render() {
+    if (!this.state.err) return this.props.children;
+    return <div className="card crash-page" role="alert"><h2 className="h3">Cette page n'a pas pu s'afficher</h2><p className="muted small">{String(this.state.err?.message || this.state.err).slice(0, 160)}</p><p className="muted small">L'erreur est enregistrée dans le Journal des erreurs. Les autres pages du menu restent disponibles.</p><button className="btn sm" onClick={() => this.setState({ err: null })}>Réessayer</button></div>;
+  }
+}
 const Wait = () => <div className="page"><div className="skeleton" /><div className="skeleton short" /></div>;
 
 const params = new URLSearchParams(location.search);
@@ -65,8 +75,8 @@ export default function App() {
   useEffect(() => {
     const click = e => { const a = e.target.closest?.('a[href="/regles"]'); if (!a || e.ctrlKey || e.metaKey || e.button) return; e.preventDefault(); rulesIn.current = true; history.pushState(null, '', '/regles'); setRules(true); };
     const pop = () => setRules(isRules());
-    document.addEventListener('click', click); addEventListener('popstate', pop);
-    return () => { document.removeEventListener('click', click); removeEventListener('popstate', pop); };
+    document.addEventListener('click', click, true); addEventListener('popstate', pop);
+    return () => { document.removeEventListener('click', click, true); removeEventListener('popstate', pop); };
   }, []);
   const [resetToken, setResetToken] = useState(params.get('reset'));
   const [offline, setOffline] = useState(false);
@@ -96,7 +106,14 @@ export default function App() {
   // menu de l'administration selon le rôle (propriétaire ou membre de l'équipe)
   const [perms, setPerms] = useState(null);
   const staff = !!me && (me.role === 'admin' || !!me.adminRole);
-  useEffect(() => { if (staff) api('/admin/me').then(d => setPerms(d.perms)).catch(() => setPerms([])); else setPerms(null); }, [staff, me?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // permissions admin : nouvelle tentative si le serveur répond mal (démarrage à froid, réseau), le menu ne reste jamais vide
+  useEffect(() => {
+    if (!staff) { setPerms(null); return; }
+    let stop = false, n = 0;
+    const load = () => api('/admin/me').then(d => { if (!stop) setPerms(d.perms || []); }).catch(() => { if (!stop && ++n < 4) setTimeout(load, 1500 * n); else if (!stop) setPerms([]); });
+    load();
+    return () => { stop = true; };
+  }, [staff, me?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const [more, setMore] = useState(false);
   const nav0 = (t, s = null, ps = null) => { setTab(t); setSub(s); setPseudo(ps); store.set('nd-tab', t); const url = pathOf(t, s, ps); if (location.pathname + location.search !== url) history.pushState(null, '', url); window.scrollTo(0, 0); };
   const go = t => nav0(t);
@@ -121,7 +138,7 @@ export default function App() {
   const nav = admin ? [['admin', 'Administration', Icon.chart], ['games', 'Les jeux', Icon.grid], ['tournaments', 'Tournois', Icon.trophy], ['profile', 'Compte', Icon.user]] : staff ? [...playerNav, ['admin', 'Administration', Icon.shield]] : playerNav;
   const current = nav.some(n => n[0] === tab) ? tab : nav[0][0];
   const tabbar = admin ? [['admin', 'Admin', Icon.chart], ['tournaments', 'Tournois', Icon.trophy], ['games', 'Jeux', Icon.grid]] : [['home', 'Accueil', Icon.home], ['games', 'Jeux', Icon.grid], ['tournaments', 'Tournois', Icon.trophy], ['parties', 'Parties', Icon.list]];
-  const adminMenu = staff && perms ? ADMIN_MENU.map(g => ({ ...g, items: g.items.filter(it => allowed(me, perms, it[3])) })).filter(g => g.items.length) : [];
+  const adminMenu = staff && (perms || me.role === 'admin') ? ADMIN_MENU.map(g => ({ ...g, items: g.items.filter(it => allowed(me, perms, it[3])) })).filter(g => g.items.length) : [];
   const adminSub = current === 'admin' ? (sub || '') : null;
   const AdminLinks = ({ onPick }) => adminMenu.map(g => (
     <div key={g.group} className="side-group"><p className="side-gt">{g.group}</p>
@@ -159,7 +176,7 @@ export default function App() {
           {current === 'players' && (pseudo ? (sub === 'carnet' ? <Duo pseudo={pseudo} me={me} onOpen={openGame} onBack={() => nav0('players', null, pseudo)} /> : <PlayerProfile pseudo={pseudo} me={me} setMe={setMe} onOpen={openGame} onBack={() => nav0('players')} onDuo={() => nav0('players', 'carnet', pseudo)} />)
             : <Players me={me} setMe={setMe} onOpen={openGame} sub={sub} onTab={k => nav0('players', k)} onProfile={ps => nav0('players', null, ps)} />)}
           {current === 'profile' && <Profile me={me} setMe={setMe} onLogout={logout} />}
-          {current === 'admin' && staff && <Suspense fallback={<div className="skeleton" />}><Admin sub={sub} me={me} perms={perms || []} onNav={s => nav0('admin', s)} /></Suspense>}
+          {current === 'admin' && staff && <PageGuard key={'adm:' + (sub || '')}><Suspense fallback={<div className="skeleton" />}><Admin sub={sub} me={me} perms={perms || []} onNav={s => nav0('admin', s)} /></Suspense></PageGuard>}
           {current === 'wallet' && <Suspense fallback={<Wait />}><Wallet /></Suspense>}
           {current === 'tournaments' && <Suspense fallback={<Wait />}><Tournaments sub={sub} me={me} onNav={s => nav0('tournaments', s)} onOpen={openGame} /></Suspense>}
           {current === 'multi' && <Suspense fallback={<Wait />}><Multi me={me} onOpen={openGame} goPlayers={s => nav0('players', s)} /></Suspense>}
