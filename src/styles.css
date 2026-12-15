@@ -2585,3 +2585,12 @@ input[type="search"]::-webkit-search-cancel-button, input[type="search"]::-webki
 .more-admin .side-link svg { width: 20px; height: 20px; color: var(--rose); }
 .more-admin .side-link[aria-current=page] { background: color-mix(in srgb, var(--rose) 14%, var(--card)); color: var(--rose); }
 @media (max-width: 340px) { .more-admin .side-group { grid-template-columns: 1fr; } }
+
+/* Fenêtre de mise (Multijoueur) */
+.stake-modal .stake-top { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+.stake-modal .stake-top > span:nth-child(2) { flex: 1; min-width: 140px; display: grid; }
+.stake-modal .stake-top small { color: var(--mute); }
+.stake-modal .err-line, .err-line { color: var(--rose); font-weight: 700; }
+.btn.soft-off { opacity: .6; }
+.check-row.nudge { outline: 2px solid var(--rose); outline-offset: 4px; border-radius: 10px; animation: nudge .35s; }
+@keyframes nudge { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
