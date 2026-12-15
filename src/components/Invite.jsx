@@ -132,7 +132,7 @@ export default function InviteFlow({ me, setMe, onClose, onOpen, preset, to }) {
               <button type="button" role="tab" aria-selected={!money} className={!money ? 'on' : ''} onClick={() => pickMoney(false)}><Icon.swords />Gratuit</button>
               <button type="button" role="tab" aria-selected={money} className={money ? 'on' : ''} onClick={() => pickMoney(true)}><Icon.wallet />Avec mise</button>
             </div>
-            {money && <p className="small muted inv-money-note">Chaque joueur mise le même montant, fixé par toi. Ton ami doit accepter et réserver sa mise pour entrer ; la partie ne démarre que quand tout le monde a misé.</p>}
+            {money && <p className="small muted inv-money-note">Chaque joueur mise le même montant, fixé par toi. La partie démarre quand ton ami a misé lui aussi ; à partir de là, pas de retour en arrière : celui qui abandonne perd. <a href="/regles">Les règles</a></p>}
             {money && terms && !terms.open && <div className="mp-off"><Icon.shield /><div><b>Les parties avec mise ne sont pas encore ouvertes</b><p className="small muted">L'administration doit d'abord les activer. Tu peux jouer gratuitement en attendant.</p></div></div>}
           </section>
 
@@ -175,7 +175,7 @@ export default function InviteFlow({ me, setMe, onClose, onOpen, preset, to }) {
                 <div className="win-gets"><small>Le gagnant reçoit</small><b>{Number(terms.terms.netPerWinner).toLocaleString('fr-FR')} HTG</b></div>
               )}
               {short && <p className="small err-line">Solde insuffisant : il te manque {(n - avail).toLocaleString('fr-FR')} HTG.</p>}
-              <p className="small muted">Ta mise est réservée tout de suite. Si ton ami ne mise pas, tu peux annuler le salon : ta mise t'est rendue en entier. Égalité ou partie annulée : chacun récupère sa mise.</p>
+              <p className="small muted">Ta mise est réservée tout de suite. Tant que ton ami n'a pas misé, tu peux annuler : ta mise t'est rendue en entier (automatiquement au bout de 2 h sans adversaire). Égalité : chacun récupère sa mise.</p>
               {canStake && <label className="check-row"><input type="checkbox" checked={ok} onChange={e => setOk(e.target.checked)} /> J'accepte de miser {n || 0} HTG, et mon ami devra miser le même montant.</label>}
             </section>
           )}

@@ -110,6 +110,7 @@ export default function Wallet() {
         <StatCard label="Total gagné" value={`${g(T.won)} HTG`} tone="good" icon={Icon.trophy} />
         <StatCard label="Total retiré" value={`${g(T.withdrawn)} HTG`} icon={Icon.send} />
       </section>
+      <p className="small wl-rules"><a href="/regles">Règles des dépôts, retraits et parties avec mise</a></p>
 
       {!d.eligibility.ok && <Eligibility d={d} onDone={load} />}
 

@@ -155,9 +155,9 @@ export default function GameRoom({ id, me, setMe, onExit, onOpen, bell }) {
   }
   if (G.status === 'lobby') return (
     <div className="room">{top}
-      {view.money && <MoneyBanner money={view.money} me={me} players={players} lobby isHost={G.host === me.id} onLeave={async () => { if (!(await ask({ title: 'Quitter le salon', text: 'Ta mise te sera rendue intégralement.', ok: 'Quitter' }))) return; try { await api(`/games/${id}/leave`, {}); toast('Mise rendue sur ton solde disponible'); onExit(); } catch (x) { toast(x.message, false); } }} />}
+      {view.money && <MoneyBanner money={view.money} me={me} players={players} lobby isHost={G.host === me.id} />}
       <Lobby G={G} players={players} me={me} mail={view.mail} arena={view.arena} onChoose={choose} onSettings={async body => { try { apply(await api(`/games/${id}/settings`, body)); } catch (x) { toast(x.message, false); } }} onStart={async () => { try { apply(await api(`/games/${id}/start`, {})); } catch (x) { toast(x.message, false); } }}
-        onCancel={async () => { try { await api(`/games/${id}/cancel`, {}); toast('Partie annulée'); onExit(); } catch (x) { toast(x.message, false); } }} />
+        onCancel={async () => { try { const r = await api(`/games/${id}/cancel`, {}); toast(r.refunded ? 'Partie annulée : ta mise est revenue sur ton solde' : 'Partie annulée'); onExit(); } catch (x) { toast(x.message, false); } }} />
       {chooseGate && <AgeGate onCancel={() => setChooseGate(null)} onDone={u => { setMe?.(u); const g = chooseGate; setChooseGate(null); setTimeout(() => choose(g, true), 0); }} />}
     </div>
   );
@@ -432,7 +432,7 @@ function Lobby({ G, players, me, mail, arena, onStart, onChoose, onSettings, onC
           : players.length >= 2 && !open
           ? <button className="btn full" onClick={onStart}>Lancer maintenant ({players.length} joueurs)</button>
           : <p className="lb-wait"><span className="typing"><i /><i /><i /></span>{open ? 'Choisissez un jeu pour commencer' : G.isPublic ? 'Recherche d\'un partenaire en ligne…' : 'En attente de ton invité(e)…'}</p>}
-        {players.length < 2 && <button className={'link sm lb-cancel' + (armed ? ' armed' : '')} onClick={() => (armed ? onCancel() : setArmed(true))}>{armed ? 'Sûr ? Touche encore pour annuler la partie' : 'Annuler cette partie'}</button>}
+        {players.length < 2 && <button className={'link sm lb-cancel' + (armed ? ' armed' : '')} onClick={() => (armed ? onCancel() : setArmed(true))}>{armed ? 'Sûr ? Touche encore pour annuler la partie' : G.money ? 'Annuler et récupérer ma mise' : 'Annuler cette partie'}</button>}
       </div>
     </div>
   );
@@ -610,9 +610,10 @@ function StakeJoin({ offer, onJoin, onCancel }) {
       {offer.arenaLabel && <p className="muted">{offer.arenaLabel} · chrono obligatoire</p>}
       <Terms t={t} />
       <ul className="small">{t.rules.map(r => <li key={r}>{r}</li>)}</ul>
+      <p className="small"><a href="/regles">Lire toutes les règles des mises</a></p>
       {el && !el.ok && <StakeEligibility why={el.why} country={w.country} onDone={() => setRel(r => r + 1)} />}
       <p className="small">Ton solde disponible : <b>{bal ? htg(bal.available) : '…'}</b>{short && <> — insuffisant. <a href="/wallet?action=depot">Déposer de l'argent</a></>}</p>
-      <label className="check-row"><input type="checkbox" checked={ok} onChange={e => setOk(e.target.checked)} /> J'accepte de miser {htg(M.stake)} selon ces règles. La somme sera réservée sur mon solde jusqu'à la fin de la partie.</label>
+      <label className="check-row"><input type="checkbox" checked={ok} onChange={e => setOk(e.target.checked)} /> J'accepte de miser {htg(M.stake)} selon ces règles. Une fois misé, pas de retour en arrière : si j'abandonne ou si je ne joue plus, je perds ma mise et l'autre gagne.</label>
       <div className="row start"><button className="btn" disabled={!ok || busy || short || el?.ok === false} onClick={async () => { setBusy(true); try { await onJoin(); } catch (x) { toast(x.message, false); setBusy(false); } }}>{busy ? 'Réservation…' : `Miser ${htg(M.stake)} et rejoindre`}</button><button className="btn ghost" onClick={onCancel}>Non merci</button></div>
       <p className="small muted">Tu préfères sans argent ? Propose une partie gratuite : elles restent toujours disponibles.</p>
     </div>
@@ -630,9 +631,8 @@ function MoneyBanner({ money, me, players, lobby, isHost, onLeave, done }) {
   return (
     <div className="money-banner">
       <b>Mise : {htg(money.stake)} par joueur · le gagnant reçoit {htg(money.terms.netPerWinner)}</b>
-      <span>{lobby ? `${money.reserved.length}/${money.terms.players} mises réservées · la partie démarre quand tout le monde a misé` : done ? 'Règlement en cours…' : 'Que le meilleur gagne'}</span>
-      {lobby && !isHost && money.mine === 'RESERVED' && <button className="link sm" onClick={onLeave}>Quitter et récupérer ma mise</button>}
-      {lobby && isHost && <small className="muted">Annuler la partie rembourse tout le monde.</small>}
+      <span>{lobby ? `${money.reserved.length}/${money.terms.players} mises réservées · la partie démarre quand tout le monde a misé` : done ? 'Règlement en cours…' : 'Mises engagées : celui qui abandonne perd, l\'autre gagne'}</span>
+      {lobby && <small className="muted">{money.reserved.length < 2 && isHost ? 'Personne d\'autre n\'a encore misé : tu peux annuler, ta mise t\'est rendue en entier.' : 'Mises engagées : plus de retour en arrière.'} Sans adversaire au bout de 2 h, la partie est annulée et chaque mise est rendue automatiquement.</small>}
       {players && null}
     </div>
   );

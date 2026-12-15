@@ -19,6 +19,8 @@ const Wallet = lazy(() => import('./screens/Wallet.jsx'));
 const Tournaments = lazy(() => import('./screens/Tournaments.jsx'));
 const Multi = lazy(() => import('./screens/Multi.jsx'));
 const Ranks = lazy(() => import('./screens/Ranks.jsx'));
+const Rules = lazy(() => import('./screens/Rules.jsx'));
+const isRules = () => /^\/regles\/?$/.test(location.pathname);
 const Wait = () => <div className="page"><div className="skeleton" /><div className="skeleton short" /></div>;
 
 const params = new URLSearchParams(location.search);
@@ -56,6 +58,15 @@ export default function App() {
   useEffect(() => {
     const pop = () => { const r = parsePath(); if (r.game) { setGameId(r.game); return; } setGameId(null); if (r.tab) { setTab(r.tab); setSub(r.sub || null); setPseudo(r.pseudo || null); } };
     addEventListener('popstate', pop); return () => removeEventListener('popstate', pop);
+  }, []);
+  // page publique des règles : ouverte depuis n'importe quel lien « /regles », sans recharger l'application
+  const [rules, setRules] = useState(isRules);
+  const rulesIn = useRef(false); // ouverte depuis l'application (Retour = page précédente)
+  useEffect(() => {
+    const click = e => { const a = e.target.closest?.('a[href="/regles"]'); if (!a || e.ctrlKey || e.metaKey || e.button) return; e.preventDefault(); rulesIn.current = true; history.pushState(null, '', '/regles'); setRules(true); };
+    const pop = () => setRules(isRules());
+    document.addEventListener('click', click); addEventListener('popstate', pop);
+    return () => { document.removeEventListener('click', click); removeEventListener('popstate', pop); };
   }, []);
   const [resetToken, setResetToken] = useState(params.get('reset'));
   const [offline, setOffline] = useState(false);
@@ -97,6 +108,7 @@ export default function App() {
     sessionStorage.clear(); setMeState(null); setGameId(null); setTab('home'); history.replaceState(null, '', '/'); toast('Tu es déconnecté(e). À bientôt !');
   };
 
+  if (rules) return <main className="page fade rules-wrap"><Suspense fallback={<Wait />}><Rules onBack={() => { if (rulesIn.current) history.back(); else { history.replaceState(null, '', me ? pathOf(tab) : '/'); setRules(false); } }} /></Suspense></main>;
   if (me === undefined) return null; // l'écran d'ouverture reste affiché
   if (!me || resetToken) return <Auth invite={invite} resetToken={resetToken} offline={offline} onDone={u => { setMe(u); setResetToken(null); setUrl(''); const deep = start.tab && start.tab !== 'home' && (start.tab === 'admin') === (u.role === 'admin'); const t = deep ? start.tab : u.role === 'admin' ? 'admin' : 'home'; store.set('nd-tab', t); setTab(t); if (!deep) history.replaceState(null, '', pathOf(t)); window.scrollTo(0, 0); }} />;
   const panel = notifOpen && <NotifPanel n={notif} onClose={() => setNotifOpen(false)} onOpenGame={openGame} />;
@@ -164,6 +176,7 @@ export default function App() {
             <div className="more-grid">{nav.filter(n => !tabbar.some(t => t[0] === n[0]) && !(admin && n[0] === 'admin')).map(([id, label, Ic]) => (
               <a key={id} href={pathOf(id)} aria-current={current === id ? 'page' : undefined} onClick={e => { e.preventDefault(); setMore(false); go(id); }}><Ic /><span>{label}</span></a>))}</div>
             {staff && <div className="more-admin"><AdminLinks onPick={() => setMore(false)} /></div>}
+            {!admin && <a className="more-rules" href="/regles" onClick={() => setMore(false)}><Icon.book />Règles et politiques</a>}
             <button className="btn ghost full" onClick={logout}>Se déconnecter</button>
           </div>
         </div>
