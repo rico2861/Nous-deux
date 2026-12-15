@@ -2575,3 +2575,13 @@ input[type="search"]::-webkit-search-cancel-button, input[type="search"]::-webki
 .bal-chip { flex: none; white-space: nowrap; }
 .mtop .side-brand { min-width: 0; }
 @media (max-width: 400px) { .bal-chip { padding: 0 10px; gap: 4px; } .bal-chip small { display: none; } .mtop .brand { font-size: 17px; } }
+
+/* Menu admin dans « Plus » (téléphone) : icônes à taille fixe, liens en grille lisible
+   (avant : la taille des icônes n'existait que pour l'ordinateur → icône géante sur iPhone) */
+.side-link svg { flex: none; width: 22px; height: 22px; }
+.more-admin .side-group { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
+.more-admin .side-gt { grid-column: 1 / -1; margin: 0 0 2px; font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--mute); }
+.more-admin .side-link { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 8px 12px; border-radius: 14px; background: var(--soft); color: var(--ink); font-weight: 700; font-size: 14px; line-height: 1.2; text-decoration: none; }
+.more-admin .side-link svg { width: 20px; height: 20px; color: var(--rose); }
+.more-admin .side-link[aria-current=page] { background: color-mix(in srgb, var(--rose) 14%, var(--card)); color: var(--rose); }
+@media (max-width: 340px) { .more-admin .side-group { grid-template-columns: 1fr; } }
