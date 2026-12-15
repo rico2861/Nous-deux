@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { api, useToast, Icon, fold } from '../lib.jsx';
+import { api, useToast, Icon, fold, usePages, Pager } from '../lib.jsx';
 import { MODES, MODE } from '../../shared/content.js';
 import { TTT_SIZES, DOMINO_VARIANTS, TIMERS } from '../../shared/arena.js';
 import { FAMILIES, GAME_FAMILY } from '../../shared/profile.js';
@@ -308,6 +308,8 @@ function Transactions({ preset = {}, onUser }) {
   const qs = Object.entries(f).filter(([, v]) => v !== '' && v != null).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
   const [d, load, err] = useLoad('/admin/transactions?' + qs, [qs]);
   const [open, setOpen] = useState(null);
+  const pg = usePages(d ? d.rows : [], 25);
+  useEffect(() => pg.setPage(0), [qs]); // eslint-disable-line react-hooks/exhaustive-deps
   if (err) return <Err err={err} />; if (!d) return <div className="skeleton" />;
   const V = { '': 'Toutes', pending: `En attente (${d.flags.pending})`, expired: `Expirées (${d.flags.expired})`, intervention: `Intervention requise (${d.flags.intervention})`, inconsistent: `Incohérentes (${d.flags.inconsistent})`, duplicates: 'Doublons possibles' };
   return (
@@ -327,14 +329,16 @@ function Transactions({ preset = {}, onUser }) {
       </form>
       <section className="card">
         <p className="small muted">{d.rows.length} transaction(s){d.rows.length >= 300 ? ' (300 plus récentes : affine les filtres)' : ''}. Heures locales ; stockage en UTC. On peut relancer une vérification serveur, jamais forcer un succès.</p>
+        <Pager {...pg} label="transactions" compact />
         <table className="tbl tx"><thead><tr><th>Transaction</th><th>Joueur</th><th>Type</th><th>Montant</th><th>Statut</th><th>Créée</th><th>Confirmée</th><th>Source</th></tr></thead>
-          <tbody>{d.rows.map(r => <tr key={r.kind + r.id} className={'click' + (open === r.id ? ' on' : '')} onClick={() => setOpen(open === r.id ? null : r.id)}>
+          <tbody>{pg.items.map(r => <tr key={r.kind + r.id} className={'click' + (open === r.id ? ' on' : '')} onClick={() => setOpen(open === r.id ? null : r.id)}>
             <td><code>{r.id.length > 18 ? r.id.slice(0, 16) + '…' : r.id}</code>{r.moncashId && <small className="muted block">MonCash {r.moncashId}</small>}</td>
             <td><button className="link" onClick={e => { e.stopPropagation(); onUser(r.userId); }}>{r.player}</button></td>
             <td>{r.typeLabel}<small className="muted block">{r.method}</small></td><td className="num">{h(r.amount)}</td>
             <td><Badge s={r.status} map={PAYST} />{r.failReason && <small className="muted block">{r.failReason}</small>}</td>
             <td>{dt(r.createdAt)}</td><td>{dt(r.confirmedAt)}</td><td>{r.source}{r.gameRef && <small className="muted block">{r.gameRef}</small>}</td></tr>)}</tbody></table>
         {!d.rows.length && <p className="muted">Aucune transaction ne correspond.</p>}
+        <Pager {...pg} label="transactions" />
       </section>
       {open && <TxDetail id={open} canVerify={d.canVerify} onClose={() => setOpen(null)} onChange={load} />}
     </div>
@@ -537,14 +541,18 @@ const PAY = { PENDING: 'En attente', CONFIRMED: 'Confirmé', FAILED: 'Échoué',
 function Ledger() {
   const [kind, setKind] = useState('');
   const [d, , err] = useLoad('/admin/ledger' + (kind ? '?kind=' + kind : ''), [kind]);
+  const pg = usePages(d ? d.txns : [], 25);
+  useEffect(() => pg.setPage(0), [kind]); // eslint-disable-line react-hooks/exhaustive-deps
   if (err) return <Err err={err} />; if (!d) return <div className="skeleton" />;
   const K = d.kinds;
   return (
     <section className="card">
       <div className="seg-tabs">{[['', 'Toutes'], ...Object.entries(K)].map(([k, l]) => <button key={k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)}>{l}</button>)}</div>
       <p className="small muted">Registre immuable : chaque opération est équilibrée ; une erreur se corrige par une nouvelle écriture, jamais en effaçant.</p>
-      <ul className="adm-list">{d.txns.map(t => <li key={t.id}><span><b>{t.label}</b> <small className="muted">{t.memo}</small><br /><small className="muted">{dt(t.at)} · {t.user ? `${t.user.prenom} @${t.user.pseudo}` : 'plateforme'} · {t.id}</small></span>
+      <Pager {...pg} label="écritures" compact />
+      <ul className="adm-list">{pg.items.map(t => <li key={t.id}><span><b>{t.label}</b> <small className="muted">{t.memo}</small><br /><small className="muted">{dt(t.at)} · {t.user ? `${t.user.prenom} @${t.user.pseudo}` : 'plateforme'} · {t.id}</small></span>
         <span className="small">{(t.lines || []).map((l, i) => <span key={i} className="ledger-line">{l.acc} <b className={l.amount > 0 ? 'w' : ''}>{l.amount > 0 ? '+' : ''}{g(l.amount / 100)} HTG</b></span>)}</span></li>)}</ul>
+      <Pager {...pg} label="écritures" />
     </section>
   );
 }

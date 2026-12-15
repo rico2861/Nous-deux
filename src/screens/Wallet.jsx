@@ -70,7 +70,7 @@ export default function Wallet() {
     const ql = query.trim().toLowerCase();
     return all.filter(r => (filter === 'all' || r.tab === filter || (filter === 'deposit' && r.pay)) && (!ql || JSON.stringify(r).toLowerCase().includes(ql)));
   }, [d, filter, query]);
-  const pg = usePages(rows, 12);
+  const pg = usePages(rows, 15);
   useEffect(() => pg.setPage(0), [filter, query]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!d) return <div className="wallet"><div className="skeleton wl-skel" /><div className="skeleton" /></div>;
@@ -129,6 +129,7 @@ export default function Wallet() {
           <label className="wl-search"><Icon.search /><input className="field" type="search" placeholder="Rechercher (montant, référence…)" value={query} onChange={e => setQuery(e.target.value)} aria-label="Rechercher dans l'historique" /></label>
         </div>
         <div className="chip-row" role="tablist">{Object.entries(FILTERS).map(([k, l]) => <button key={k} role="tab" aria-selected={filter === k} className={'chip' + (filter === k ? ' on' : '')} onClick={() => setFilter(k)}>{l}</button>)}</div>
+        <Pager {...pg} label="opérations" compact />
         {pg.items.length ? <ul className="wl-hist">{pg.items.map(r => <HistRow key={r.key} r={r} onOpen={() => setSheet({ detail: r })} />)}</ul>
           : <EmptyState icon={Icon.wallet} title={query ? 'Aucun résultat' : 'Rien ici pour l\'instant'} text={`Aucune opération${query ? ' pour cette recherche' : ' dans cette catégorie'}.`} action={!d.payments.length && <button className="btn sm" onClick={() => setSheet('deposit')}>Faire mon premier dépôt</button>} />}
         <Pager {...pg} label="opérations" />

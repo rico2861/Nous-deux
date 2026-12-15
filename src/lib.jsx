@@ -300,16 +300,27 @@ export function usePages(list, size) {
   const [page, setPage] = useState(0);
   const pages = Math.max(1, Math.ceil(list.length / size));
   const p = Math.min(page, pages - 1);
-  return { items: list.slice(p * size, p * size + size), page: p, pages, setPage };
+  return { items: list.slice(p * size, p * size + size), page: p, pages, setPage, total: list.length, size };
 }
-export function Pager({ page, pages, setPage, label = 'éléments' }) {
+// Précédent / Suivant : reste sur la liste (remonte en haut de la carte, pas de la page) ; « compact » = version courte au-dessus de la liste
+export function Pager({ page, pages, setPage, total, size, label = 'éléments', compact }) {
+  const ref = useRef(null);
   if (pages <= 1) return null;
-  const go = n => { setPage(n); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+  const go = n => {
+    setPage(Math.max(0, Math.min(pages - 1, n)));
+    const box = ref.current?.closest('section, .card');
+    if (box) { const top = box.getBoundingClientRect().top + window.scrollY - 76; if (window.scrollY > top) window.scrollTo({ top, behavior: 'smooth' }); }
+    else window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  const from = page * (size || 0) + 1, to = Math.min(total || 0, (page + 1) * (size || 0));
+  const info = total ? `${from}–${to} sur ${total}` : `Page ${page + 1} sur ${pages}`;
   return (
-    <nav className="pager" aria-label={'Pages de ' + label}>
-      <button className="btn ghost sm" disabled={page === 0} onClick={() => go(page - 1)}><Icon.back />Précédent</button>
-      <span>Page {page + 1} sur {pages}</span>
-      <button className="btn ghost sm" disabled={page >= pages - 1} onClick={() => go(page + 1)}>Suivant<Icon.chev /></button>
+    <nav ref={ref} className={'pager' + (compact ? ' compact' : '')} aria-label={'Pages de ' + label}>
+      {!compact && pages > 2 && <button className="btn ghost sm pg-edge" disabled={page === 0} onClick={() => go(0)} aria-label="Première page">«</button>}
+      <button className="btn ghost sm" disabled={page === 0} onClick={() => go(page - 1)} aria-label="Page précédente"><Icon.back /><span className="pg-t">Précédent</span></button>
+      <span className="pg-info" aria-live="polite">{info}{total && !compact ? <small> · page {page + 1}/{pages}</small> : null}</span>
+      <button className="btn ghost sm" disabled={page >= pages - 1} onClick={() => go(page + 1)} aria-label="Page suivante"><span className="pg-t">Suivant</span><Icon.chev /></button>
+      {!compact && pages > 2 && <button className="btn ghost sm pg-edge" disabled={page >= pages - 1} onClick={() => go(pages - 1)} aria-label="Dernière page">»</button>}
     </nav>
   );
 }
