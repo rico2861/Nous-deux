@@ -411,10 +411,13 @@ async function cancelMoneyGame(id, reason, by) {
   for (const p of await loadPlayers(id)) await notify(p.id, 'done', 'Partie avec mise annulée', `${reason} : ta mise t'a été rendue.`, id, null);
   return r;
 }
-// entretien : salons avec mise jamais complétés (24 h), parties figées (le chrono avance), règlements manquants
+// entretien : salons avec mise jamais complétés (2 h), parties figées (le chrono avance), règlements manquants
+let maintAt = 0;
+const within = (ms, job) => Promise.race([Promise.resolve().then(job).catch(() => {}), new Promise(r => setTimeout(r, ms))]);
+const LOBBY_TTL = 2 * 3600_000; // salon avec mise jamais complété : annulé et remboursé au bout de 2 h
 async function moneyMaintenance() {
   const t = now();
-  for (const r of await all(`select id from nous_deux.games where money and status = 'lobby' and created_at < $1 limit 20`, [t - 24 * 3600_000])) await cancelMoneyGame(r.id, 'partie jamais complétée', null).catch(() => {});
+  for (const r of await all(`select id from nous_deux.games where money and status = 'lobby' and created_at < $1 limit 20`, [t - LOBBY_TTL])) await cancelMoneyGame(r.id, 'partie jamais complétée', null).catch(() => {});
   for (const r of await all(`select id from nous_deux.games where money and status = 'play' and updated_at < $1 limit 20`, [t - 120_000])) {
     const g = await loadGame(r.id); const st = g.state;
     if (!st || st.pending) continue;
@@ -427,7 +430,8 @@ async function moneyMaintenance() {
 async function leaveLobby(req, res, u, id) {
   const g = await loadGame(id);
   if (g.status !== 'lobby') fail(409, 'La partie a commencé : tu peux abandonner depuis la partie.');
-  if (g.host === u.id) fail(409, 'Tu as créé la partie : annule-la pour rembourser tout le monde.');
+  if (g.host === u.id) fail(409, 'Tu as créé la partie : annule-la pour récupérer ta mise (possible tant que personne d\'autre n\'a misé).');
+  if (g.money) fail(409, 'Tu as misé : on ne peut plus revenir en arrière. Si la partie ne se complète pas dans les 2 h, toutes les mises sont rendues.', 'STAKES_LOCKED');
   const r = await one('delete from nous_deux.players where game_id = $1 and user_id = $2 and (select status from nous_deux.games where id = $1) = \'lobby\' returning user_id', [id, u.id]);
   if (!r) fail(409, 'Tu ne fais pas partie de ce salon.');
   if (g.money) await stakes.refundOne(id, u.id, 'salon quitté', u.id);
@@ -1512,7 +1516,11 @@ async function cancelGame(req, res, u, id) {
   const g = await loadGame(id);
   if (g.host !== u.id) fail(403, 'Seule la personne qui a lancé la partie peut l\'annuler.');
   if (g.status !== 'lobby') fail(409, 'La partie a déjà commencé : tu peux la terminer, mais plus l\'annuler.');
-  if (g.money) { await cancelMoneyGame(id, 'partie annulée par son créateur', u.id); return json(res, 200, { ok: true, refunded: true }); }
+  if (g.money) {
+    const others = Number((await one(`select count(*)::int as n from nous_deux.game_stakes where game_id = $1 and user_id <> $2 and status = 'RESERVED'`, [id, u.id])).n);
+    if (others) fail(409, 'Un autre joueur a déjà misé : la partie ne peut plus être annulée. Si elle ne se complète pas dans les 2 h, toutes les mises sont rendues.', 'STAKES_LOCKED');
+    await cancelMoneyGame(id, 'partie annulée par son créateur', u.id); return json(res, 200, { ok: true, refunded: true });
+  }
   const ok = await one(`delete from nous_deux.games where id = $1 and status = 'lobby' and (select count(*) from nous_deux.players where game_id = $1) < 2 returning id`, [id]);
   if (!ok) fail(409, 'Quelqu\'un vient de rejoindre la partie : elle ne peut plus être annulée.');
   await q('delete from nous_deux.notifications where game_id = $1', [id]);
@@ -1623,6 +1631,14 @@ export default async function handler(req, res) {
       await sweepPayments(40).catch(() => {}); await moneyMaintenance().catch(() => {});
       return json(res, 200, out);
     }
+    // règles publiques (page /regles) : les chiffres viennent des réglages en vigueur
+    if (method === 'GET' && path === '/rules') {
+      const S = await settings();
+      return json(res, 200, { stakes: { enabled: !!S['finance.stakesEnabled'], min: S['stakes.min'], max: S['stakes.max'], daily: S['stakes.dailyLimit'], games: S['stakes.games'].map(m => MODE[m]?.t).filter(Boolean), lobbyHours: LOBBY_TTL / 3600_000, rules: stakes.STAKE_RULES },
+        deposit: { min: S['finance.minDeposit'], max: S['finance.maxDeposit'], daily: S['finance.dailyDepositLimit'], expiry: S['finance.paymentExpiryMinutes'] },
+        withdrawal: { enabled: !!S['finance.withdrawalsEnabled'], min: S['finance.minWithdrawal'], daily: S['finance.dailyWithdrawalLimit'], wagerPct: S['finance.wagerPct'], kyc: !!S['finance.kycRequired'] },
+        countries: S['finance.allowedCountries'] });
+    }
     if (method === 'GET' && path === '/auth/me') { const u = await currentUser(req); return json(res, 200, { user: u ? publicUser(u) : null }); }
 
     // lien de paiement à usage unique : propriétaire, statut et échéance vérifiés, puis consommé
@@ -1635,6 +1651,9 @@ export default async function handler(req, res) {
     }
     const u = await needUser(req);
     req._uid = u.id;
+    // entretien des mises pendant la navigation (au plus une fois par minute et par instance, 2 s max) :
+    // salons jamais complétés remboursés, parties figées avancées au chrono, règlements manquants rattrapés
+    if (Date.now() - maintAt > 60_000) { maintAt = Date.now(); await within(2000, moneyMaintenance); }
     if (path.startsWith('/admin/logs')) { if ((await logsRoutes({ method, path, b, u, res, json, url, ip: ip(req), limit })) !== false) return; }
     if (method === 'POST' && path === '/auth/resend') {
       await limit('resend:' + u.id, 3, 3600);

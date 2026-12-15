@@ -108,7 +108,7 @@ export default function Multi({ onOpen, goPlayers }) {
           <div className="wl-amount"><input id="stk" className="field" type="number" inputMode="numeric" min={prev.min} max={prev.max} step="1" value={stake} onChange={e => setStake(e.target.value)} /><span>HTG</span></div>
           <div className="chip-row">{[25, 50, 100, 250, 500, 1000].filter(v => v >= prev.min && v <= prev.max).map(v => <button key={v} className={'chip sm' + (Number(stake) === v ? ' on' : '')} onClick={() => setStake(v)}>{v}</button>)}</div>
           <div className="win-gets"><small>{prev.terms.winners > 1 ? 'Chaque gagnant reçoit' : 'Le gagnant reçoit'}</small><b>{Number(prev.terms.netPerWinner).toLocaleString('fr-FR')} HTG</b></div>
-          <p className="small muted">La mise est retirée de ton solde disponible et réservée jusqu'au résultat. Égalité ou partie annulée : mises rendues. Pas de robot.</p>
+          <p className="small muted">La mise est réservée jusqu'au résultat. Sans adversaire, tu annules et tu la récupères (automatique au bout de 2 h). Une fois que tout le monde a misé, pas de retour en arrière : celui qui abandonne perd. Égalité : mises rendues. <a href="/regles">Les règles</a></p>
           <label className="check-row"><input type="checkbox" checked={ok} onChange={e => setOk(e.target.checked)} /> J'accepte de miser {stake} HTG selon ces règles.</label>
           <div className="row start wrap">
             <button className="btn" disabled={!ok || busy === 'money' || prev.eligibility?.ok === false || (avail != null && avail < Number(stake))} onClick={createMoney}><Icon.wallet />{busy === 'money' ? 'Réservation…' : `Créer le salon et miser ${stake} HTG`}</button>

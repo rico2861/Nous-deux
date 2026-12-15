@@ -107,6 +107,7 @@ export default function Wallet() {
         <Stat label="Total gagné" v={T.won} tone="plus" />
         <Stat label="Total retiré" v={T.withdrawn} />
       </section>
+      <p className="small wl-rules"><a href="/regles">Règles des dépôts, retraits et parties avec mise</a></p>
 
       {!d.eligibility.ok && <Eligibility d={d} onDone={load} />}
 

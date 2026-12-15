@@ -88,7 +88,7 @@ export default function Arena({ id, view, me, apply, top, onOpen, onExit }) {
       {A.me >= 0 && !A.over && (
         <div className="ar-tools">
           <div className="ar-reacts" role="group" aria-label="Réactions rapides">{REACTS.map(e => <button key={e} onClick={() => act({ type: 'react', emoji: e })} aria-label="Réagir"><ReactIcon e={e} /></button>)}</div>
-          {A.phase === 'play' && !A.out.includes(A.me) && <button className="link sm" onClick={() => { if (confirm('Abandonner ? Tu quittes la partie et tu perds.')) act({ type: 'resign' }); }}>Abandonner</button>}
+          {A.phase === 'play' && !A.out.includes(A.me) && <button className="link sm" onClick={() => { if (confirm(view.money ? `Abandonner ? Tu perds ta mise de ${Number(view.money.stake).toLocaleString('fr-FR')} HTG et ton adversaire gagne. C'est définitif.` : 'Abandonner ? Tu quittes la partie et tu perds.')) act({ type: 'resign' }); }}>Abandonner</button>}
         </div>
       )}
       <History A={A} />

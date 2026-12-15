@@ -455,3 +455,37 @@ test('parties avec mise activées dès le déploiement (une seule fois), puis se
   }
   assert.equal(t.eligibility.ok, true, JSON.stringify(t.eligibility));
 });
+
+test('règles des mises : annuler sans adversaire rembourse, une fois les deux mises posées pas de retour, abandon = l\'autre gagne, salon expiré rendu', async () => {
+  await fund('A', 1000); await fund('B', 1000); await fund('C', 1000);
+  const mk = (who, extra = {}) => call(who, '/games', { mode: 'rpsx', config: { players: 2, target: 3, bots: 0 }, money: true, stake: 100, acceptStake: 100, acceptTerms: true, ...extra });
+  // 1. je mise, personne ne vient, j'annule : mise rendue en entier
+  let a0 = (await bal('A')).available;
+  let g = (await mk('A')).d.game.id;
+  assert.equal((await bal('A')).available, a0 - 100);
+  assert.equal((await call('A', `/games/${g}/cancel`, {})).d.refunded, true);
+  assert.equal((await bal('A')).available, a0, 'mise rendue');
+  // 2. salon à plusieurs : dès qu'un autre a misé, ni annulation ni sortie
+  const big = (await call('A', '/games', { mode: 'rpsx', config: { players: 3, target: 3, bots: 0 }, money: true, stake: 100, acceptStake: 100, acceptTerms: true })).d.game.id;
+  assert.equal((await call('B', `/games/${big}/join`, { acceptStake: 100, acceptTerms: true })).s, 200);
+  assert.equal((await call('A', `/games/${big}/cancel`, {})).d.code, 'STAKES_LOCKED');
+  assert.equal((await call('B', `/games/${big}/leave`, {})).d.code, 'STAKES_LOCKED');
+  // 3. jamais complété : au bout de 2 h, tout le monde est remboursé automatiquement
+  a0 = (await bal('A')).available; const b0 = (await bal('B')).available;
+  await db.q('update nous_deux.games set created_at = created_at - 7300000 where id = $1', [big]);
+  await new Promise(r => setTimeout(r, 61000)); // l'entretien passe au plus une fois par minute
+  await call('C', '/wallet/balance');
+  assert.equal((await call('A', `/games/${big}`)).d.game.status, 'done');
+  assert.equal((await bal('A')).available, a0 + 100); assert.equal((await bal('B')).available, b0 + 100);
+  // 4. les deux ont misé : la partie démarre, celui qui abandonne perd, l'autre gagne automatiquement
+  g = (await mk('A')).d.game.id;
+  assert.equal((await call('B', `/games/${g}/join`, { acceptStake: 100, acceptTerms: true })).s, 200);
+  assert.equal((await call('A', `/games/${g}`)).d.game.status, 'play');
+  assert.equal((await call('A', `/games/${g}/cancel`, {})).s, 409, 'plus d\'annulation une fois lancée');
+  a0 = (await bal('A')).available; const b1 = (await bal('B')).available;
+  assert.equal((await call('B', `/games/${g}/arena`, { move: { type: 'resign' } })).s, 200);
+  const end = (await call('A', `/games/${g}`)).d;
+  assert.equal(end.game.status, 'done'); assert.equal(end.money.settlement.outcome, 'win');
+  assert.equal((await bal('A')).available, a0 + end.money.terms.netPerWinner, 'gagnant par abandon payé');
+  assert.equal((await bal('B')).available, b1, 'celui qui abandonne perd sa mise');
+});
