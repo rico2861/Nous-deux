@@ -126,6 +126,7 @@ export function NotifPanel({ n, onClose, onOpenGame }) {
   useEffect(() => { pushState().then(setPush); }, []);
   async function open(x) {
     await n.read({ id: x.id });
+    if (x.url) { onClose(); window.location.assign(x.url); return; }
     if (!x.gameId) return;
     if (x.kind === 'invite') {
       try {
