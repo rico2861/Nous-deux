@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Avatar, api, useToast, Icon } from '../lib.jsx';
 import { GameArt, TrophyArt } from '../art.jsx';
 
-/* Nous Deux Tournament Arena — catalogue, page événement, partage et invitations
+/* Nous Deux Tournament Arena — catalogue, page événement, règles adaptatives, partage et invitations
    (compte à rebours, règles, répartition financière AVANT inscription, tableau des matchs, classement, mon match). */
 const g = n => Number(n || 0).toLocaleString('fr-FR', { maximumFractionDigits: 2 });
 const dt = t => new Date(t).toLocaleString('fr-FR', { weekday: 'short', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'America/Port-au-Prince' });
