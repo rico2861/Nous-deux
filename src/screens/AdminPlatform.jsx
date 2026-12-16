@@ -84,6 +84,7 @@ function TournamentList({ onNav }) {
 function TournamentForm({ initial, onDone }) {
   const toast = useToast();
   const now = Date.now();
+  const [commissionData] = useLoad('/admin/commission');
   const [f, setF] = useState(() => initial || { name: '', description: '', image: '🏆', mode: 'tttx', format: 'single_elim', config: { size: 3, k: 3, target: 2, timer: 30 }, minPlayers: 4, maxPlayers: 16, entryFee: 0, prizeMode: 'trophy', prizeSponsor: 0, prizeSplit: [100], visibility: 'public', manualApproval: false, regOpenAt: now, regCloseAt: now + 2 * 86400000, startAt: now + 2 * 86400000 + 3600000, matchMinutes: 60, rules: '', conditions: '', refundPolicy: '' });
   const [busy, setBusy] = useState(false);
   const set = patch => setF(x => ({ ...x, ...patch })), setC = patch => setF(x => ({ ...x, config: { ...x.config, ...patch } }));
@@ -93,7 +94,16 @@ function TournamentForm({ initial, onDone }) {
     try { const r = initial ? await api('/admin/tournaments/' + initial.id, f) : await api('/admin/tournaments', f); toast(initial ? 'Tournoi modifié' : 'Brouillon enregistré'); onDone(r.id); } catch (x) { toast(x.message, false); }
     setBusy(false);
   }
-  const fee = Number(f.entryFee) || 0, est = fee * f.maxPlayers + Number(f.prizeSponsor || 0);
+  const fee = Number(f.entryFee) || 0;
+  const sponsor = Number(f.prizeSponsor) || 0;
+  const minGross = fee * f.minPlayers + sponsor;
+  const maxGross = fee * f.maxPlayers + sponsor;
+  const commissionPct = Number(commissionData?.current?.games?.[f.mode]?.tournament ?? commissionData?.current?.competitions?.tournament ?? commissionData?.current?.default ?? 15);
+  const money = gross => f.prizeSplit.map((p, i) => {
+    const amount = Math.floor(gross * Number(p || 0) / 100);
+    const commission = Math.floor(amount * commissionPct / 100);
+    return { place: i + 1, pct: Number(p || 0), gross: amount, commission, net: amount - commission };
+  });
   return (
     <form className="adm-stack" onSubmit={save}>
       <section className="card form-grid">
@@ -132,8 +142,10 @@ function TournamentForm({ initial, onDone }) {
         {f.prizeMode === 'cash' && <label>Montant garanti par l'organisateur (HTG)<input className="field" type="number" min={0} value={f.prizeSponsor} onChange={e => set({ prizeSponsor: Number(e.target.value) })} /></label>}
         <label>Répartition (%)<input className="field" value={split} onChange={e => set({ prizeSplit: e.target.value.split(/[,; ]+/).filter(Boolean).map(Number) })} placeholder="100 ou 60, 30, 10" /></label>
         {(fee > 0 || f.prizeMode === 'cash') && <div className="full fin-box"><b>Répartition affichée aux joueurs avant l'inscription</b>
-          <p className="small">Si le tournoi est complet : {g(est)} HTG bruts. Commission en vigueur (Finances → Commissions) prélevée une seule fois sur le gain brut de chaque gagnant, figée à la création du tournoi.</p>
-          <ul className="small">{f.prizeSplit.map((p, i) => <li key={i}>{i + 1}e place : {p} % = {g(est * p / 100)} HTG bruts → {g(est * p / 100 * 0.85)} HTG nets</li>)}</ul></div>}
+          <p className="small">Avec le minimum ({f.minPlayers} joueurs) : {g(minGross)} HTG bruts. Si le tournoi est complet ({f.maxPlayers} joueurs) : {g(maxGross)} HTG bruts. Chaque gagnant paie une commission de {commissionPct} % sur son propre gain brut ; le taux est figé à la création du tournoi.</p>
+          <ul className="small">{money(maxGross).map(p => <li key={p.place}>{p.place}e place : {p.pct} % = {g(p.gross)} HTG bruts − {g(p.commission)} HTG de commission ({commissionPct} %) → {g(p.net)} HTG nets</li>)}</ul>
+          {Math.round(f.prizeSplit.reduce((sum, p) => sum + Number(p || 0), 0) * 100) / 100 !== 100 && <p className="small notice">La répartition doit totaliser exactement 100 % avant l'enregistrement. Total actuel : {f.prizeSplit.reduce((sum, p) => sum + Number(p || 0), 0)} %.</p>}
+          <p className="small muted">Les montants définitifs seront calculés à partir des inscriptions effectivement payées. La contribution de l'organisateur s'ajoute au fonds de récompenses.</p></div>}
         <label className="full">Règles<textarea className="field" rows={3} value={f.rules} onChange={e => set({ rules: e.target.value })} placeholder="Fair-play, délais, abandons…" /></label>
         <label className="full">Conditions de participation<textarea className="field" rows={2} value={f.conditions} onChange={e => set({ conditions: e.target.value })} /></label>
         <label className="full">Politique de remboursement<textarea className="field" rows={2} value={f.refundPolicy} onChange={e => set({ refundPolicy: e.target.value })} placeholder="Remboursement intégral si annulé ou minimum non atteint." /></label>
