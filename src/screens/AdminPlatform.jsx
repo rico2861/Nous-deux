@@ -35,6 +35,11 @@ function ReferralAdmin() {
   const [enabled, setEnabled] = useState(false);
   const [minNet, setMinNet] = useState('500');
   const [maxPct, setMaxPct] = useState('25');
+  const [observationDays, setObservationDays] = useState('7');
+  const [conversionPoints, setConversionPoints] = useState('100');
+  const [conversionHtg, setConversionHtg] = useState('250');
+  const [minConversion, setMinConversion] = useState('100');
+  const [tiers, setTiers] = useState([]);
   const [reserveAmount, setReserveAmount] = useState('');
   const [reserveSource, setReserveSource] = useState('');
   const [reserveRef, setReserveRef] = useState('');
@@ -44,14 +49,29 @@ function ReferralAdmin() {
     setEnabled(!!d.config['referral.enabled']);
     setMinNet(String(d.config['referral.minNetContributionHtg']));
     setMaxPct(String(d.config['referral.maxContributionPct']));
+    setObservationDays(String(d.config['referral.observationDays']));
+    setConversionPoints(String(d.config['referral.pointsPerConversion']));
+    setConversionHtg(String(d.config['referral.htgPerConversion']));
+    setMinConversion(String(d.config['referral.minConversionPoints']));
+    setTiers((d.config['referral.tiers'] || []).map(x => ({ minHtg: String(x.minHtg), points: String(x.points) })));
   }, [d]);
   async function save() {
+    const cleanTiers = tiers.map(x => ({ minHtg: Number(x.minHtg), points: Number(x.points) })).sort((x, y) => x.minHtg - y.minHtg);
+    if (!cleanTiers.length || cleanTiers.some((x, i) => !Number.isFinite(x.minHtg) || x.minHtg <= 0 || !Number.isSafeInteger(x.points) || x.points <= 0 || (i && x.minHtg <= cleanTiers[i - 1].minHtg))) {
+      toast('Vérifie les paliers : montants croissants et points entiers positifs.', false);
+      return;
+    }
     setBusy(true);
     try {
       await api('/admin/referrals/config', {
         'referral.enabled': enabled,
         'referral.minNetContributionHtg': Number(minNet),
         'referral.maxContributionPct': Number(maxPct),
+        'referral.observationDays': Number(observationDays),
+        'referral.pointsPerConversion': Number(conversionPoints),
+        'referral.htgPerConversion': Number(conversionHtg),
+        'referral.minConversionPoints': Number(minConversion),
+        'referral.tiers': cleanTiers,
       }, 'PATCH');
       toast('Paramètres enregistrés');
       load();
@@ -86,18 +106,31 @@ function ReferralAdmin() {
   return <div className="adm-stack">
     <section className="card">
       <h2 className="h3">Programme de parrainage</h2>
-      <p className="muted small">Les points sont financés par une réserve dédiée, distincte des fonds des joueurs. Le programme reste fermé jusqu’à validation réglementaire et opérationnelle.</p>
+      <p className="muted small">Aucun point à l’inscription. La récompense devient validable après un premier dépôt confirmé, une première partie payante terminée, une période d’observation et le contrôle de la contribution nette. Les fonds des joueurs ne financent jamais cette réserve.</p>
       <label className="check-row"><input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)} /> Activer le programme</label>
       <div className="form-grid">
-        <label>Contribution nette minimum (HTG)<input className="field" type="number" min="0" value={minNet} onChange={e => setMinNet(e.target.value)} /></label>
-        <label>Part maximale de contribution nette (%)<input className="field" type="number" min="0" max="100" value={maxPct} onChange={e => setMaxPct(e.target.value)} /></label>
+        <label>Contribution nette minimum (HTG)<input className="field" type="number" min="1" value={minNet} onChange={e => setMinNet(e.target.value)} /></label>
+        <label>Part maximale de contribution nette (%)<input className="field" type="number" min="1" max="100" value={maxPct} onChange={e => setMaxPct(e.target.value)} /></label>
+        <label>Jours d’observation<input className="field" type="number" min="0" max="90" value={observationDays} onChange={e => setObservationDays(e.target.value)} /></label>
+        <label>Seuil minimum de conversion (points)<input className="field" type="number" min="1" value={minConversion} onChange={e => setMinConversion(e.target.value)} /></label>
+        <label>Points par conversion<input className="field" type="number" min="1" value={conversionPoints} onChange={e => setConversionPoints(e.target.value)} /></label>
+        <label>Valeur correspondante (HTG)<input className="field" type="number" min="1" value={conversionHtg} onChange={e => setConversionHtg(e.target.value)} /></label>
+      </div>
+      <h3 className="sect">Paliers du premier dépôt confirmé</h3>
+      <div className="adm-stack">
+        {tiers.map((tier, i) => <div className="row" key={i}>
+          <label className="grow">Dépôt minimum (HTG)<input className="field" type="number" min="1" value={tier.minHtg} onChange={e => setTiers(v => v.map((x, j) => j === i ? { ...x, minHtg: e.target.value } : x))} /></label>
+          <label className="grow">Points attribués<input className="field" type="number" min="1" step="1" value={tier.points} onChange={e => setTiers(v => v.map((x, j) => j === i ? { ...x, points: e.target.value } : x))} /></label>
+          <button className="btn ghost sm" type="button" aria-label="Supprimer ce palier" disabled={tiers.length <= 1} onClick={() => setTiers(v => v.filter((_, j) => j !== i))}>Supprimer</button>
+        </div>)}
+        <button className="btn ghost sm" type="button" disabled={tiers.length >= 20} onClick={() => setTiers(v => [...v, { minHtg: '', points: '' }])}>Ajouter un palier</button>
       </div>
       <button className="btn" disabled={busy} onClick={save}>Enregistrer les paramètres</button>
-      <p className="small muted">Conversion actuelle : {d.config['referral.pointsPerConversion']} points = {d.config['referral.htgPerConversion']} HTG. Paliers : {d.config['referral.tiers'].map(t => t.minHtg + ' HTG → ' + t.points + ' pts').join(' · ')}</p>
+      <p className="small muted">Les points calculés restent plafonnés par la contribution nette positive, le plafond par parrainage et les budgets de la plateforme.</p>
     </section>
     <section className="card">
       <h2 className="h3">Réserve de récompenses</h2>
-      <p className="muted">Solde comptable : <b>{g(d.reserveHtg)} HTG</b>. Tout financement exige une source et une référence de rapprochement.</p>
+      <p className="muted">Solde comptable : <b>{g(d.reserveHtg)} HTG</b>. Le financement est limité aux commissions disponibles de la plateforme et exige une source ainsi qu’une référence de rapprochement.</p>
       <form className="form-grid" onSubmit={fund}>
         <label>Montant (HTG)<input className="field" type="number" min="100" required value={reserveAmount} onChange={e => setReserveAmount(e.target.value)} /></label>
         <label>Source des fonds<input className="field" required maxLength={80} value={reserveSource} onChange={e => setReserveSource(e.target.value)} placeholder="Compte entreprise" /></label>
