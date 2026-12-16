@@ -119,8 +119,8 @@ function ReferralAdmin() {
       <h3 className="sect">Paliers du premier dépôt confirmé</h3>
       <div className="adm-stack">
         {tiers.map((tier, i) => <div className="row" key={i}>
-          <label className="grow">Dépôt minimum (HTG)<input className="field" type="number" min="1" value={tier.minHtg} onChange={e => setTiers(v => v.map((x, j) => j === i ? { ...x, minHtg: e.target.value } : x))} /></label>
-          <label className="grow">Points attribués<input className="field" type="number" min="1" step="1" value={tier.points} onChange={e => setTiers(v => v.map((x, j) => j === i ? { ...x, points: e.target.value } : x))} /></label>
+          <label style={{ flex: 1, minWidth: 0 }}>Dépôt minimum (HTG)<input className="field" type="number" min="1" value={tier.minHtg} onChange={e => setTiers(v => v.map((x, j) => j === i ? { ...x, minHtg: e.target.value } : x))} /></label>
+          <label style={{ flex: 1, minWidth: 0 }}>Points attribués<input className="field" type="number" min="1" step="1" value={tier.points} onChange={e => setTiers(v => v.map((x, j) => j === i ? { ...x, points: e.target.value } : x))} /></label>
           <button className="btn ghost sm" type="button" aria-label="Supprimer ce palier" disabled={tiers.length <= 1} onClick={() => setTiers(v => v.filter((_, j) => j !== i))}>Supprimer</button>
         </div>)}
         <button className="btn ghost sm" type="button" disabled={tiers.length >= 20} onClick={() => setTiers(v => [...v, { minHtg: '', points: '' }])}>Ajouter un palier</button>
