@@ -7,7 +7,7 @@ export const ADMIN_MENU = [
   ] },
   { group: 'Finances', items: [
     ['finance', 'Vue financière', 'chart', 'finance.view'],
-    ['parrainage', 'Parrainage & récompenses', 'gift', 'finance.view'],
+    ['parrainage', 'Parrainage & récompenses', 'gift', 'owner'],
     ['transactions', 'Transactions', 'list', 'transactions.view'],
     ['depots', 'Dépôts', 'card', 'transactions.view'],
     ['retraits', 'Retraits', 'wallet', 'finance.view'],
