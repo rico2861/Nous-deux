@@ -155,12 +155,12 @@ function Event({ slug, me, onBack, onOpen }) {
       <div className="t-event-actions">
         <div className="t-share-card">
           <div className="t-share-copy">
-            <span className="t-share-icon"><Icon.share /></span>
+            <span className="t-share-icon"><Icon.send /></span>
             <div><b>Fais connaître le tournoi</b><small>Invite tes amis et partage la compétition.</small></div>
           </div>
           <div className="t-share-buttons">
-            <button className="btn ghost t-copy-btn" onClick={copyTournamentLink} disabled={shareBusy}><Icon.copy />Copier le lien</button>
-            <button className="btn t-share-btn" onClick={shareTournament} disabled={shareBusy}><Icon.share />{shareBusy ? 'Préparation…' : 'Partager'}</button>
+            <button className="btn ghost t-copy-btn" onClick={copyTournamentLink} disabled={shareBusy}><Icon.link />Copier le lien</button>
+            <button className="btn t-share-btn" onClick={shareTournament} disabled={shareBusy}><Icon.send />{shareBusy ? 'Préparation…' : 'Partager'}</button>
           </div>
         </div>
         {['PUBLISHED', 'REGISTRATION_OPEN'].includes(t.status) && t.visibility === 'public' && Number(t.entryFee) === 0 && (
