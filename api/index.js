@@ -24,7 +24,7 @@ import { can } from '../lib/roles.js';
 import { sameAnswer } from '../shared/lang.js';
 import { logError, logWarn, logsRoutes, purgeLogs, ref as errRef } from '../lib/logs.js';
 import { financeAdminRoutes } from '../lib/finance-admin.js';
-import { attachReferral, referralRoutes } from '../lib/referrals.js';
+import { attachReferral, validateReferralCode, referralRoutes } from '../lib/referrals.js';
 import { tournamentRoutes, setTournamentHooks, onGameDone, tick as tournamentTick } from '../lib/tournaments.js';
 import { track, userRoutes, adminRoutes, dailyJob, blockedIds, isBlocked, applyContent, countFlagVotes, flagCrowd } from '../lib/intel.js';
 
@@ -131,6 +131,7 @@ async function register(req, res, b) {
   if (pw.length < 8 || pw.length > 128) fail(400, 'Le mot de passe doit faire entre 8 et 128 caractères.');
   if (!b.consent) fail(400, 'Il faut accepter les conditions pour continuer.');
   if (adminEmail() && email === adminEmail()) fail(409, 'Cet email est réservé. Choisis-en un autre.');
+  if (b.referralCode) await validateReferralCode(b.referralCode);
   const id = 'u_' + crypto.randomBytes(9).toString('base64url');
   const hash = await bcrypt.hash(pw, 11);
   let row = null;
