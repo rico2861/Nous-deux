@@ -130,18 +130,22 @@ async function register(req, res, b) {
   if (pw.length < 8 || pw.length > 128) fail(400, 'Le mot de passe doit faire entre 8 et 128 caractères.');
   if (!b.consent) fail(400, 'Il faut accepter les conditions pour continuer.');
   if (adminEmail() && email === adminEmail()) fail(409, 'Cet email est réservé. Choisis-en un autre.');
+  const referralCode = str(b.referralCode, 20, 'Le code de parrainage', false).toUpperCase();
+  const referrer = referralCode ? await one('select id from nous_deux.users where upper(referral_code) = $1 and role = \'user\'', [referralCode]) : null;
+  if (referralCode && !referrer) fail(400, 'Ce code de parrainage est invalide.');
   const id = 'u_' + crypto.randomBytes(9).toString('base64url');
   const hash = await bcrypt.hash(pw, 11);
   let row = null;
   for (let t = 0; t < 6 && !row; t++) {
-    const pseudo = await claimPseudo(prenom, nom, id); // ex. Richo Brezault → rb74829, jamais attribué deux fois
+    const pseudo = await claimPseudo(prenom, nom, id);
+    const ownReferralCode = 'ND' + crypto.randomBytes(4).toString('hex').toUpperCase();
     try {
       row = await one(
-        `insert into nous_deux.users (id, prenom, nom, email, city, hash, verified, role, pseudo, created_at, pw_at)
-         values ($1, $2, $3, $4, $5, $6, true, 'user', $7, $8, $8) on conflict (email) do nothing returning *`,
-        [id, prenom, nom, email, city, hash, pseudo, now()]);
+        `insert into nous_deux.users (id, prenom, nom, email, city, hash, verified, role, pseudo, referral_code, referred_by, created_at, pw_at)
+         values ($1, $2, $3, $4, $5, $6, true, 'user', $7, $8, $9, $10, $10) on conflict (email) do nothing returning *`,
+        [id, prenom, nom, email, city, hash, pseudo, ownReferralCode, referrer?.id || null, now()]);
       if (!row) fail(409, 'Un compte existe déjà avec cet email.');
-    } catch (e) { if (e.code !== '23505') throw e; } // pseudo déjà pris : on en tire un autre
+    } catch (e) { if (e.code !== '23505') throw e; }
   }
   if (!row) fail(500, 'Réessaie.');
   const u = toUser(row);
