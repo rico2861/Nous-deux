@@ -42,7 +42,7 @@ export default function Wallet() {
     load();
     if (back || retPay) history.replaceState(null, '', '/wallet');
     // retour depuis la page de confirmation DealPAM : on revérifie ce paiement tout de suite
-    if (retPay && /^NDW-[0-9a-f-]{36}$/.test(retPay)) api(`/wallet/deposit/${retPay}/verify`, {}).then(r => { if (r.payment.status === 'SUCCESS') toast(`Dépôt de ${g(r.payment.amount)} HTG confirmé.`); load(); }).catch(() => {});
+    if (retPay && /^NDW-[0-9a-f-]{36}$/.test(retPay)) api(`/wallet/deposit/${retPay}/verify`, {}).then(r => { if (r.payment.status === 'SUCCESS') setWatch(w => w || { id: r.payment.id, amount: r.payment.amount, at: Date.now() }); load(); }).catch(() => {});
     if (params.get('action') === 'depot') setSheet('deposit');
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const waiting = d?.payments.some(p => OPEN.includes(p.status));
@@ -54,7 +54,7 @@ export default function Wallet() {
   useEffect(() => {
     if (!d) return;
     const ok = d.payments.find(p => p.status === 'SUCCESS' && p.confirmedAt && Date.now() - p.confirmedAt < 120000);
-    if (ok && credited.current !== ok.id) { if (credited.current !== null) toast(`Dépôt de ${g(ok.amount)} HTG confirmé : ton solde est à jour.`); credited.current = ok.id; }
+    if (ok && credited.current !== ok.id) { if (credited.current !== null) setWatch(w => w || { id: ok.id, amount: ok.amount, at: Date.now() }); credited.current = ok.id; }
     else if (credited.current === null) credited.current = '';
   }, [d]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -300,20 +300,20 @@ function WithdrawSheet({ d, onClose, onDone }) {
     </Modal>
   );
 }
+// Suivi d'un dépôt : petit bandeau discret en bas (pas de fenêtre au milieu) ; succès « +500 HTG » puis disparaît tout seul
 function WatchPay({ w, pay, onClose }) {
   const st = pay?.status || 'PENDING';
   const done = st === 'SUCCESS', bad = ['FAILED', 'EXPIRED', 'CANCELLED'].includes(st), review = st === 'UNDER_REVIEW';
+  useEffect(() => { if (!done && !bad && !review) return undefined; const t = setTimeout(onClose, done ? 3000 : 6000); return () => clearTimeout(t); }, [done, bad, review]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <Modal onClose={onClose} title={done ? 'Dépôt confirmé' : bad ? 'Paiement non abouti' : 'En attente de ton paiement'} footer={<button className="btn" onClick={onClose}>{done || bad ? 'Fermer' : 'Continuer à jouer'}</button>}>
-      <div className={'watch' + (done ? ' ok' : bad ? ' ko' : '')}>
-        <span className="watch-ic">{done ? <Icon.check /> : bad ? <Icon.x /> : <span className="wl-spin big" />}</span>
-        <b className="watch-amt">{g(w.amount)} HTG</b>
-        <p>{done ? 'C\'est sur ton solde. Bonne partie !'
-          : bad ? 'MonCash n\'a pas confirmé ce paiement. Aucun montant n\'a été débité de ton solde Nous Deux ; tu peux recommencer.'
-            : review ? 'Ton paiement est en vérification par l\'équipe. Tu seras prévenu dès qu\'il est validé.'
-              : 'Paie sur la page MonCash. Dès que MonCash confirme, ton solde se met à jour ici tout seul. Si une page DealPAM s\'affiche ou ne répond pas après le paiement, ferme-la et reviens ici.'}</p>
-      </div>
-    </Modal>
+    <div className={'pay-toast' + (done ? ' ok' : bad ? ' ko' : '')} role="status" aria-live="polite">
+      <span className="pay-toast-ic">{done ? <Icon.check /> : bad ? <Icon.x /> : <span className="wl-spin" />}</span>
+      <span className="pay-toast-t">{done ? <><b>+{g(w.amount)} HTG</b> ajoutés à ton solde</>
+        : bad ? <>Paiement de <b>{g(w.amount)} HTG</b> non abouti</>
+          : review ? <>Paiement de <b>{g(w.amount)} HTG</b> en vérification</>
+            : <>Paiement MonCash de <b>{g(w.amount)} HTG</b> en attente…</>}</span>
+      <button className="pay-toast-x" onClick={onClose} aria-label="Masquer"><Icon.x /></button>
+    </div>
   );
 }
 
