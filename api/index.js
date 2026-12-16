@@ -24,6 +24,7 @@ import { can } from '../lib/roles.js';
 import { sameAnswer } from '../shared/lang.js';
 import { logError, logWarn, logsRoutes, purgeLogs, ref as errRef } from '../lib/logs.js';
 import { financeAdminRoutes } from '../lib/finance-admin.js';
+import { attachReferral, referralRoutes } from '../lib/referrals.js';
 import { tournamentRoutes, setTournamentHooks, onGameDone, tick as tournamentTick } from '../lib/tournaments.js';
 import { track, userRoutes, adminRoutes, dailyJob, blockedIds, isBlocked, applyContent, countFlagVotes, flagCrowd } from '../lib/intel.js';
 
@@ -145,6 +146,7 @@ async function register(req, res, b) {
   }
   if (!row) fail(500, 'Réessaie.');
   const u = toUser(row);
+  if (b.referralCode) await attachReferral(u.id, b.referralCode);
   await setSession(req, res, u.id, !!b.remember);
   const mailed = await mailSafe(u.email, templates.welcome(u));
   await track('register', { userId: u.id, id: 'register:' + u.id });
@@ -1678,6 +1680,11 @@ export default async function handler(req, res) {
       await q('update nous_deux.players set name = $2 where user_id = $1', [u.id, row.prenom]);
       await q('update nous_deux.games set host_name = $2 where host = $1', [u.id, row.prenom]);
       return json(res, 200, { user: publicUser(toUser(row)) });
+    }
+    if (path === '/referrals/me' || path === '/referrals/convert' || path === '/admin/referrals' || path === '/admin/referrals/config' || path.startsWith('/admin/referrals/')) {
+      const adminAccess = roleOf(u) === 'admin' || !!u.adminRole;
+      if (path.startsWith('/admin/') && !adminAccess) fail(403, 'Accès réservé à l’administration.');
+      if ((await referralRoutes({ method, path, b, u, res, json, baseUrl: baseUrl(req), admin: adminAccess })) !== false) return;
     }
     if (path === '/tournaments' || path === '/leaderboards' || path === '/home/feed' || path.startsWith('/tournaments/') || path.startsWith('/admin/tournaments')) { if ((await tournamentRoutes({ method, path, b, u, res, json, url })) !== false) return; }
     if (path === '/wallet' || path.startsWith('/wallet/')) { if ((await walletRoutes({ method, path, b, u, res, json, url, req })) !== false) return; }
