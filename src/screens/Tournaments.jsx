@@ -79,30 +79,42 @@ function Event({ slug, me, onBack, onOpen }) {
   if (!d) return <div className="skeleton" />;
   const t = d, [label, cls] = ST[t.status] || [t.status, 'soon'];
   const act = async (a, body = {}) => { try { await api(`/tournaments/${t.id}/${a}`, { invite, ...body }); toast(a === 'register' ? 'Inscription confirmée' : a === 'unregister' ? 'Désinscription faite' : 'Demande envoyée'); load(); } catch (x) { toast(x.message, false); } };
-  const shareTournament = async () => {
+  const getShareLink = async () => {
+    const result = await api('/tournaments/' + t.id + '/share');
+    return new URL(result.url, window.location.origin).toString();
+  };
+  const copyTournamentLink = async () => {
     setShareBusy(true);
     try {
-      const result = await api('/tournaments/' + t.id + '/share');
-      const link = new URL(result.url, window.location.origin).toString();
-      if (navigator.share) {
-        try { await navigator.share({ title: t.name, text: 'Rejoins-moi sur ce tournoi Nous Deux !', url: link }); }
-        catch (e) { if (e.name !== 'AbortError') throw e; }
-      } else {
-        await navigator.clipboard.writeText(link);
-        toast('Lien du tournoi copié');
-      }
-    } catch (e) {
-      try {
-        const result = await api('/tournaments/' + t.id + '/share');
-        const link = new URL(result.url, window.location.origin).toString();
+      const link = await getShareLink();
+      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(link);
+      else {
         const field = document.createElement('textarea');
         field.value = link; field.style.position = 'fixed'; field.style.opacity = '0';
         document.body.appendChild(field); field.select();
-        const ok = document.execCommand('copy'); field.remove();
-        if (!ok) throw e;
+        const copied = document.execCommand('copy'); field.remove();
+        if (!copied) throw new Error('Copie non disponible sur ce navigateur.');
+      }
+      toast('Lien du tournoi copié');
+    } catch (e) { toast(e.message || 'Impossible de copier le lien.', false); }
+    finally { setShareBusy(false); }
+  };
+  const shareTournament = async () => {
+    setShareBusy(true);
+    try {
+      const link = await getShareLink();
+      if (navigator.share) await navigator.share({ title: t.name, text: 'Rejoins-moi sur ce tournoi Nous Deux !', url: link });
+      else if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(link); toast('Lien du tournoi copié'); }
+      else {
+        const field = document.createElement('textarea');
+        field.value = link; field.style.position = 'fixed'; field.style.opacity = '0';
+        document.body.appendChild(field); field.select();
+        const copied = document.execCommand('copy'); field.remove();
+        if (!copied) throw new Error('Partage non disponible sur ce navigateur.');
         toast('Lien du tournoi copié');
-      } catch (x) { toast(x.message || 'Impossible de partager ce tournoi.', false); }
-    } finally { setShareBusy(false); }
+      }
+    } catch (e) { if (e.name !== 'AbortError') toast(e.message || 'Impossible de partager ce tournoi.', false); }
+    finally { setShareBusy(false); }
   };
   const invitePlayer = async () => {
     const id = inviteId.trim();
@@ -146,9 +158,10 @@ function Event({ slug, me, onBack, onOpen }) {
             <span className="t-share-icon"><Icon.share /></span>
             <div><b>Fais connaître le tournoi</b><small>Invite tes amis et partage la compétition.</small></div>
           </div>
-          <button className="btn t-share-btn" onClick={shareTournament} disabled={shareBusy}>
-            <Icon.share />{shareBusy ? 'Préparation…' : 'Partager le tournoi'}
-          </button>
+          <div className="t-share-buttons">
+            <button className="btn ghost t-copy-btn" onClick={copyTournamentLink} disabled={shareBusy}><Icon.copy />Copier le lien</button>
+            <button className="btn t-share-btn" onClick={shareTournament} disabled={shareBusy}><Icon.share />{shareBusy ? 'Préparation…' : 'Partager'}</button>
+          </div>
         </div>
         {['PUBLISHED', 'REGISTRATION_OPEN'].includes(t.status) && t.visibility === 'public' && Number(t.entryFee) === 0 && (
           <section className="card t-invite-card">
@@ -157,7 +170,7 @@ function Event({ slug, me, onBack, onOpen }) {
               <div><h2 className="h3">Inviter un joueur</h2><p className="small">Tu connais son identifiant Nous Deux ? Envoie-lui une invitation directe.</p></div>
             </div>
             <form className="t-invite-form" onSubmit={e => { e.preventDefault(); invitePlayer(); }}>
-              <label className="t-invite-input"><span>Identifiant du joueur</span><input className="field" value={inviteId} onChange={e => setInviteId(e.target.value)} placeholder="Ex. ND-ABCDE ou identifiant du compte" maxLength={80} /></label>
+              <label className="t-invite-input"><span>Identifiant du joueur</span><input className="field" value={inviteId} onChange={e => setInviteId(e.target.value)} placeholder="Identifiant exact du compte" maxLength={80} /></label>
               <button className="btn" type="submit" disabled={!inviteId.trim() || inviteBusy}>{inviteBusy ? 'Envoi…' : 'Envoyer l’invitation'}</button>
             </form>
             <p className="small muted">Le joueur recevra une notification avec un lien direct vers ce tournoi. Maximum 20 invitations par jour.</p>
