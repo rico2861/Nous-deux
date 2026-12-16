@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 
 delete process.env.DATABASE_URL;
 for (const k of ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS', 'VERCEL']) delete process.env[k];
+process.env.DEBUG_API_ERRORS = '1';
 process.env.ADMIN_EMAIL = 'admin@test.local';
 process.env.ADMIN_PASSWORD = 'MotDePasseAdmin2026';
 
