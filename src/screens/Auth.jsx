@@ -16,7 +16,7 @@ export function Password({ id, value, onChange, placeholder, autoComplete }) {
 
 export default function Auth({ invite, resetToken, offline, onDone }) {
   const toast = useToast();
-  const [tab, setTab] = useState(resetToken ? 'reset' : invite ? 'register' : 'login');
+  const [tab, setTab] = useState(resetToken ? 'reset' : (invite || new URLSearchParams(window.location.search).get('ref')) ? 'register' : 'login');
   const [f, setF] = useState({ prenom: '', email: '', password: '', remember: false, referralCode: new URLSearchParams(window.location.search).get('ref') || '' });
   const [err, setErr] = useState(offline ? 'Le serveur ne répond pas. Vérifie ta connexion internet.' : '');
   const [busy, setBusy] = useState(false);
@@ -102,10 +102,16 @@ export default function Auth({ invite, resetToken, offline, onDone }) {
             <label className="lbl" htmlFor="pre">Ton prénom</label>
             <input className="field" id="pre" maxLength={30} autoComplete="given-name" placeholder="Sarah" value={f.prenom} onChange={set('prenom')} />
           </>}
-          {tab === 'register' && <>
-            <label className="lbl" htmlFor="referral">Code de parrainage (facultatif)</label>
-            <input className="field" id="referral" maxLength={16} autoComplete="off" placeholder="Code de ton ami" value={f.referralCode} onChange={set('referralCode')} />
-          </>}
+          {tab === 'register' && (
+            <div className="referral-field fade">
+              <div className="referral-heading">
+                <span className="referral-symbol" aria-hidden="true">🎁</span>
+                <div><label className="lbl" htmlFor="referral">Code de parrainage <span>(facultatif)</span></label><small>Un ami t’a invité ? Saisis son code ici pour lui attribuer ton inscription.</small></div>
+              </div>
+              <input className="field" id="referral" name="referralCode" maxLength={16} autoComplete="off" spellCheck="false" placeholder="Ex. ABC12345" value={f.referralCode} onChange={set('referralCode')} />
+              {f.referralCode.trim() && <p className="referral-hint">Code renseigné · il sera vérifié lors de la création du compte.</p>}
+            </div>
+          )}
           {tab !== 'reset' && <>
             <label className="lbl" htmlFor="email">Email</label>
             <input className="field" id="email" type="email" inputMode="email" autoComplete={tab === 'register' ? 'off' : 'email'} maxLength={200} placeholder="toi@exemple.com" value={f.email} onChange={set('email')} />
