@@ -2697,3 +2697,19 @@ input[type="search"]::-webkit-search-cancel-button, input[type="search"]::-webki
   .auth2 { min-height: 100dvh; height: auto; place-items: start center; overflow: visible; padding: max(18px, env(safe-area-inset-top)) 12px 28px; }
   .panel { margin-block: 0; padding: 22px 18px 20px; }
 }
+
+
+.referral-summary { grid-column: 1 / -1; gap: 16px; border-color: color-mix(in srgb, var(--rose) 28%, var(--line)); background: linear-gradient(125deg, color-mix(in srgb, var(--rose) 7%, var(--card)), var(--card) 58%); }
+.referral-summary .card-head { align-items: flex-start; }
+.referral-summary-fields > div { min-width: 0; }
+.referral-summary-fields .at-field { display: flex; gap: 7px; min-width: 0; }
+.referral-summary-fields .at-field .field { min-width: 0; flex: 1; }
+.referral-summary-fields .at-field .btn { flex: none; }
+.referral-summary-bottom { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+@media (max-width: 620px) {
+  .referral-summary-fields { grid-template-columns: minmax(0, 1fr); }
+  .referral-summary-fields .at-field { flex-wrap: wrap; }
+  .referral-summary-fields .at-field .btn { width: 100%; }
+  .referral-summary-bottom { align-items: stretch; flex-direction: column; }
+  .referral-summary-bottom .btn { width: 100%; }
+}
