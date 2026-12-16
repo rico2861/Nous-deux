@@ -427,7 +427,8 @@ test('retrait des récompenses de parrainage : indépendant du wagering des dép
   assert.equal(w.balances.available, 200);
   assert.equal(w.wager.ok, false, 'le dépôt reste soumis à la règle des 75 %');
   const mixed = await call('R', '/wallet/withdraw', { amount: 150, phone: '37001234' });
-  assert.equal(mixed.s, 409);
+  assert.equal(mixed.s, 403);
+  assert.equal(mixed.d.code, 'WAGER_REQUIRED');
   assert.match(mixed.d.error, /mise encore 75 HTG/);
 });
 
