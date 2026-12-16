@@ -22,10 +22,17 @@ async function call(who, path, body, opt = {}) {
 
 before(async () => {
   const { default: api } = await import('../api/index.js');
+  const db = await import('../lib/db.js');
   srv = http.createServer((req, res) => api(req, res)).listen(0);
   B = `http://localhost:${srv.address().port}/api`;
-  for (const [w, p, e] of [['A', 'Richo', 'a@test.local'], ['B', 'Sarah', 'b@test.local'], ['C', 'Intrus', 'c@test.local']])
-    assert.equal((await call(w, '/auth/register', { prenom: p, email: e, password: 'motdepasse1', consent: true })).s, 201);
+  for (const [w, p, e] of [['A', 'Richo', 'a@test.local'], ['B', 'Sarah', 'b@test.local'], ['C', 'Intrus', 'c@test.local']]) {
+    const result = await call(w, '/auth/register', { prenom: p, email: e, password: 'motdepasse1', consent: true });
+    if (result.s !== 201) {
+      const errors = await db.all('select message, stack, route from nous_deux.error_logs order by at desc limit 5').catch(() => []);
+      console.error('REGISTER_DEBUG', JSON.stringify({ result, errors }));
+    }
+    assert.equal(result.s, 201, JSON.stringify(result.d));
+  }
 });
 after(() => { srv?.close(); setTimeout(() => process.exit(0), 50); });
 
