@@ -71,9 +71,11 @@ function ReferralAdmin() {
   async function validate(item) {
     const raw = window.prompt('Contribution nette réelle vérifiée (HTG) pour ' + item.referred);
     if (raw === null) return;
+    const evidenceRef = window.prompt('Référence de preuve (transaction ou règlement)');
+    if (!evidenceRef) return;
     setBusy(true);
     try {
-      await api('/admin/referrals/' + item.id + '/validate', { netContributionHtg: Number(raw) });
+      await api('/admin/referrals/' + item.id + '/validate', { netContributionHtg: Number(raw), evidenceRef });
       toast('Parrainage validé');
       load();
     } catch (e) { toast(e.message, false); }
