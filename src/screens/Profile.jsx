@@ -4,10 +4,80 @@ import Modal from '../components/Modal.jsx';
 import { GENDERS } from '../../shared/profile.js';
 import { api, useToast, Avatar, Icon } from '../lib.jsx';
 
+function normalizeReferralData(value = {}) {
+  const summary = value.summary && typeof value.summary === 'object' ? value.summary : {};
+  const conversion = value.conversion && typeof value.conversion === 'object' ? value.conversion : {};
+  return {
+    ...value,
+    code: typeof value.code === 'string' ? value.code : '',
+    inviteUrl: typeof value.inviteUrl === 'string' ? value.inviteUrl : '',
+    summary: {
+      invited: Number(summary.invited) || 0,
+      validated: Number(summary.validated) || 0,
+      points: Number(summary.points) || 0,
+    },
+    referrals: Array.isArray(value.referrals) ? value.referrals : [],
+    events: Array.isArray(value.events) ? value.events : [],
+    conversion: {
+      points: Number(conversion.points) || 0,
+      htg: Number(conversion.htg) || 0,
+      minPoints: Number(conversion.minPoints) || 100,
+    },
+    rewardBalanceHtg: Number(value.rewardBalanceHtg) || 0,
+    enabled: value.enabled === true,
+  };
+}
+
+function normalizeProfileData(value = {}) {
+  const settings = value.settings && typeof value.settings === 'object' ? value.settings : {};
+  const completion = value.completion && typeof value.completion === 'object' ? value.completion : {};
+  return {
+    ...value,
+    sections: value.sections && typeof value.sections === 'object' ? value.sections : {},
+    questions: Array.isArray(value.questions) ? value.questions : [],
+    answers: value.answers && typeof value.answers === 'object' ? value.answers : {},
+    completion: { ...completion, pct: Math.min(100, Math.max(0, Number(completion.pct) || 0)) },
+    settings: {
+      gender: null,
+      consentPerso: true,
+      consentAdmin: false,
+      profilePrompts: true,
+      mailReminders: true,
+      ...settings,
+    },
+    history: Array.isArray(value.history) ? value.history : [],
+    trophies: Array.isArray(value.trophies) ? value.trophies : [],
+  };
+}
+
+async function copyText(value) {
+  if (!value) return false;
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(value);
+      return true;
+    }
+  } catch { /* utilise le mode de secours ci-dessous */ }
+  try {
+    const field = document.createElement('textarea');
+    field.value = value;
+    field.setAttribute('readonly', '');
+    field.style.position = 'fixed';
+    field.style.opacity = '0';
+    document.body.appendChild(field);
+    field.select();
+    const copied = document.execCommand('copy');
+    field.remove();
+    return copied;
+  } catch {
+    return false;
+  }
+}
+
 export default function Profile({ me, setMe, onLogout }) {
   const toast = useToast();
   const admin = me.role === 'admin';
-  const [f, setF] = useState({ prenom: me.prenom, nom: me.nom || '', city: me.city || '', pseudo: me.pseudo || '' });
+  const [f, setF] = useState({ prenom: me?.prenom || '', nom: me?.nom || '', city: me?.city || '', pseudo: me?.pseudo || '' });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const set = k => e => setF(x => ({ ...x, [k]: e.target.value }));
@@ -30,8 +100,13 @@ export default function Profile({ me, setMe, onLogout }) {
   const [refBusy, setRefBusy] = useState(false);
   async function loadReferral() {
     setRefError('');
-    try { setRefData(await api('/referrals/me')); }
-    catch (x) { setRefError(x.message || 'Impossible de charger ton lien de parrainage.'); }
+    try {
+      const data = await api('/referrals/me');
+      setRefData(normalizeReferralData(data));
+    } catch (x) {
+      setRefData(null);
+      setRefError(x.message || 'Impossible de charger ton lien de parrainage.');
+    }
   }
   useEffect(() => { if (!admin) loadReferral(); }, [admin]);
   const [st, setSt] = useState(null);
@@ -53,7 +128,7 @@ export default function Profile({ me, setMe, onLogout }) {
               {st?.rank && <span className="prof-badge gold"><Icon.medal />Rang #{st.rank}</span>}
             </div>
           </div>
-          {!admin && <a className="btn sm" href="/wallet"><Icon.wallet />{bal ? `${n(bal.balances.available)} HTG` : 'Wallet'}</a>}
+          {!admin && <a className="btn sm" href="/wallet"><Icon.wallet />{bal?.balances ? `${n(bal.balances.available)} HTG` : 'Wallet'}</a>}
         </div>
         {!admin && (
           <div className="prof-stats">
@@ -76,8 +151,8 @@ export default function Profile({ me, setMe, onLogout }) {
         {!refData ? <div><p className="muted">{refError || 'Chargement de tes informations de parrainage…'}</p>{refError && <button className="btn sm ghost" onClick={loadReferral}>Réessayer</button>}</div> : <>
           <p className="muted">Invite tes amis. Aucun point n’est accordé à l’inscription : ton filleul doit effectuer un premier dépôt confirmé puis terminer une première partie payante. La récompense dépend du palier de dépôt et de la contribution nette vérifiée.</p>
           <div className="two">
-            <div><small className="muted">Ton code</small><b>{refData.code}</b><button className="btn sm" onClick={() => { navigator.clipboard.writeText(refData.code); toast('Code copié'); }}>Copier le code</button></div>
-            <div><small className="muted">Lien d’invitation</small><input className="field" readOnly value={refData.inviteUrl} /><button className="btn sm" onClick={() => { navigator.clipboard.writeText(refData.inviteUrl); toast('Lien copié'); }}>Copier le lien</button></div>
+            <div><small className="muted">Ton code</small><b>{refData.code}</b><button className="btn sm" onClick={async () => { const ok = await copyText(refData.code); toast(ok ? 'Code copié' : 'Copie impossible sur cet appareil.', ok); }}>Copier le code</button></div>
+            <div><small className="muted">Lien d’invitation</small><input className="field" readOnly value={refData.inviteUrl} /><button className="btn sm" onClick={async () => { const ok = await copyText(refData.inviteUrl); toast(ok ? 'Lien copié' : 'Copie impossible sur cet appareil.', ok); }}>Copier le lien</button></div>
           </div>
           <div className="prof-stats">
             <div><small>Invités</small><b>{refData.summary.invited}</b></div>
@@ -87,7 +162,7 @@ export default function Profile({ me, setMe, onLogout }) {
           </div>
           <h3 className="sect">Convertir les points</h3>
           <p className="small muted">Taux : {refData.conversion.points} points = {refData.conversion.htg} HTG. Le solde converti est retirable sans obligation de jouer les 75 % des dépôts, sous réserve des contrôles habituels de retrait et de la réserve disponible.</p>
-          <div className="row"><input className="field" type="number" min={refData.conversion.minPoints} value={refPoints} onChange={e => setRefPoints(e.target.value)} placeholder="Nombre de points" /><button className="btn" disabled={refBusy || !refData.enabled || !refPoints} onClick={async () => { setRefBusy(true); try { await api('/referrals/convert', { points: Number(refPoints) }); toast('Conversion effectuée'); setRefPoints(''); setRefData(await api('/referrals/me')); } catch(e) { toast(e.message, false); } finally { setRefBusy(false); } }}>{refBusy ? 'Patiente…' : 'Convertir'}</button></div>
+          <div className="row"><input className="field" type="number" min={refData.conversion.minPoints} value={refPoints} onChange={e => setRefPoints(e.target.value)} placeholder="Nombre de points" /><button className="btn" disabled={refBusy || !refData.enabled || !refPoints} onClick={async () => { setRefBusy(true); try { await api('/referrals/convert', { points: Number(refPoints) }); toast('Conversion effectuée'); setRefPoints(''); setRefData(normalizeReferralData(await api('/referrals/me'))); } catch(e) { toast(e.message, false); } finally { setRefBusy(false); } }}>{refBusy ? 'Patiente…' : 'Convertir'}</button></div>
           <h3 className="sect">Mes invitations</h3>
           {refData.referrals.length ? <ul className="adm-list">{refData.referrals.map(x => <li key={x.id}><span><b>{x.pseudo}</b><small className="muted">{new Date(x.createdAt).toLocaleDateString('fr-FR')}</small></span><span>{x.status === 'validated' ? x.points + ' points' : x.status === 'pending' ? 'En vérification' : 'Refusé'}</span></li>)}</ul> : <p className="muted">Tu n’as pas encore invité de joueur.</p>}
         </>}
@@ -127,12 +202,8 @@ export default function Profile({ me, setMe, onLogout }) {
 
 function ReferralSummary({ data, error, reload, toast, onOpen }) {
   async function copy(value, label) {
-    try {
-      await navigator.clipboard.writeText(value);
-      toast(label + ' copié');
-    } catch {
-      toast('Copie impossible sur cet appareil. Sélectionne le texte pour le copier.', false);
-    }
+    const ok = await copyText(value);
+    toast(ok ? label + ' copié' : 'Copie impossible sur cet appareil. Sélectionne le texte pour le copier.', ok);
   }
   return (
     <section className="card prof-card referral-summary">
@@ -154,14 +225,27 @@ function ReferralSummary({ data, error, reload, toast, onOpen }) {
 /* Mon profil Nous deux (facultatif), mon niveau, ma confidentialité, mes joueurs bloqués */
 function Extras({ toast, view }) {
   const [d, setD] = useState(null);
+  const [loadError, setLoadError] = useState('');
   const [blocks, setBlocks] = useState([]);
   const [res, setRes] = useState(null);
   useEffect(() => { api('/me/results').then(setRes).catch(() => {}); }, []);
   const [edit, setEdit] = useState(null);
   const [text, setText] = useState('');
-  const load = () => { api('/me/profile').then(setD).catch(x => toast(x.message, false)); api('/blocks').then(x => setBlocks(x.blocks)).catch(() => {}); };
-  useEffect(load, []); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!d) return <div className="skeleton" />;
+  const load = async () => {
+    setLoadError('');
+    try {
+      const [profile, blockData] = await Promise.all([
+        api('/me/profile'),
+        api('/blocks').catch(() => ({ blocks: [] })),
+      ]);
+      setD(normalizeProfileData(profile));
+      setBlocks(Array.isArray(blockData.blocks) ? blockData.blocks : []);
+    } catch (x) {
+      setLoadError(x.message || 'Impossible de charger les informations du profil.');
+    }
+  };
+  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!d) return <section className="card prof-card profile-load-state"><p className="muted">{loadError || 'Chargement de ton profil…'}</p>{loadError && <button className="btn sm ghost" onClick={load}>Réessayer</button>}</section>;
   const setting = async patch => { try { await api('/me/settings', patch); load(); toast('Réglage enregistré'); } catch (x) { toast(x.message, false); } };
   const answer = async (key, body) => { try { await api('/me/profile', { key, ...body }); setEdit(null); setText(''); load(); } catch (x) { toast(x.message, false); } };
   const bySec = Object.entries(d.sections).map(([k, label]) => [label, d.questions.filter(q => q.section === k)]).filter(([, l]) => l.length);
@@ -199,7 +283,7 @@ function Extras({ toast, view }) {
                 {edit === q.key && <Modal title={q.q} labelledBy="profile-answer-title" onClose={() => setEdit(null)} className="profile-edit-modal" footer={<><button className="btn ghost" onClick={() => setEdit(null)}>Annuler</button><button className="btn" disabled={q.text && !text.trim()} onClick={() => answer(q.key, { value: q.text ? text.trim() : text })}>Enregistrer</button></>}>
                   {q.text
                     ? <label className="profile-modal-field"><span className="lbl">Ta réponse</span><textarea className="field" rows={4} maxLength={200} value={text} onChange={e => setText(e.target.value)} autoFocus placeholder="Écris ta réponse…" /><small className="muted">{text.length}/200 caractères</small></label>
-                    : <div className="profile-choice-grid">{q.options.map(o => <button key={o} className="profile-choice" aria-pressed={text === o} onClick={() => setText(o)}>{o}</button>)}</div>}
+                    : <div className="profile-choice-grid">{(Array.isArray(q.options) ? q.options : []).map(o => <button key={o} className="profile-choice" aria-pressed={text === o} onClick={() => setText(o)}>{o}</button>)}</div>}
                 </Modal>}
               </div>
             ); })}
