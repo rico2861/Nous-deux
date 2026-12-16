@@ -20,6 +20,11 @@ test('normalise un profil incomplet sans provoquer de données manquantes', () =
   });
 });
 
+test('accepte les réponses API nulles ou non structurées', () => {
+  assert.deepEqual(normalizeProfileData(null).answers, {});
+  assert.deepEqual(normalizeReferralData(null).summary, { invited: 0, validated: 0, points: 0 });
+});
+
 test('borne le pourcentage de complétion entre 0 et 100', () => {
   assert.equal(normalizeProfileData({ completion: { pct: 140 } }).completion.pct, 100);
   assert.equal(normalizeProfileData({ completion: { pct: -10 } }).completion.pct, 0);
