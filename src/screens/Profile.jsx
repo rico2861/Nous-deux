@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { LevelCard, ResultsCard } from '../components/Social.jsx';
+import Modal from '../components/Modal.jsx';
 import { GENDERS } from '../../shared/profile.js';
 import { api, useToast, Avatar, Icon } from '../lib.jsx';
 
@@ -24,9 +25,15 @@ export default function Profile({ me, setMe, onLogout }) {
 
   const [view, setView] = useState(admin ? 'info' : 'apercu');
   const [refData, setRefData] = useState(null);
+  const [refError, setRefError] = useState('');
   const [refPoints, setRefPoints] = useState('');
   const [refBusy, setRefBusy] = useState(false);
-  useEffect(() => { if (!admin) api('/referrals/me').then(setRefData).catch(() => {}); }, [admin]);
+  async function loadReferral() {
+    setRefError('');
+    try { setRefData(await api('/referrals/me')); }
+    catch (x) { setRefError(x.message || 'Impossible de charger ton lien de parrainage.'); }
+  }
+  useEffect(() => { if (!admin) loadReferral(); }, [admin]);
   const [st, setSt] = useState(null);
   const [bal, setBal] = useState(null);
   useEffect(() => { if (admin) return; api('/leaderboards?tab=general').then(d => setSt(d.me)).catch(() => {}); api('/wallet/balance').then(setBal).catch(() => {}); }, [admin]);
@@ -63,9 +70,10 @@ export default function Profile({ me, setMe, onLogout }) {
 
       <nav className="prof-tabs" role="tablist" aria-label="Sections du profil">{(admin ? [['info', 'Informations', Icon.user], ['securite', 'Sécurité', Icon.shield]] : [['apercu', 'Aperçu', Icon.chart], ['info', 'Informations', Icon.user], ['profil', 'Mon profil', Icon.heart], ['prefs', 'Préférences', Icon.gear], ['securite', 'Sécurité', Icon.shield], ['parrainage', 'Parrainage', Icon.users]]).map(([k, l, Ic]) => <button key={k} role="tab" aria-selected={view === k} className={view === k ? 'on' : ''} onClick={() => setView(k)}><Ic />{l}</button>)}</nav>
       {!admin && ['apercu', 'profil', 'prefs'].includes(view) && <Extras toast={toast} view={view} />}
+      {!admin && view === 'apercu' && <ReferralSummary data={refData} error={refError} reload={loadReferral} toast={toast} onOpen={() => setView('parrainage')} />}
       {!admin && view === 'parrainage' && <section className="card prof-card">
         <h2 className="h3">Parrainage & récompenses</h2>
-        {!refData ? <p className="muted">Chargement…</p> : <>
+        {!refData ? <div><p className="muted">{refError || 'Chargement de tes informations de parrainage…'}</p>{refError && <button className="btn sm ghost" onClick={loadReferral}>Réessayer</button>}</div> : <>
           <p className="muted">Invite tes amis. Aucun point n’est accordé à l’inscription : ton filleul doit effectuer un premier dépôt confirmé puis terminer une première partie payante. La récompense dépend du palier de dépôt et de la contribution nette vérifiée.</p>
           <div className="two">
             <div><small className="muted">Ton code</small><b>{refData.code}</b><button className="btn sm" onClick={() => { navigator.clipboard.writeText(refData.code); toast('Code copié'); }}>Copier le code</button></div>
@@ -116,6 +124,33 @@ export default function Profile({ me, setMe, onLogout }) {
   );
 }
 
+
+function ReferralSummary({ data, error, reload, toast, onOpen }) {
+  async function copy(value, label) {
+    try {
+      await navigator.clipboard.writeText(value);
+      toast(label + ' copié');
+    } catch {
+      toast('Copie impossible sur cet appareil. Sélectionne le texte pour le copier.', false);
+    }
+  }
+  return (
+    <section className="card prof-card referral-summary">
+      <div className="card-head">
+        <div><h2 className="h3">Invite tes amis</h2><p className="small muted">Ton code et ton lien de parrainage sont prêts à partager.</p></div>
+        <span className="prof-badge"><Icon.users /> Parrainage</span>
+      </div>
+      {!data ? <div><p className="muted">{error || 'Chargement de ton lien de parrainage…'}</p>{error && <button className="btn sm ghost" onClick={reload}>Réessayer</button>}</div> : <>
+        <div className="two referral-summary-fields">
+          <div><label className="lbl">Ton code personnel</label><div className="at-field"><input className="field" readOnly value={data.code} aria-label="Code de parrainage" /><button className="btn sm" onClick={() => copy(data.code, 'Code')}>Copier</button></div></div>
+          <div><label className="lbl">Ton lien d’invitation</label><div className="at-field"><input className="field" readOnly value={data.inviteUrl} aria-label="Lien de parrainage" /><button className="btn sm" onClick={() => copy(data.inviteUrl, 'Lien')}>Copier</button></div></div>
+        </div>
+        <div className="referral-summary-bottom"><span className="small muted">{data.summary.invited} invité(s) · {data.summary.validated} validé(s) · {data.summary.points} point(s)</span><button className="btn ghost sm" onClick={onOpen}>Voir mon programme <Icon.chevronRight /></button></div>
+      </>}
+    </section>
+  );
+}
+
 /* Mon profil Nous deux (facultatif), mon niveau, ma confidentialité, mes joueurs bloqués */
 function Extras({ toast, view }) {
   const [d, setD] = useState(null);
@@ -150,19 +185,22 @@ function Extras({ toast, view }) {
   );
   return (
     <>
-      <section className="card prof-card">
-        <div className="card-head"><h2 className="h3">Mon profil Nous deux</h2><span className="badge done">Complété à {d.completion.pct} %</span></div>
-        <p className="muted">Tout est facultatif : réponds à ce que tu veux, modifie ou efface quand tu veux. Le pourcentage compte seulement les questions auxquelles tu as répondu ; ne pas répondre ne te pénalise jamais.</p>
+      <section className="card prof-card profile-questionnaire">
+        <div className="profile-section-heading"><div><span className="profile-eyebrow">PERSONNALISATION</span><h2 className="h3">Mon profil Nous Deux</h2><p className="muted">Quelques réponses pour mieux te connaître et enrichir ton expérience.</p></div><div className="profile-completion"><strong>{d.completion.pct}%</strong><span>complété</span></div></div>
+        <div className="profile-progress"><span style={{ width: d.completion.pct + '%' }} /></div>
+        <p className="small muted">Toutes les questions sont facultatives. Tu peux modifier ou effacer tes réponses à tout moment.</p>
         {bySec.map(([label, list]) => (
           <div key={label} className="pq-sec">
             <h3 className="sect">{label}</h3>
             {list.map(q => { const a = d.answers[q.key]; return (
               <div key={q.key} className="pq-row">
                 <div><b>{q.q}</b><small className="muted">{a?.value ? a.value : a?.skipped ? 'Passée' : 'Pas encore répondu'}</small></div>
-                {edit === q.key ? (
-                  q.text ? <form className="join" onSubmit={e => { e.preventDefault(); if (text.trim()) answer(q.key, { value: text.trim() }); }}><input className="field" maxLength={200} value={text} onChange={e => setText(e.target.value)} aria-label={q.q} autoFocus /><button className="btn sm">OK</button></form>
-                    : <div className="chips wrap">{q.options.map(o => <button key={o} className="chip" aria-pressed={a?.value === o} onClick={() => answer(q.key, { value: o })}>{o}</button>)}</div>
-                ) : <div className="row"><button className="link sm" onClick={() => { setEdit(q.key); setText(a?.value || ''); }}>{a?.value ? 'Modifier' : 'Répondre'}</button>{a && <button className="link sm" onClick={() => answer(q.key, { clear: true })}>Effacer</button>}</div>}
+                <div className="pq-row-actions"><button className="btn ghost sm" onClick={() => { setEdit(q.key); setText(a?.value || ''); }}>{a?.value ? 'Modifier' : 'Répondre'}</button>{a && <button className="link sm" onClick={() => answer(q.key, { clear: true })}>Effacer</button>}</div>
+                {edit === q.key && <Modal title={q.q} labelledBy="profile-answer-title" onClose={() => setEdit(null)} className="profile-edit-modal" footer={<><button className="btn ghost" onClick={() => setEdit(null)}>Annuler</button><button className="btn" disabled={q.text && !text.trim()} onClick={() => answer(q.key, { value: q.text ? text.trim() : text })}>Enregistrer</button></>}>
+                  {q.text
+                    ? <label className="profile-modal-field"><span className="lbl">Ta réponse</span><textarea className="field" rows={4} maxLength={200} value={text} onChange={e => setText(e.target.value)} autoFocus placeholder="Écris ta réponse…" /><small className="muted">{text.length}/200 caractères</small></label>
+                    : <div className="profile-choice-grid">{q.options.map(o => <button key={o} className="profile-choice" aria-pressed={text === o} onClick={() => setText(o)}>{o}</button>)}</div>}
+                </Modal>}
               </div>
             ); })}
           </div>
