@@ -1683,7 +1683,7 @@ export default async function handler(req, res) {
       return json(res, 200, { user: publicUser(toUser(row)) });
     }
     if (path === '/referrals/me' || path === '/referrals/convert' || path === '/admin/referrals' || path === '/admin/referrals/config' || path.startsWith('/admin/referrals/')) {
-      const adminAccess = roleOf(u) === 'admin' || can(u, 'finance.view');
+      const adminAccess = roleOf(u) === 'admin';
       if (path.startsWith('/admin/') && !adminAccess) fail(403, 'Accès réservé à l’administration.');
       if ((await referralRoutes({ method, path, b, u, res, json, baseUrl: baseUrl(req), admin: adminAccess })) !== false) return;
     }
