@@ -16,8 +16,8 @@ export function Password({ id, value, onChange, placeholder, autoComplete }) {
 
 export default function Auth({ invite, resetToken, offline, onDone }) {
   const toast = useToast();
-  const [tab, setTab] = useState(resetToken ? 'reset' : invite ? 'register' : 'login');
-  const [f, setF] = useState({ prenom: '', referralCode: new URLSearchParams(location.search).get('ref') || '', email: '', password: '', remember: false });
+  const [tab, setTab] = useState(resetToken ? 'reset' : (invite || new URLSearchParams(window.location.search).get('ref')) ? 'register' : 'login');
+  const [f, setF] = useState({ prenom: '', email: '', password: '', remember: false, referralCode: new URLSearchParams(window.location.search).get('ref') || '' });
   const [err, setErr] = useState(offline ? 'Le serveur ne répond pas. Vérifie ta connexion internet.' : '');
   const [busy, setBusy] = useState(false);
   const [inv, setInv] = useState(null); // aperçu de l'invitation : qui invite, à quel jeu
@@ -36,7 +36,7 @@ export default function Auth({ invite, resetToken, offline, onDone }) {
         if (!/^\S+@\S+\.\S+$/.test(email)) return setErr('Cet email ne semble pas valide.');
         if (f.password.length < 8) return setErr('Choisis un mot de passe d\'au moins 8 caractères.');
         setBusy(true);
-        const d = await api('/auth/register', { prenom: f.prenom.trim(), email, password: f.password, referralCode: f.referralCode.trim(), consent: true, remember: f.remember });
+        const d = await api('/auth/register', { prenom: f.prenom.trim(), email, password: f.password, consent: true, remember: f.remember, referralCode: f.referralCode.trim() });
         burst(60); toast(`Bienvenue ${d.user.prenom} !`); onDone(d.user);
       } else if (tab === 'login') {
         if (!email || !f.password) return setErr('Écris ton email et ton mot de passe.');
@@ -101,10 +101,17 @@ export default function Auth({ invite, resetToken, offline, onDone }) {
           {tab === 'register' && <>
             <label className="lbl" htmlFor="pre">Ton prénom</label>
             <input className="field" id="pre" maxLength={30} autoComplete="given-name" placeholder="Sarah" value={f.prenom} onChange={set('prenom')} />
-            <label className="lbl" htmlFor="referralCode">Code de parrainage <span className="muted">(facultatif)</span></label>
-            <input className="field" id="referralCode" type="text" maxLength={20} autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="Ex. ND12AB34CD" value={f.referralCode} onChange={set('referralCode')} />
-            <p className="small muted">Tu as été invité(e) par un joueur ? Saisis son code ici.</p>
           </>}
+          {tab === 'register' && (
+            <div className="referral-field fade">
+              <div className="referral-heading">
+                <span className="referral-symbol" aria-hidden="true">🎁</span>
+                <div><label className="lbl" htmlFor="referral">Code de parrainage <span>(facultatif)</span></label><small>Un ami t’a invité ? Saisis son code ici pour lui attribuer ton inscription.</small></div>
+              </div>
+              <input className="field" id="referral" name="referralCode" maxLength={16} autoComplete="off" spellCheck="false" placeholder="Ex. ABC12345" value={f.referralCode} onChange={set('referralCode')} />
+              {f.referralCode.trim() && <p className="referral-hint">Code renseigné · il sera vérifié lors de la création du compte.</p>}
+            </div>
+          )}
           {tab !== 'reset' && <>
             <label className="lbl" htmlFor="email">Email</label>
             <input className="field" id="email" type="email" inputMode="email" autoComplete={tab === 'register' ? 'off' : 'email'} maxLength={200} placeholder="toi@exemple.com" value={f.email} onChange={set('email')} />

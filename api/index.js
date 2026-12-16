@@ -24,6 +24,7 @@ import { can } from '../lib/roles.js';
 import { sameAnswer } from '../shared/lang.js';
 import { logError, logWarn, logsRoutes, purgeLogs, ref as errRef } from '../lib/logs.js';
 import { financeAdminRoutes } from '../lib/finance-admin.js';
+import { attachReferral, validateReferralCode, referralRoutes } from '../lib/referrals.js';
 import { tournamentRoutes, setTournamentHooks, onGameDone, tick as tournamentTick } from '../lib/tournaments.js';
 import { track, userRoutes, adminRoutes, dailyJob, blockedIds, isBlocked, applyContent, countFlagVotes, flagCrowd } from '../lib/intel.js';
 
@@ -131,8 +132,7 @@ async function register(req, res, b) {
   if (!b.consent) fail(400, 'Il faut accepter les conditions pour continuer.');
   if (adminEmail() && email === adminEmail()) fail(409, 'Cet email est réservé. Choisis-en un autre.');
   const referralCode = str(b.referralCode, 20, 'Le code de parrainage', false).toUpperCase();
-  const referrer = referralCode ? await one('select id from nous_deux.users where upper(referral_code) = $1 and role = \'user\'', [referralCode]) : null;
-  if (referralCode && !referrer) fail(400, 'Ce code de parrainage est invalide.');
+  const referrerId = referralCode ? await validateReferralCode(referralCode) : null;
   const id = 'u_' + crypto.randomBytes(9).toString('base64url');
   const hash = await bcrypt.hash(pw, 11);
   let row = null;
@@ -143,12 +143,13 @@ async function register(req, res, b) {
       row = await one(
         `insert into nous_deux.users (id, prenom, nom, email, city, hash, verified, role, pseudo, referral_code, referred_by, created_at, pw_at)
          values ($1, $2, $3, $4, $5, $6, true, 'user', $7, $8, $9, $10, $10) on conflict (email) do nothing returning *`,
-        [id, prenom, nom, email, city, hash, pseudo, ownReferralCode, referrer?.id || null, now()]);
+        [id, prenom, nom, email, city, hash, pseudo, ownReferralCode, referrerId, now()]);
       if (!row) fail(409, 'Un compte existe déjà avec cet email.');
-    } catch (e) { if (e.code !== '23505') throw e; }
+    } catch (e) { if (e.code !== '23505') throw e; } // pseudo déjà pris : on en tire un autre
   }
   if (!row) fail(500, 'Réessaie.');
   const u = toUser(row);
+  if (referralCode) await attachReferral(u.id, referralCode);
   await setSession(req, res, u.id, !!b.remember);
   const mailed = await mailSafe(u.email, templates.welcome(u));
   await track('register', { userId: u.id, id: 'register:' + u.id });
@@ -472,13 +473,13 @@ setTournamentHooks({
 });
 
 /* ---------- notifications (lues = effacées de la liste) ---------- */
-async function notify(userId, kind, title, body, gameId, fromUser) {
+async function notify(userId, kind, title, body, gameId, fromUser, urlPath = null) {
   if (!userId) return;
   try {
-    await q(`insert into nous_deux.notifications (id, user_id, kind, title, body, game_id, from_user, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8)`,
-      ['n_' + crypto.randomBytes(9).toString('base64url'), userId, kind, String(title).slice(0, 120), body ? String(body).slice(0, 200) : null, gameId || null, fromUser || null, now()]);
+    await q(`insert into nous_deux.notifications (id, user_id, kind, title, body, game_id, from_user, url, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      ['n_' + crypto.randomBytes(9).toString('base64url'), userId, kind, String(title).slice(0, 120), body ? String(body).slice(0, 200) : null, gameId || null, fromUser || null, urlPath || null, now()]);
     // push : arrive aussi sur le téléphone quand l'application est fermée
-    await sendPush(userId, { title: String(title).slice(0, 120), body: body ? String(body).slice(0, 200) : '', tag: gameId ? 'game-' + gameId : kind, url: gameId ? '/?game=' + gameId : '/' });
+    await sendPush(userId, { title: String(title).slice(0, 120), body: body ? String(body).slice(0, 200) : '', tag: gameId ? 'game-' + gameId : kind, url: urlPath || (gameId ? '/?game=' + gameId : '/') });
   } catch (e) { logError({ level: 'warning', err: e, path: '/interne/notification' }); }
 }
 async function recordResult(x) {
@@ -506,10 +507,10 @@ async function notifyDone(gid) {
   for (const p of await loadPlayers(gid)) await notify(p.id, 'done', `Partie terminée : ${MODE[g.mode].t}`, 'Les résultats sont prêts.', gid, null);
 }
 async function myNotifications(req, res, u) {
-  const rows = await all(`select n.id, n.kind, n.title, n.body, n.game_id, n.created_at, f.prenom as from_prenom, f.pseudo as from_pseudo
+  const rows = await all(`select n.id, n.kind, n.title, n.body, n.game_id, n.url, n.created_at, f.prenom as from_prenom, f.pseudo as from_pseudo
      from nous_deux.notifications n left join nous_deux.users f on f.id = n.from_user
      where n.user_id = $1 and n.read_at is null order by n.created_at desc limit 30`, [u.id]);
-  json(res, 200, { notifications: rows.map(r => ({ id: r.id, kind: r.kind, title: r.title, body: r.body, gameId: r.game_id, at: Number(r.created_at), from: r.from_pseudo ? { prenom: r.from_prenom, pseudo: r.from_pseudo } : null })) });
+  json(res, 200, { notifications: rows.map(r => ({ id: r.id, kind: r.kind, title: r.title, body: r.body, gameId: r.game_id, url: r.url || null, at: Number(r.created_at), from: r.from_pseudo ? { prenom: r.from_prenom, pseudo: r.from_pseudo } : null })) });
 }
 // Marque comme lues : une notification ({id}), celles d'une partie ({gameId}) ou toutes ({all:true}).
 async function readNotifications(req, res, u, b) {
@@ -1682,6 +1683,11 @@ export default async function handler(req, res) {
       await q('update nous_deux.players set name = $2 where user_id = $1', [u.id, row.prenom]);
       await q('update nous_deux.games set host_name = $2 where host = $1', [u.id, row.prenom]);
       return json(res, 200, { user: publicUser(toUser(row)) });
+    }
+    if (path === '/referrals/me' || path === '/referrals/convert' || path === '/admin/referrals' || path === '/admin/referrals/config' || path.startsWith('/admin/referrals/')) {
+      const adminAccess = roleOf(u) === 'admin';
+      if (path.startsWith('/admin/') && !adminAccess) fail(403, 'Accès réservé à l’administration.');
+      if ((await referralRoutes({ method, path, b, u, res, json, baseUrl: baseUrl(req), admin: adminAccess })) !== false) return;
     }
     if (path === '/tournaments' || path === '/leaderboards' || path === '/home/feed' || path.startsWith('/tournaments/') || path.startsWith('/admin/tournaments')) { if ((await tournamentRoutes({ method, path, b, u, res, json, url })) !== false) return; }
     if (path === '/wallet' || path.startsWith('/wallet/')) { if ((await walletRoutes({ method, path, b, u, res, json, url, req })) !== false) return; }

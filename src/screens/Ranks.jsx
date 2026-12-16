@@ -96,10 +96,10 @@ function Champions({ d, goPlayer }) {
   return (
     <div className="two-col">
       <section className="card"><h2 className="h3">Derniers champions</h2>
-        {d.champions?.length ? <ul className="rk-champs">{d.champions.map(c => <li key={c.slug}><TrophyArt size={40} mode={c.mode} /><span className="rk-mid"><b>{c.prenom}</b><small>{c.name} · {c.game} · {when(c.at)}</small></span><a className="link sm" href={'/tournois/' + c.slug}>Voir</a></li>)}</ul> : <p className="muted">Aucun tournoi terminé pour l'instant.</p>}
+        {d.champions?.length ? <ul className="rk-champs">{d.champions.map(c => <li key={c.slug}><TrophyArt size={40} mode={c.mode} /><span className="rk-mid"><b>{c.displayName}</b><small>{c.name} · {c.game} · {when(c.at)}</small></span><a className="link sm" href={'/tournois/' + c.slug}>Voir</a></li>)}</ul> : <p className="muted">Aucun tournoi terminé pour l'instant.</p>}
       </section>
       <section className="card"><h2 className="h3">Palmarès (titres)</h2>
-        {d.titles?.length ? <ol className="rk-champs">{d.titles.map(t => <li key={t.id} className={t.me ? 'me' : ''}><span className="rk-cimg plain">{medal(t.rank)}</span><span className="rk-mid"><button className="link" onClick={() => goPlayer(t.pseudo)}>{t.me ? 'Toi' : t.prenom}</button></span><b>{t.titles} titre{t.titles > 1 ? 's' : ''}</b></li>)}</ol> : <p className="muted">Le premier titre t'attend.</p>}
+        {d.titles?.length ? <ol className="rk-champs">{d.titles.map(t => <li key={t.id} className={t.me ? 'me' : ''}><span className="rk-cimg plain">{medal(t.rank)}</span><span className="rk-mid"><b>{t.me ? 'Toi' : t.displayName}</b></span><b>{t.titles} titre{t.titles > 1 ? 's' : ''}</b></li>)}</ol> : <p className="muted">Le premier titre t'attend.</p>}
         <a className="btn sm ghost" href="/tournois">Voir les tournois</a>
       </section>
     </div>

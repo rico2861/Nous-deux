@@ -134,12 +134,11 @@ export default function Home({ me, setMe, onOpen, goGames, goFind, go = () => {}
         </div>
         <aside className="dash-side">
           {wk && <Weekly w={wk} onPlay={() => play(wk.mode)} busy={busy} />}
-          {(f?.winners?.length > 0 || f?.champions?.length > 0) && (
+          {(f?.winners?.length > 0) && (
             <section className="card dash-win">
               <Head title="Derniers gagnants" more={() => go('ranks')} moreLabel="Classements" />
               <ul>
-                {f.champions.map(c => <li key={c.slug}><span className="win-ic gold"><Icon.trophy /></span><span><b>{c.prenom}</b> remporte <a href={'/tournois/' + c.slug}>{c.name}</a></span><small>{ago(c.at)}</small></li>)}
-                {f.winners.map((w, k) => <li key={k}><span className="win-ic"><Icon.check /></span><span><b>{w.prenom}</b> gagne au {w.game}{w.won ? <b className="w"> +{fmt(w.won)} HTG</b> : ''}</span><small>{ago(w.at)}</small></li>)}
+                {f.winners.map((w, k) => <li key={w.id || k}><span className="win-ic"><Icon.trophy /></span><span><b>{w.displayName}</b> a gagné au {w.game} <b className="w">+{fmt(w.won)} HTG</b></span><small>{ago(w.at)}</small></li>)}
               </ul>
             </section>
           )}

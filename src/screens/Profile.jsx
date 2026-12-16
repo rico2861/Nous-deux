@@ -23,6 +23,10 @@ export default function Profile({ me, setMe, onLogout }) {
   }
 
   const [view, setView] = useState(admin ? 'info' : 'apercu');
+  const [refData, setRefData] = useState(null);
+  const [refPoints, setRefPoints] = useState('');
+  const [refBusy, setRefBusy] = useState(false);
+  useEffect(() => { if (!admin) api('/referrals/me').then(setRefData).catch(() => {}); }, [admin]);
   const [st, setSt] = useState(null);
   const [bal, setBal] = useState(null);
   useEffect(() => { if (admin) return; api('/leaderboards?tab=general').then(d => setSt(d.me)).catch(() => {}); api('/wallet/balance').then(setBal).catch(() => {}); }, [admin]);
@@ -57,8 +61,29 @@ export default function Profile({ me, setMe, onLogout }) {
         )}
       </section>
 
-      <nav className="prof-tabs" role="tablist" aria-label="Sections du profil">{(admin ? [['info', 'Informations', Icon.user], ['securite', 'Sécurité', Icon.shield]] : [['apercu', 'Aperçu', Icon.chart], ['info', 'Informations', Icon.user], ['profil', 'Mon profil', Icon.heart], ['prefs', 'Préférences', Icon.gear], ['securite', 'Sécurité', Icon.shield]]).map(([k, l, Ic]) => <button key={k} role="tab" aria-selected={view === k} className={view === k ? 'on' : ''} onClick={() => setView(k)}><Ic />{l}</button>)}</nav>
+      <nav className="prof-tabs" role="tablist" aria-label="Sections du profil">{(admin ? [['info', 'Informations', Icon.user], ['securite', 'Sécurité', Icon.shield]] : [['apercu', 'Aperçu', Icon.chart], ['info', 'Informations', Icon.user], ['profil', 'Mon profil', Icon.heart], ['prefs', 'Préférences', Icon.gear], ['securite', 'Sécurité', Icon.shield], ['parrainage', 'Parrainage', Icon.users]]).map(([k, l, Ic]) => <button key={k} role="tab" aria-selected={view === k} className={view === k ? 'on' : ''} onClick={() => setView(k)}><Ic />{l}</button>)}</nav>
       {!admin && ['apercu', 'profil', 'prefs'].includes(view) && <Extras toast={toast} view={view} />}
+      {!admin && view === 'parrainage' && <section className="card prof-card">
+        <h2 className="h3">Parrainage & récompenses</h2>
+        {!refData ? <p className="muted">Chargement…</p> : <>
+          <p className="muted">Invite tes amis. Aucun point n’est accordé à l’inscription : ton filleul doit effectuer un premier dépôt confirmé puis terminer une première partie payante. La récompense dépend du palier de dépôt et de la contribution nette vérifiée.</p>
+          <div className="two">
+            <div><small className="muted">Ton code</small><b>{refData.code}</b><button className="btn sm" onClick={() => { navigator.clipboard.writeText(refData.code); toast('Code copié'); }}>Copier le code</button></div>
+            <div><small className="muted">Lien d’invitation</small><input className="field" readOnly value={refData.inviteUrl} /><button className="btn sm" onClick={() => { navigator.clipboard.writeText(refData.inviteUrl); toast('Lien copié'); }}>Copier le lien</button></div>
+          </div>
+          <div className="prof-stats">
+            <div><small>Invités</small><b>{refData.summary.invited}</b></div>
+            <div><small>Validés</small><b>{refData.summary.validated}</b></div>
+            <div><small>Points disponibles</small><b>{refData.summary.points}</b></div>
+            <div><small>Récompenses converties</small><b>{n(refData.rewardBalanceHtg)} HTG</b></div>
+          </div>
+          <h3 className="sect">Convertir les points</h3>
+          <p className="small muted">Taux : {refData.conversion.points} points = {refData.conversion.htg} HTG. Le solde converti est retirable sans obligation de jouer les 75 % des dépôts, sous réserve des contrôles habituels de retrait et de la réserve disponible.</p>
+          <div className="row"><input className="field" type="number" min={refData.conversion.minPoints} value={refPoints} onChange={e => setRefPoints(e.target.value)} placeholder="Nombre de points" /><button className="btn" disabled={refBusy || !refData.enabled || !refPoints} onClick={async () => { setRefBusy(true); try { await api('/referrals/convert', { points: Number(refPoints) }); toast('Conversion effectuée'); setRefPoints(''); setRefData(await api('/referrals/me')); } catch(e) { toast(e.message, false); } finally { setRefBusy(false); } }}>{refBusy ? 'Patiente…' : 'Convertir'}</button></div>
+          <h3 className="sect">Mes invitations</h3>
+          {refData.referrals.length ? <ul className="adm-list">{refData.referrals.map(x => <li key={x.id}><span><b>{x.pseudo}</b><small className="muted">{new Date(x.createdAt).toLocaleDateString('fr-FR')}</small></span><span>{x.status === 'validated' ? x.points + ' points' : x.status === 'pending' ? 'En vérification' : 'Refusé'}</span></li>)}</ul> : <p className="muted">Tu n’as pas encore invité de joueur.</p>}
+        </>}
+      </section>}
       <div className="prof-grid">
         {view === 'info' && <form className="card prof-card" onSubmit={save} noValidate>
           <h2 className="h3">Mes informations</h2>

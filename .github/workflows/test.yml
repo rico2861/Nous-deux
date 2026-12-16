@@ -10,8 +10,16 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - run: npm ci
+      - name: Check server module syntax
+        run: |
+          node --check api/index.js
+          node --check lib/tournaments.js
+          node --check lib/referrals.js
+          node --check lib/wallet.js
+          for file in lib/*.js shared/*.js; do node --check "$file"; done
+          node --input-type=module -e "import('./api/index.js')"
       - run: npm test
-      - run: npx vite build
+      - run: npm run build
