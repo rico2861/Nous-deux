@@ -1,4 +1,5 @@
 export function normalizeReferralData(value = {}) {
+  value = value && typeof value === 'object' ? value : {};
   const summary = value.summary && typeof value.summary === 'object' ? value.summary : {};
   const conversion = value.conversion && typeof value.conversion === 'object' ? value.conversion : {};
   return {
@@ -23,6 +24,7 @@ export function normalizeReferralData(value = {}) {
 }
 
 export function normalizeProfileData(value = {}) {
+  value = value && typeof value === 'object' ? value : {};
   const settings = value.settings && typeof value.settings === 'object' ? value.settings : {};
   const completion = value.completion && typeof value.completion === 'object' ? value.completion : {};
   return {
