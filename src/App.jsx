@@ -25,7 +25,7 @@ const isRules = () => /^\/regles\/?$/.test(location.pathname);
 class PageGuard extends Component {
   constructor(p) { super(p); this.state = { err: null }; }
   static getDerivedStateFromError(err) { return { err }; }
-  componentDidCatch(err, info) { try { fetch('/api/log/client', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ msg: String(err?.message || err).slice(0, 200), where: 'page admin', page: location.pathname, stack: `${err?.stack || ''}\n${info?.componentStack || ''}`.slice(0, 600) }) }).catch(() => {}); } catch { /* hors ligne */ } }
+  componentDidCatch(err, info) { try { fetch('/api/log/client', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ msg: String(err?.message || err).slice(0, 200), where: this.props.label || 'page', page: location.pathname, stack: `${err?.stack || ''}\n${info?.componentStack || ''}`.slice(0, 600) }) }).catch(() => {}); } catch { /* hors ligne */ } }
   render() {
     if (!this.state.err) return this.props.children;
     return <div className="card crash-page" role="alert"><h2 className="h3">Cette page n'a pas pu s'afficher</h2><p className="muted small">{String(this.state.err?.message || this.state.err).slice(0, 160)}</p><p className="muted small">L'erreur est enregistrée dans le Journal des erreurs. Les autres pages du menu restent disponibles.</p><button className="btn sm" onClick={() => this.setState({ err: null })}>Réessayer</button></div>;
@@ -175,7 +175,7 @@ export default function App() {
           {current === 'parties' && <MyGames onOpen={openGame} goPlay={() => go('games')} />}
           {current === 'players' && (pseudo ? (sub === 'carnet' ? <Duo pseudo={pseudo} me={me} onOpen={openGame} onBack={() => nav0('players', null, pseudo)} /> : <PlayerProfile pseudo={pseudo} me={me} setMe={setMe} onOpen={openGame} onBack={() => nav0('players')} onDuo={() => nav0('players', 'carnet', pseudo)} />)
             : <Players me={me} setMe={setMe} onOpen={openGame} sub={sub} onTab={k => nav0('players', k)} onProfile={ps => nav0('players', null, ps)} />)}
-          {current === 'profile' && <Profile me={me} setMe={setMe} onLogout={logout} />}
+          {current === 'profile' && <PageGuard key="profile" label="profil"><Profile me={me} setMe={setMe} onLogout={logout} /></PageGuard>}
           {current === 'admin' && staff && <PageGuard key={'adm:' + (sub || '')}><Suspense fallback={<div className="skeleton" />}><Admin sub={sub} me={me} perms={perms || []} onNav={s => nav0('admin', s)} /></Suspense></PageGuard>}
           {current === 'wallet' && <Suspense fallback={<Wait />}><Wallet /></Suspense>}
           {current === 'tournaments' && <Suspense fallback={<Wait />}><Tournaments sub={sub} me={me} onNav={s => nav0('tournaments', s)} onOpen={openGame} /></Suspense>}
