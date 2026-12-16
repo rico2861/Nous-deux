@@ -600,6 +600,29 @@ create table if not exists nous_deux.tournament_disputes (
   decided_at bigint
 );
 alter table nous_deux.games add column if not exists tournament_id text;
+create table if not exists nous_deux.referral_codes (
+  user_id text primary key references nous_deux.users(id) on delete cascade,
+  code text not null unique, created_at bigint not null
+);
+create table if not exists nous_deux.referrals (
+  id text primary key, referrer_id text not null references nous_deux.users(id),
+  referred_id text not null unique references nous_deux.users(id), code text not null,
+  status text not null default 'pending' check (status in ('pending','validated','rejected')),
+  net_contribution_htg numeric(14,2), evidence_ref text, points_awarded bigint not null default 0,
+  validated_at bigint, validated_by text, rules_snapshot jsonb, created_at bigint not null
+);
+create index if not exists referrals_referrer_idx on nous_deux.referrals(referrer_id,created_at desc);
+create table if not exists nous_deux.referral_point_events (
+  id text primary key, user_id text not null references nous_deux.users(id),
+  kind text not null check (kind in ('award','conversion','adjustment')),
+  points bigint not null check (points > 0), amount_htg bigint,
+  referral_id text references nous_deux.referrals(id), created_at bigint not null
+);
+create unique index if not exists referral_award_once_idx on nous_deux.referral_point_events(referral_id) where kind='award';
+alter table nous_deux.referral_codes enable row level security;
+alter table nous_deux.referrals enable row level security;
+alter table nous_deux.referral_point_events enable row level security;
+alter table nous_deux.payout_requests add column if not exists referral_amount bigint not null default 0;
 alter table nous_deux.tournaments enable row level security;
 alter table nous_deux.tournament_participants enable row level security;
 alter table nous_deux.tournament_matches enable row level security;
