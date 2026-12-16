@@ -1,0 +1,71 @@
+/* ==========================================================================
+   NOUS DEUX — Design System (Play. Connect. Compete.)
+   Tokens centralisés : couleurs, typographie, espacements, rayons, ombres, bordures,
+   points de rupture, animations, couches. Sombre par défaut, clair cohérent.
+   Les anciens noms (--rose, --peach…) restent des alias pour ne rien casser.
+   ========================================================================== */
+:root {
+  /* --- couleurs de marque --- */
+  --blue: #3b82f6;          /* bleu électrique */
+  --violet: #7c3aed;        /* violet */
+  --indigo: #4f46e5;        /* couleur principale (entre bleu et violet) */
+  --cyan: #22d3ee;          /* accent */
+  --brand-grad: linear-gradient(135deg, #3b82f6 0%, #6d4aff 55%, #7c3aed 100%);
+  --brand-grad-soft: linear-gradient(135deg, color-mix(in srgb, #3b82f6 16%, transparent), color-mix(in srgb, #7c3aed 16%, transparent));
+  --hero-grad: radial-gradient(110% 130% at 100% 0%, #22d3ee33, transparent 50%), linear-gradient(140deg, #0b1026 0%, #1e1b4b 50%, #312e81 100%);
+
+  /* --- surfaces (light-dark : clair, sombre) --- */
+  --bg: light-dark(#f3f5fa, #080a12);
+  --card: light-dark(#ffffff, #111522);
+  --soft: light-dark(#f7f8fc, #0d111c);
+  --raised: light-dark(#ffffff, #161b2b);
+  --ink: light-dark(#0c1020, #eef1fa);
+  --mute: light-dark(#5a6078, #9aa1b8);
+  --line: light-dark(#e2e6f0, #1f2638);
+  --line-strong: light-dark(#cfd5e3, #2c3550);
+
+  /* --- statuts --- */
+  --success: light-dark(#15803d, #4ade80);
+  --danger: light-dark(#dc2626, #f87171);
+  --warning: light-dark(#b45309, #fbbf24);
+  --info: light-dark(#0369a1, #38bdf8);
+
+  /* --- alias historiques --- */
+  --rose: light-dark(#4f46e5, #8b8dfb);
+  --peach: light-dark(#0891b2, #22d3ee);
+  --leaf: var(--success);
+  --grad: var(--brand-grad);
+
+  /* --- typographie --- */
+  --font: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --display: 'Space Grotesk', Inter, system-ui, sans-serif;
+  --fs-xs: 12px; --fs-sm: 13.5px; --fs-md: 15px; --fs-lg: 18px; --fs-xl: 24px; --fs-2xl: clamp(28px, 5vw, 38px);
+
+  /* --- espacements (base 4) --- */
+  --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 20px; --s-6: 24px; --s-8: 32px; --s-10: 40px;
+
+  /* --- rayons --- */
+  --r-sm: 10px; --r-md: 14px; --r-lg: 18px; --r-xl: 24px; --r-pill: 999px;
+  --r: var(--r-xl);
+
+  /* --- ombres et bordures --- */
+  --border: 1px solid var(--line);
+  --sh-1: 0 1px 2px light-dark(#0c10200d, #0007);
+  --sh-2: 0 1px 2px light-dark(#0c10200d, #0007), 0 10px 26px -14px light-dark(#0c102030, #000c);
+  --sh-3: 0 24px 48px -24px light-dark(#1e1b4b55, #000);
+  --shadow: var(--sh-2);
+  --glow: 0 12px 28px -14px #5b5bf6aa;
+  --ring: 0 0 0 4px color-mix(in srgb, var(--rose) 22%, transparent);
+
+  /* --- animations --- */
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --ease-pop: cubic-bezier(.3, 1.5, .5, 1);
+  --dur-fast: .12s; --dur: .2s; --dur-slow: .35s;
+
+  /* --- couches --- */
+  --z-sticky: 5; --z-nav: 10; --z-modal: 40; --z-toast: 50;
+
+  /* --- points de rupture (référence ; les media queries utilisent ces valeurs) ---
+     mobile < 600 · tablette 600–959 · ordinateur ≥ 960 · large ≥ 1440 */
+  --bp-tablet: 600px; --bp-desktop: 960px; --bp-wide: 1440px;
+}

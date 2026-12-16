@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, Avatar, Icon } from '../lib.jsx';
 import { Medal, TrophyArt } from '../art.jsx';
+import { EmptyState } from '../components/ui.jsx';
 
 /* Classements : mes statistiques, général, par jeu, semaine, mois, tournois, mes championnats, mon historique.
    Tous les chiffres viennent des résultats enregistrés par le serveur (3 points par victoire, 1 par nul). */
@@ -63,7 +64,7 @@ function Podium({ list, goPlayer }) {
 
 function Board({ d, goPlayer }) {
   const list = d.players || [];
-  if (!list.length) return <div className="card rk-empty"><Icon.trophy /><p>Pas encore de résultat sur cette période. Lance une partie : chaque victoire compte !</p><a className="btn sm" href="/multijoueur">Jouer maintenant</a></div>;
+  if (!list.length) return <div className="card"><EmptyState icon={Icon.trophy} title="Pas encore de résultat" text="Aucune partie terminée sur cette période. Lance une partie : chaque victoire compte." action={<a className="btn sm" href="/multijoueur">Jouer maintenant</a>} /></div>;
   return (
     <>
       <Podium list={list} goPlayer={goPlayer} />
@@ -108,7 +109,7 @@ function Champions({ d, goPlayer }) {
 
 function Mine({ d }) {
   const list = d.championships || [];
-  if (!list.length) return <div className="card rk-empty"><Icon.trophy /><p>Tu n'as encore participé à aucun championnat.</p><a className="btn sm" href="/tournois">S'inscrire à un tournoi</a></div>;
+  if (!list.length) return <div className="card"><EmptyState icon={Icon.trophy} title="Aucun championnat" text="Tu n'as encore participé à aucun tournoi." action={<a className="btn sm" href="/tournois">S'inscrire à un tournoi</a>} /></div>;
   return (
     <div className="rk-mine">{list.map(t => (
       <article key={t.id} className={'card rk-t' + (t.won ? ' won' : '')}>
@@ -141,7 +142,7 @@ function Mine({ d }) {
 
 function History({ d }) {
   const list = d.history || [];
-  if (!list.length) return <div className="card rk-empty"><Icon.list /><p>Aucune partie terminée pour l'instant.</p></div>;
+  if (!list.length) return <div className="card"><EmptyState icon={Icon.list} title="Historique vide" text="Tes parties terminées apparaîtront ici." /></div>;
   return (
     <section className="card"><ul className="rk-hist">{list.map(h => (
       <li key={h.id}><span className={'rk-res ' + h.outcome}>{h.outcome === 'win' ? 'V' : h.outcome === 'loss' ? 'D' : 'N'}</span>

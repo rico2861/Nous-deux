@@ -3,7 +3,8 @@ import { MODES, pickQs, isAdult, MODE } from '../../shared/content.js';
 import AgeGate from '../components/AgeGate.jsx';
 import InviteFlow, { InvitesInbox } from '../components/Invite.jsx';
 import { api, META, normId, greet, useToast, Icon, Avatar } from '../lib.jsx';
-import { GameArt, TrophyArt } from '../art.jsx';
+import { GameArt } from '../art.jsx';
+import { StatCard, WalletBalanceCard, GameCard, TournamentCard } from '../components/ui.jsx';
 import { track } from '../components/Social.jsx';
 
 /* Tableau de bord du joueur (/dashboard) : solde, actions rapides, statistiques, jeux traditionnels haïtiens,
@@ -56,12 +57,7 @@ export default function Home({ me, setMe, onOpen, goGames, goFind, go = () => {}
           <Avatar id={me.id} name={me.prenom} size="lg" />
           <div><p className="eyebrow">{greet()}, {me.prenom}</p><h1 className="h1">Prêt à jouer ?</h1><p className="muted">Défie tes amis, grimpe au classement et gagne des tournois.</p></div>
         </div>
-        <a href="/wallet" className="dash-bal" onClick={e => { e.preventDefault(); go('wallet'); }}>
-          <small>Solde disponible</small>
-          <b>{bal ? fmt(bal.balances.available) : '…'} <em>HTG</em></b>
-          <span>{bal?.pending ? 'Dépôt en cours de confirmation…' : bal?.balances.reserved ? `${fmt(bal.balances.reserved)} HTG réservés en partie` : 'Dépose avec MonCash en quelques secondes'}</span>
-          <i className="dash-bal-btn"><Icon.plus />Déposer</i>
-        </a>
+        <WalletBalanceCard balances={bal?.balances} pending={bal?.pending} onOpen={() => go('wallet')} onDeposit={() => { try { sessionStorage.setItem('nd-open-deposit', '1'); } catch { /* ignore */ } go('wallet'); }} />
       </section>
 
       <nav className="qa-row" aria-label="Actions rapides">
@@ -75,12 +71,13 @@ export default function Home({ me, setMe, onOpen, goGames, goFind, go = () => {}
 
       <InvitesInbox onOpen={onOpen} />
 
-      <section className="dash-stats" aria-label="Mes 30 derniers jours">
-        <div><small>Victoires</small><b className="w">{M.wins ?? '…'}</b></div>
-        <div><small>Défaites</small><b>{M.losses ?? '…'}</b></div>
-        <div><small>Nuls</small><b>{M.draws ?? '…'}</b></div>
-        <div><small>Points</small><b>{M.points ?? '…'}</b></div>
-        <div><small>Tournois</small><b>{M.tournaments ?? '…'}</b></div>
+      <section className="dash-stats2" aria-label="Mes 30 derniers jours">
+        <div className="stat-grid">
+          <StatCard label="Victoires" value={M.wins} tone="good" icon={Icon.trophy} />
+          <StatCard label="Défaites" value={M.losses} icon={Icon.swords} />
+          <StatCard label="Points" value={M.points} icon={Icon.medal} />
+          <StatCard label="Tournois" value={M.tournaments} icon={Icon.users} />
+        </div>
         <form className="dash-code" onSubmit={join}><label className="sr" htmlFor="jc">Code de partie</label><input id="jc" className="field" placeholder="Code ND-XXXXX" value={code} onChange={e => setCode(e.target.value.toUpperCase())} maxLength={20} autoComplete="off" /><button className="btn sm">Rejoindre</button></form>
       </section>
 
@@ -112,12 +109,7 @@ export default function Home({ me, setMe, onOpen, goGames, goFind, go = () => {}
           {f?.tournaments?.length > 0 && (
             <section className="dash-sec">
               <Head title="Tournois" sub="En cours et inscriptions ouvertes" more={() => go('tournaments')} />
-              <div className="tour-list">{f.tournaments.slice(0, 4).map(t => (
-                <a key={t.id} className="tour-row" href={'/tournois/' + t.slug}>
-                  <TrophyArt size={52} mode={t.mode} />
-                  <span className="tour-mid"><b>{t.name}</b><small>{t.game} · {t.registered}/{t.maxPlayers} joueurs</small></span>
-                  <span className="tour-side"><span className={'st-pill s-' + t.status.toLowerCase()}>{t.status === 'LIVE' ? 'En cours' : t.status === 'REGISTRATION_OPEN' ? 'Inscriptions' : 'Bientôt'}</span><small>{t.prizeMode === 'cash' ? `${fmt(t.finance?.gross)} HTG` : 'Trophée'}</small></span>
-                </a>))}</div>
+              <div className="tour-list">{f.tournaments.slice(0, 4).map(t => <TournamentCard key={t.id} t={t} href={'/tournois/' + t.slug} />)}</div>
             </section>
           )}
           {extra.length > 0 && (
@@ -164,12 +156,7 @@ function Row({ title, sub, more, children }) {
   return <section className="dash-sec"><Head title={title} sub={sub} more={more} /><div className="gtile-row">{children}</div></section>;
 }
 function Tile({ id, sub, badge, onClick, busy }) {
-  return (
-    <button className="gtile" onClick={onClick} disabled={busy}>
-      <span className="gtile-art"><GameArt mode={id} />{badge && <em>{badge}</em>}</span>
-      <span className="gtile-txt"><b>{MODE[id]?.t}</b><small>{sub}</small></span>
-    </button>
-  );
+  return <GameCard mode={id} sub={sub} badge={badge} onClick={onClick} disabled={busy} />;
 }
 
 /* Défi de la semaine : un jeu imposé et un objectif, le même pour tout le monde, renouvelé chaque lundi */

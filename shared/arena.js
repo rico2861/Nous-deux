@@ -31,6 +31,7 @@
    • Chrono (facultatif) : à expiration, le serveur joue le premier coup légal (ou pioche/passe) pour le joueur absent. */
 
 import { MORE } from './arena-more.js';
+const BOT_MS = { domino: 1400, tttx: 700, othello: 1000, dames: 1100, memory: 900 };
 export const ARENA_MODES = ['tttx', 'domino', ...Object.keys(MORE)];
 export const TTT_SIZES = [3, 4, 5, 6, 7, 8, 10];
 export const SYMBOLS = ['X', 'O', '△', '□', '★', '◆'];
@@ -308,7 +309,8 @@ export function arenaTick(st, now, rand = Math.random) {
     if (s.phase === 'roundover') { if (now < s.nextAt) break; s = { ...(E ? E.round(s, now, rand) : s.game === 'tttx' ? tttRound(s, now) : domRound(s, now, rand, false)), seq: s.seq + 1 }; continue; }
     if (E?.pre) { const p = E.pre(s, now); s = p.state; if (p.wait) break; if (s.over || s.phase !== 'play') continue; }
     const id = s.seats[s.turn];
-    if (isBot(id)) { const r = arenaMove(s, id, bot(s, s.turn), s.turnAt + 600); if (r.error) break; s = r.state; continue; }
+    // le robot joue après un court délai, pour que les joueurs voient chaque coup arriver
+    if (isBot(id)) { const due = s.turnAt + (BOT_MS[s.game] || 800); if (now < due) break; const r = arenaMove(s, id, bot(s, s.turn), due); if (r.error) break; s = r.state; continue; }
     if (s.config.timer && now - s.turnAt > s.config.timer * 1000 + 1500) {
       const seat = s.turn, at = s.turnAt + s.config.timer * 1000;
       if (s.game === 'domino' || E) {

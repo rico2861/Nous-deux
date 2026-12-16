@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
+import { useConfirm } from '../components/ui.jsx';
 import { api, Avatar, Icon, useToast } from '../lib.jsx';
 import InviteFlow from '../components/Invite.jsx';
 import { ReportModal, LevelCard, GameChip, genderLabel, ago } from '../components/Social.jsx';
 
 /* Profil public d'un joueur, à son propre lien : /joueurs/<pseudo> */
 export default function PlayerProfile({ pseudo, me, setMe, onOpen, onBack, onDuo }) {
+  const ask = useConfirm();
   const toast = useToast();
   const [d, setD] = useState(null);
   const [err, setErr] = useState('');
@@ -13,7 +15,7 @@ export default function PlayerProfile({ pseudo, me, setMe, onOpen, onBack, onDuo
   const load = () => api('/users/' + pseudo).then(x => { setD(x.user); setErr(''); }).catch(x => setErr(x.message));
   useEffect(() => { setD(null); load(); }, [pseudo]); // eslint-disable-line react-hooks/exhaustive-deps
   async function block(on) {
-    if (on && !confirm(`Bloquer ${d.prenom} ? Vous ne verrez plus vos profils et ne pourrez plus vous inviter.`)) return;
+    if (on && !(await ask({ title: `Bloquer ${d.prenom}`, text: 'Vous ne verrez plus vos profils et ne pourrez plus vous inviter.', ok: 'Bloquer', danger: true }))) return;
     try { await api(`/users/${pseudo}/${on ? 'block' : 'unblock'}`, {}); toast(on ? `${d.prenom} est bloqué(e).` : `${d.prenom} est débloqué(e).`); if (on) onBack(); else load(); }
     catch (x) { toast(x.message, false); }
   }
@@ -23,19 +25,24 @@ export default function PlayerProfile({ pseudo, me, setMe, onOpen, onBack, onDuo
   return (
     <>
       <button className="link sm" onClick={onBack}>← Joueurs</button>
-      <section className="profile-head card">
-        <span className="av-wrap"><Avatar id={d.pseudo} name={d.prenom} size="lg" />{d.online && <i className="dot-online" title="En ligne" />}</span>
-        <div>
-          <h1 className="h2">{d.prenom}</h1>
-          <p className="pseudo">@{d.pseudo}</p>
-          <p className="muted">{[genderLabel(d.gender), d.city, `membre depuis ${since}`].filter(Boolean).join(' · ')}</p>
-          <span className={'badge ' + (d.online ? 'live' : 'done')}>{d.online ? 'En ligne' : ago(d.seenAt)}</span>
+      <section className="prof-hero">
+        <div className="prof-cover" aria-hidden="true" />
+        <div className="prof-id">
+          <span className="av-wrap"><Avatar id={d.pseudo} name={d.prenom} size="lg" />{d.online && <i className="dot-online" title="En ligne" />}</span>
+          <div className="prof-name">
+            <h1 className="h2">{d.prenom}</h1>
+            <p>@{d.pseudo}{d.city ? ` · ${d.city}` : ''}</p>
+            <div className="prof-badges">
+              <span className={'prof-badge' + (d.online ? ' ok' : '')}>{d.online ? 'En ligne' : ago(d.seenAt)}</span>
+              <span className="prof-badge">{[genderLabel(d.gender), `membre depuis ${since}`].filter(Boolean).join(' · ')}</span>
+            </div>
+          </div>
         </div>
       </section>
       {!d.me && (
         <div className="row" style={{ margin: '12px 0' }}>
           <button className="btn" onClick={() => setInvite(true)}><Icon.send />Proposer une partie</button>
-          {d.common > 0 && <a className="btn ghost" href={`/joueurs/${pseudo}/carnet`} onClick={e => { e.preventDefault(); onDuo?.(); }}>📖 Notre carnet</a>}
+          {d.common > 0 && <a className="btn ghost" href={`/joueurs/${pseudo}/carnet`} onClick={e => { e.preventDefault(); onDuo?.(); }}><Icon.book />Notre carnet</a>}
           <button className="btn ghost" onClick={() => setReport(true)}><Icon.flag />Signaler</button>
           <button className="btn ghost" onClick={() => block(!d.iBlocked)}>{d.iBlocked ? 'Débloquer' : 'Bloquer'}</button>
         </div>

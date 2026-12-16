@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { MODE } from '../../shared/content.js';
 import { api, artOf, copyText, useToast, Icon, Avatar, GameIcon } from '../lib.jsx';
 import { InvitesInbox } from '../components/Invite.jsx';
+import { PageHeader, EmptyState, LoadingSkeleton } from '../components/ui.jsx';
+import { GameArt, HAS_ART } from '../art.jsx';
 
 const ago = t => {
   const m = Math.max(0, Math.round((Date.now() - t) / 60000));
@@ -47,10 +49,8 @@ export default function MyGames({ onOpen, goPlay }) {
 
   return (
     <>
-      <header className="page-head">
-        <div><p className="eyebrow">Mes parties</p><h1 className="h1">{myTurns ? `${myTurns} partie${myTurns > 1 ? 's' : ''} t'attend${myTurns > 1 ? 'ent' : ''}` : 'Tes parties'}</h1></div>
-        <button className="btn" onClick={goPlay}><Icon.plus />Nouvelle partie</button>
-      </header>
+      <PageHeader eyebrow="Mes parties" title={myTurns ? `${myTurns} partie${myTurns > 1 ? 's' : ''} t'attend${myTurns > 1 ? 'ent' : ''}` : 'Tes parties'} desc="Qui joue avec qui, à qui c'est le tour, et quoi faire."
+        actions={<button className="btn" onClick={goPlay}><Icon.plus />Nouvelle partie</button>} />
 
       <InvitesInbox onOpen={onOpen} />
 
@@ -69,15 +69,8 @@ export default function MyGames({ onOpen, goPlay }) {
       </div>
 
       {err && <p className="err">{err}</p>}
-      {!games && !err && <div className="list">{[0, 1, 2].map(k => <div key={k} className="skeleton row" />)}</div>}
-      {games && !list.length && (
-        <div className="empty card">
-          <span className="empty-ic"><Icon.list /></span>
-          <h2 className="h3">Aucune partie ici</h2>
-          <p className="muted">Lance un jeu et invite quelqu'un : la partie apparaîtra ici, avec qui tu joues et à qui c'est le tour.</p>
-          <button className="btn" onClick={goPlay}>Choisir un jeu</button>
-        </div>
-      )}
+      {!games && !err && <LoadingSkeleton rows={3} height={84} />}
+      {games && !list.length && <div className="card"><EmptyState icon={Icon.list} title="Aucune partie ici" text="Lance un jeu et invite quelqu'un : la partie apparaîtra ici, avec qui tu joues et à qui c'est le tour." action={<button className="btn" onClick={goPlay}>Choisir un jeu</button>} /></div>}
 
       {SECTIONS.map(([k, title, sub]) => {
         const items = groups[k];
@@ -105,7 +98,7 @@ function GameCard({ g, onOpen, onCancel, toast }) {
   return (
     <article className={'mg-card' + (g.turn === 'me' && g.status !== 'done' ? ' hot' : '')}>
       <button className="mg-main" onClick={() => onOpen(g.id)}>
-        <span className="mg-ic" style={{ background: artOf(g.mode) }}><GameIcon mode={g.mode} /></span>
+        {HAS_ART(g.mode) ? <span className="mg-ic art"><GameArt mode={g.mode} /></span> : <span className="mg-ic" style={{ background: artOf(g.mode) }}><GameIcon mode={g.mode} /></span>}
         <span className="mg-txt">
           <b>{m.t}</b>
           <span className="mg-with">

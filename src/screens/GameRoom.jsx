@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import StakeEligibility from '../components/StakeEligibility.jsx';
 import { MODE, MODES, range, itemOf, pickQs, labelOf as labelRaw, compute, titleFor, isAdult, isDuel, canCustom, twoOnly, seatsOf } from '../../shared/content.js';
+import { useConfirm } from '../components/ui.jsx';
 import { api, store, burst, useToast, Avatar, Icon, copyText, artOf, META, GameIcon } from '../lib.jsx';
 import { PseudoField } from '../components/Invite.jsx';
 import Rules from '../components/Rules.jsx';
@@ -17,6 +18,7 @@ import { AfterGame } from '../components/Social.jsx';
 
 // Une partie en direct : salle d'attente, questions, révélation, résultats.
 export default function GameRoom({ id, me, setMe, onExit, onOpen, bell }) {
+  const ask = useConfirm();
   const toast = useToast();
   const [view, setView] = useState(null); // { game, players, analysis, ai, mail }
   const [err, setErr] = useState('');

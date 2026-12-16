@@ -3,6 +3,7 @@ import { MODE } from '../../shared/content.js';
 import { api, burst, useToast, Avatar, Icon } from '../lib.jsx';
 import { Outcome } from '../components/Social.jsx';
 import { Hand, MemoIcon, ReactIcon } from '../art.jsx';
+import { useConfirm } from '../components/ui.jsx';
 
 /* Nous Deux Arena : Morpion Arena (N×N, 2 à 6 joueurs, équipes) et Domino Arena (Block, Draw, All Fives).
    L'écran n'affiche que ce que le serveur lui envoie : jamais les pièces des adversaires. */
@@ -22,6 +23,7 @@ const clack = () => { tone(180, 0.05, 'square', 0.05); setTimeout(() => tone(120
 const fanfare = () => [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => tone(f, 0.16, 'triangle', 0.07), i * 120));
 
 export default function Arena({ id, view, me, apply, top, onOpen, onExit }) {
+  const ask = useConfirm();
   const toast = useToast();
   const { game: G } = view;
   const A = view.arena && !view.arena.pending ? { ...view.arena, playerNames: view.arena.seats.map(sid => view.players.find(p => p.id === sid)?.name) } : view.arena;
@@ -53,13 +55,27 @@ export default function Arena({ id, view, me, apply, top, onOpen, onExit }) {
     } else { seen.current.round = A.round; seen.current.over = A.over; }
   }, [A?.round, A?.phase, A?.over, A?.moves?.length, A?.chain?.length, A?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // fin de lancer ou de manche : on va chercher la suite pile au bon moment, sans attendre le prochain rafraîchissement
+  useEffect(() => {
+    if (!A || A.phase !== 'roundover' || A.over || !A.nextAt) return undefined;
+    const t = setTimeout(() => api(`/games/${id}`).then(apply).catch(() => {}), Math.max(60, A.nextAt - Date.now() + 80));
+    return () => clearTimeout(t);
+  }, [A?.phase, A?.nextAt, A?.over]); // eslint-disable-line react-hooks/exhaustive-deps
+  // un robot doit jouer : même chose, pour voir son coup dès qu'il est posé
+  useEffect(() => {
+    if (!A || A.phase !== 'play' || A.over || !String(A.seats?.[A.turn] || '').startsWith('bot:')) return undefined;
+    const t = setTimeout(() => api(`/games/${id}`).then(apply).catch(() => {}), 1500);
+    return () => clearTimeout(t);
+  }, [A?.seq, A?.turn, A?.phase]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!A) return <div className="room">{top}<div className="skeleton" /></div>;
   if (A.pending) return <div className="room">{top}<p className="muted">La partie va commencer…</p></div>;
 
   async function act(move) {
     if (busy) return; setBusy(true);
-    try { apply(await api(`/games/${id}/arena`, { move })); } catch (x) { toast(x.message, false); buzz(60); }
+    let ok = true;
+    try { apply(await api(`/games/${id}/arena`, { move })); } catch (x) { ok = false; toast(x.message, false); buzz(60); }
     setBusy(false);
+    return ok;
   }
   const simul = SIMUL.includes(A.game);
   const myTurn = simul ? A.phase === 'play' && !A.over && A.me >= 0 && !A.out.includes(A.me) && !(A.picked || A.answered || []).includes(A.me) : A.phase === 'play' && A.turn === A.me && !A.over;
@@ -88,7 +104,7 @@ export default function Arena({ id, view, me, apply, top, onOpen, onExit }) {
       {A.me >= 0 && !A.over && (
         <div className="ar-tools">
           <div className="ar-reacts" role="group" aria-label="Réactions rapides">{REACTS.map(e => <button key={e} onClick={() => act({ type: 'react', emoji: e })} aria-label="Réagir"><ReactIcon e={e} /></button>)}</div>
-          {A.phase === 'play' && !A.out.includes(A.me) && <button className="link sm" onClick={() => { if (confirm(view.money ? `Abandonner ? Tu perds ta mise de ${Number(view.money.stake).toLocaleString('fr-FR')} HTG et ton adversaire gagne. C'est définitif.` : 'Abandonner ? Tu quittes la partie et tu perds.')) act({ type: 'resign' }); }}>Abandonner</button>}
+          {A.phase === 'play' && !A.out.includes(A.me) && <button className="link sm" onClick={async () => { if (await ask(view.money ? { title: 'Abandonner la partie', text: `Tu perds ta mise de ${Number(view.money.stake).toLocaleString('fr-FR')} HTG et ton adversaire gagne. C'est définitif.`, ok: 'Abandonner et perdre ma mise', danger: true } : { title: 'Abandonner la partie', text: 'Tu quittes la partie et tu perds la manche. Continuer ?', ok: 'Abandonner', danger: true })) act({ type: 'resign' }); }}>Abandonner</button>}
         </div>
       )}
       <History A={A} />
@@ -299,7 +315,7 @@ function TttBoard({ A, myTurn, busy, onPlace }) {
 
 /* ---------------- Domino Arena ---------------- */
 const PIPS = { 0: [], 1: [[1, 1]], 2: [[0, 0], [2, 2]], 3: [[0, 0], [1, 1], [2, 2]], 4: [[0, 0], [0, 2], [2, 0], [2, 2]], 5: [[0, 0], [0, 2], [1, 1], [2, 0], [2, 2]], 6: [[0, 0], [0, 1], [0, 2], [2, 0], [2, 1], [2, 2]] };
-export function Tile({ t, vertical, size = 1, glow, dim, back, onClick, label, drag }) {
+export function Tile({ t, vertical, size = 1, glow, dim, back, onClick, label, drag, cls = '' }) {
   const W = vertical ? 30 : 60, H = vertical ? 60 : 30;
   const half = (v, ox, oy) => (PIPS[v] || []).map(([r, c], k) => <circle key={k} cx={ox + 5 + c * 10} cy={oy + 5 + r * 10} r="2.6" />);
   const body = (
@@ -314,78 +330,92 @@ export function Tile({ t, vertical, size = 1, glow, dim, back, onClick, label, d
       </>}
     </svg>
   );
-  if (!onClick) return <span className={'tile' + (glow ? ' glow' : '') + (dim ? ' dim' : '')} aria-label={label}>{body}</span>;
-  return <button className={'tile' + (glow ? ' glow' : '') + (dim ? ' dim' : '')} onClick={onClick} aria-label={label} {...drag}>{body}</button>;
+  if (!onClick) return <span className={'tile' + (glow ? ' glow' : '') + (dim ? ' dim' : '') + (cls ? ' ' + cls : '')} aria-label={label}>{body}</span>;
+  return <button className={'tile' + (glow ? ' glow' : '') + (dim ? ' dim' : '') + (cls ? ' ' + cls : '')} onClick={onClick} aria-label={label} {...drag}>{body}</button>;
 }
 
 function DominoTable({ A, myTurn, busy, act }) {
-  const [pick, setPick] = useState(null); // index de la pièce choisie quand elle va des deux côtés
-  const [drag, setDrag] = useState(null); // { k, x, y }
-  const lineRef = useRef(null);
+  // Le joueur cherche lui-même la pièce à jouer : aucune pièce n'est signalée comme jouable.
+  // Il la choisit (toucher) puis la pose sur un bout, ou la fait glisser jusqu'au bout voulu ; le serveur valide.
+  const [pick, setPick] = useState(null);
+  const [drag, setDrag] = useState(null); // { k, x, y, sx, sy, over }
+  const [shake, setShake] = useState(null);
   useEffect(() => { setPick(null); }, [A.seq]);
-  useEffect(() => { const el = lineRef.current; if (el) el.scrollTo({ left: el.scrollWidth / 2 - el.clientWidth / 2, behavior: 'smooth' }); }, [A.chain?.length]);
   const hand = A.hand || [], playable = A.playable || hand.map(() => []);
   const canMove = playable.some(p => p.length);
-  const play = (k, side) => { setPick(null); act({ type: 'play', tile: hand[k], side }); };
-  const tap = k => { if (!myTurn || busy || !playable[k]?.length) return; if (playable[k].length === 1) play(k, playable[k][0]); else setPick(k); };
-  // glisser-déposer : on lâche la pièce sur l'extrémité voulue
+  const empty = !A.chain.length;
+  const play = async (k, side) => {
+    setPick(null);
+    const ok = await act({ type: 'play', tile: hand[k], side });
+    if (ok === false) { setShake(k); setTimeout(() => setShake(null), 500); }
+  };
+  const tap = k => { if (!myTurn || busy) return; setPick(p => (p === k ? null : k)); };
+  const dropOn = (k, side) => { if (!myTurn || busy) return; play(k, empty ? 'right' : side); };
   const dragProps = k => ({
-    onPointerDown: e => { if (!myTurn || !playable[k]?.length) return; setDrag({ k, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY }); },
+    onPointerDown: e => { if (!myTurn || busy) return; e.currentTarget.setPointerCapture?.(e.pointerId); setDrag({ k, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY }); },
   });
   useEffect(() => {
     if (!drag) return;
-    const mv = e => setDrag(d => d && { ...d, x: e.clientX, y: e.clientY });
+    const zone = e => document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-end]')?.dataset.end || null;
+    const mv = e => setDrag(d => d && { ...d, x: e.clientX, y: e.clientY, over: zone(e) });
     const up = e => {
       const d = drag; setDrag(null);
       if (Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 12) return; // simple toucher : géré par le clic
-      const el = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-end]');
-      const side = el?.dataset.end;
-      if (side && playable[d.k]?.includes(side)) play(d.k, side); else if (playable[d.k]?.length === 1 && el) play(d.k, playable[d.k][0]);
+      const side = zone(e);
+      if (side) dropOn(d.k, side);
     };
     addEventListener('pointermove', mv); addEventListener('pointerup', up, { once: true });
     return () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); };
   }, [drag]); // eslint-disable-line react-hooks/exhaustive-deps
-  const target = pick != null ? playable[pick] : drag ? playable[drag.k] : [];
+  const dragging = drag && Math.hypot(drag.x - drag.sx, drag.y - drag.sy) > 12;
+  const armed = myTurn && (pick != null || dragging);
   const lm = A.lastMove;
+  // dernière pièce posée : animée depuis le côté du joueur qui l'a posée
+  const fresh = lm?.type === 'play' ? (lm.side === 'left' ? 0 : A.chain.length - 1) : -1;
+  const from = lm ? (lm.seat === A.me ? 'me' : 'opp') : '';
   const opponents = A.seats.map((_, i) => i).filter(i => i !== A.me);
   const showHands = A.phase !== 'play' && A.reveal;
-
+  const endBtn = side => (
+    <button data-end={side} className={'dom-end' + (armed ? ' armed' : '') + (drag?.over === side ? ' over' : '')} disabled={!armed}
+      onClick={() => pick != null && dropOn(pick, side)} aria-label={side === 'left' ? 'Poser au bout gauche' : 'Poser au bout droit'}>
+      <span>{A.ends?.[side === 'left' ? 0 : 1]}</span>
+    </button>
+  );
   return (
     <div className="dom">
       <div className="dom-opps">
         {opponents.map(i => (
-          <div key={i} className={'dom-opp' + (A.turn === i && A.phase === 'play' ? ' active' : '') + (A.config.teams && i % 2 === A.me % 2 ? ' mate' : '')}>
-            <span className="dom-seat"><Avatar id={A.seats[i]} name={nameOf(A, i)} /><span><b>{nameOf(A, i)}</b><small>{A.counts[i]} pièce{A.counts[i] > 1 ? 's' : ''}{A.config.teams && i % 2 === A.me % 2 ? ' · partenaire' : ''}</small></span></span>
+          <div key={i} className={'dom-opp' + (A.turn === i && A.phase === 'play' ? ' active' : '') + (A.config.teams && i % 2 === A.me % 2 ? ' mate' : '') + (lm?.seat === i ? ' just' : '')}>
+            <span className="dom-seat"><Avatar id={A.seats[i]} name={nameOf(A, i)} /><span><b>{nameOf(A, i)}</b><small>{A.turn === i && A.phase === 'play' ? 'réfléchit…' : `${A.counts[i]} pièce${A.counts[i] > 1 ? 's' : ''}`}{A.config.teams && i % 2 === A.me % 2 ? ' · partenaire' : ''}</small></span></span>
             <span className="dom-backs">{showHands ? A.reveal[i].map((t, k) => <Tile key={k} t={t} vertical size={0.55} />) : Array.from({ length: A.counts[i] }, (_, k) => <Tile key={k} t={[0, 0]} vertical back size={0.45} />)}</span>
           </div>
         ))}
       </div>
-      <div className="dom-felt">
+      <div className={'dom-felt' + (armed ? ' armed' : '')}>
         <div className="dom-info"><span className="dom-chip">Pioche <b>{A.boneyard}</b></span>{A.config.variant === 'fives' && A.ends && <span className="dom-chip">Bouts <b>{A.ends.join(' · ')}</b></span>}<span className="dom-chip">Objectif <b>{A.config.target} pts</b></span></div>
         <span className="dom-mark" aria-hidden="true">NOUS DEUX</span>
-        <div className="dom-line" ref={lineRef}>
-          {A.chain.length > 0 && <button data-end="left" className={'dom-end' + (target?.includes('left') ? ' on' : '')} disabled={!target?.includes('left')} onClick={() => pick != null && play(pick, 'left')} aria-label="Poser à gauche">{A.ends?.[0]}</button>}
-          {A.chain.map((c, k) => <span key={k} className={'dom-link' + (k === 0 || k === A.chain.length - 1 ? ' edge' : '') + (lm?.type === 'play' && ((lm.side === 'left' && k === 0) || (lm.side === 'right' && k === A.chain.length - 1)) ? ' fresh' : '')}><Tile t={c.t} vertical={c.t[0] === c.t[1]} /></span>)}
-          {A.chain.length > 0 ? <button data-end="right" className={'dom-end' + (target?.includes('right') ? ' on' : '')} disabled={!target?.includes('right')} onClick={() => pick != null && play(pick, 'right')} aria-label="Poser à droite">{A.ends?.[1]}</button>
-            : <div data-end="right" className="dom-empty">{A.lead ? `Ouvre avec ton ${A.lead[0]}|${A.lead[1]}` : A.turn === A.me ? 'Pose la première pièce' : `${nameOf(A, A.turn)} ouvre la manche`}</div>}
+        <div className="dom-line">
+          {!empty && endBtn('left')}
+          {A.chain.map((c, k) => <span key={A.chain.length + ':' + k + ':' + c.t.join('')} className={'dom-link' + (k === fresh ? ' fresh ' + from : '')}><Tile t={c.t} vertical={c.t[0] === c.t[1]} /></span>)}
+          {!empty ? endBtn('right')
+            : <button data-end="right" className={'dom-empty' + (armed ? ' armed' : '') + (drag?.over === 'right' ? ' over' : '')} disabled={!armed} onClick={() => pick != null && dropOn(pick, 'right')}>{A.turn === A.me ? (A.lead ? `Ouvre la manche : pose ton plus gros double ici` : 'Pose ta première pièce ici') : `${nameOf(A, A.turn)} ouvre la manche…`}</button>}
         </div>
-        {lm && <p className="dom-last" aria-live="polite">{nameOf(A, lm.seat).replace(/^toi$/, 'Tu')} {lm.type === 'play' ? <>{lm.seat === A.me ? 'as posé' : 'a posé'} <b>{lm.tile[0]}|{lm.tile[1]}</b>{lm.scored ? <b className="w"> +{lm.scored}</b> : null}</> : lm.type === 'draw' ? (lm.seat === A.me ? 'as pioché' : 'a pioché') : (lm.seat === A.me ? 'passes' : 'passe')}</p>}
+        {lm && <p key={A.seq} className={'dom-last ' + from} aria-live="polite"><Avatar id={A.seats[lm.seat]} name={nameOf(A, lm.seat)} /><span>{nameOf(A, lm.seat).replace(/^toi$/, 'Tu')} {lm.type === 'play' ? <>{lm.seat === A.me ? 'as posé' : 'a posé'} <b>{lm.tile[0]}|{lm.tile[1]}</b>{lm.scored ? <b className="w"> +{lm.scored}</b> : null}</> : lm.type === 'draw' ? (lm.seat === A.me ? 'as pioché' : 'a pioché') : (lm.seat === A.me ? 'passes' : 'passe')}</span></p>}
       </div>
       {A.me >= 0 && (
         <div className={'dom-hand' + (myTurn ? ' my' : '')}>
           <div className="dom-tiles">
-            {hand.map((t, k) => <Tile key={t.join('-') + k} t={t} vertical size={1.15} glow={myTurn && playable[k]?.length > 0} dim={myTurn && !playable[k]?.length} onClick={() => tap(k)} label={`Pièce ${t[0]}|${t[1]}${myTurn && playable[k]?.length ? ', jouable' : ''}`} drag={dragProps(k)} />)}
+            {hand.map((t, k) => <Tile key={t.join('-') + k} t={t} vertical size={1.15} cls={'mine' + (pick === k ? ' picked' : '') + (dragging && drag.k === k ? ' lifted' : '') + (shake === k ? ' nope' : '')} onClick={() => tap(k)} label={`Pièce ${t[0]}|${t[1]}`} drag={dragProps(k)} />)}
           </div>
-          {pick != null && <p className="small center">Touche l'extrémité où poser <b>{hand[pick][0]}|{hand[pick][1]}</b> (gauche ou droite).</p>}
           {myTurn && !canMove && (
             <div className="dom-actions">{A.config.variant === 'draw' && A.boneyard > 0
               ? <button className="btn" disabled={busy} onClick={() => act({ type: 'draw' })}>Piocher</button>
-              : <button className="btn" disabled={busy} onClick={() => act({ type: 'pass' })}>Passer mon tour</button>}</div>
+              : <button className="btn" disabled={busy} onClick={() => act({ type: 'pass' })}>Je ne peux pas jouer : passer</button>}</div>
           )}
-          <p className="small muted center">{hand.length} pièce{hand.length > 1 ? 's' : ''} · {hand.reduce((s, t) => s + t[0] + t[1], 0)} points en main{myTurn && canMove ? ' · touche ou fais glisser une pièce lumineuse' : ''}</p>
+          <p className="small center dom-help">{myTurn ? (pick != null ? `Touche le bout où poser ${hand[pick][0]}|${hand[pick][1]}, ou fais glisser la pièce.` : 'À toi : fais glisser une pièce sur le bout qui correspond.') : `${hand.length} pièce${hand.length > 1 ? 's' : ''} · ${hand.reduce((s, x) => s + x[0] + x[1], 0)} points en main`}</p>
         </div>
       )}
-      {drag && Math.hypot(drag.x - drag.sx, drag.y - drag.sy) > 12 && <div className="dom-ghost" style={{ left: drag.x, top: drag.y }} aria-hidden="true"><Tile t={hand[drag.k]} vertical size={1.15} /></div>}
+      {dragging && <div className="dom-ghost" style={{ left: drag.x, top: drag.y }} aria-hidden="true"><Tile t={hand[drag.k]} vertical size={1.15} /></div>}
     </div>
   );
 }
