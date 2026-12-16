@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Avatar, api, useToast, Icon } from '../lib.jsx';
 import { GameArt, TrophyArt } from '../art.jsx';
 
-/* Nous Deux Tournament Arena — côté joueur : catalogue des tournois et page événement
+/* Nous Deux Tournament Arena — catalogue, page événement, règles adaptatives, partage et invitations
    (compte à rebours, règles, répartition financière AVANT inscription, tableau des matchs, classement, mon match). */
 const g = n => Number(n || 0).toLocaleString('fr-FR', { maximumFractionDigits: 2 });
 const dt = t => new Date(t).toLocaleString('fr-FR', { weekday: 'short', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'America/Port-au-Prince' });
@@ -69,6 +69,9 @@ function Event({ slug, me, onBack, onOpen }) {
   const toast = useToast();
   const [d, setD] = useState(null);
   const [err, setErr] = useState('');
+  const [shareBusy, setShareBusy] = useState(false);
+  const [inviteId, setInviteId] = useState('');
+  const [inviteBusy, setInviteBusy] = useState(false);
   const invite = new URLSearchParams(location.search).get('invite');
   const load = () => api('/tournaments/' + slug + (invite ? '?invite=' + encodeURIComponent(invite) : '')).then(x => setD(x.tournament)).catch(e => setErr(e.message));
   useEffect(() => { load(); const i = setInterval(load, 15000); return () => clearInterval(i); }, [slug]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -76,6 +79,54 @@ function Event({ slug, me, onBack, onOpen }) {
   if (!d) return <div className="skeleton" />;
   const t = d, [label, cls] = ST[t.status] || [t.status, 'soon'];
   const act = async (a, body = {}) => { try { await api(`/tournaments/${t.id}/${a}`, { invite, ...body }); toast(a === 'register' ? 'Inscription confirmée' : a === 'unregister' ? 'Désinscription faite' : 'Demande envoyée'); load(); } catch (x) { toast(x.message, false); } };
+  const getShareLink = async () => {
+    const result = await api('/tournaments/' + t.id + '/share');
+    return new URL(result.url, window.location.origin).toString();
+  };
+  const copyTournamentLink = async () => {
+    setShareBusy(true);
+    try {
+      const link = await getShareLink();
+      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(link);
+      else {
+        const field = document.createElement('textarea');
+        field.value = link; field.style.position = 'fixed'; field.style.opacity = '0';
+        document.body.appendChild(field); field.select();
+        const copied = document.execCommand('copy'); field.remove();
+        if (!copied) throw new Error('Copie non disponible sur ce navigateur.');
+      }
+      toast('Lien du tournoi copié');
+    } catch (e) { toast(e.message || 'Impossible de copier le lien.', false); }
+    finally { setShareBusy(false); }
+  };
+  const shareTournament = async () => {
+    setShareBusy(true);
+    try {
+      const link = await getShareLink();
+      if (navigator.share) await navigator.share({ title: t.name, text: 'Rejoins-moi sur ce tournoi Nous Deux !', url: link });
+      else if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(link); toast('Lien du tournoi copié'); }
+      else {
+        const field = document.createElement('textarea');
+        field.value = link; field.style.position = 'fixed'; field.style.opacity = '0';
+        document.body.appendChild(field); field.select();
+        const copied = document.execCommand('copy'); field.remove();
+        if (!copied) throw new Error('Partage non disponible sur ce navigateur.');
+        toast('Lien du tournoi copié');
+      }
+    } catch (e) { if (e.name !== 'AbortError') toast(e.message || 'Impossible de partager ce tournoi.', false); }
+    finally { setShareBusy(false); }
+  };
+  const invitePlayer = async () => {
+    const id = inviteId.trim();
+    if (!id) return;
+    setInviteBusy(true);
+    try {
+      const result = await api('/tournaments/' + t.id + '/invite-player', { userId: id });
+      toast('Invitation envoyée à ' + result.invited);
+      setInviteId('');
+    } catch (e) { toast(e.message, false); }
+    finally { setInviteBusy(false); }
+  };
   const rounds = [...new Set(t.matches.map(m => m.round))];
   const nameOf = id => t.participants.find(p => p.userId === id)?.prenom || '—';
   const fin = t.finance;
@@ -101,33 +152,64 @@ function Event({ slug, me, onBack, onOpen }) {
 
       {t.myMatch && <section className="card my-match"><div><p className="eyebrow">Ton match est prêt</p><b>{nameOf(t.myMatch.a)} contre {nameOf(t.myMatch.b)}</b><small className="muted">À jouer avant {dt(t.myMatch.deadline)}</small></div><button className="btn" onClick={() => onOpen(t.myMatch.gameId)}><Icon.swords />Jouer mon match</button></section>}
 
-      <div className="two-col">
-        <section className="card">
-          <h2 className="h3">Inscription</h2>
-          {t.me ? <p><b>{t.me.status === 'pending_approval' ? 'Inscription en attente de validation' : t.me.status === 'eliminated' ? 'Éliminé(e) — merci d\'avoir joué !' : t.me.rank === 1 ? 'Champion(ne) !' : 'Tu es inscrit(e)'}</b>{t.me.rank ? ` · ${t.me.rank}e place` : ''}</p> : null}
-          {t.status === 'REGISTRATION_OPEN' && !t.me && me.role !== 'admin' && <button className="btn full" onClick={() => { if (!t.entryFee || confirm(`Payer ${g(t.entryFee)} HTG depuis ton wallet pour t'inscrire ?`)) act('register'); }}>{t.entryFee ? `S'inscrire · ${g(t.entryFee)} HTG` : 'S\'inscrire gratuitement'}</button>}
-          {t.me && ['PUBLISHED', 'REGISTRATION_OPEN'].includes(t.status) && <button className="btn ghost full" onClick={() => { if (confirm('Te désinscrire ?' + (t.entryFee ? ' Tes frais te seront rendus.' : ''))) act('unregister'); }}>Me désinscrire</button>}
-          <h3 className="sect">Récompenses</h3>
-          {t.prizeMode === 'trophy' && <p>Un trophée pour {t.prizeSplit.length > 1 ? `les ${t.prizeSplit.length} premiers` : 'le champion'}, affiché sur le profil.</p>}
-          {(t.prizeMode === 'cash' || t.entryFee > 0) && <div className="fin-box">
-            <ul className="prize-list" aria-label="Ce que reçoivent les gagnants">{fin.places.map(p => <li key={p.place}><span>{p.place === 1 ? 'Le champion reçoit' : `${p.place}e place`}</span><b>{g(p.net)} HTG</b></li>)}</ul>
-            <p className="small muted">Selon les inscriptions réellement payées. Versé automatiquement sur le wallet des gagnants à la fin du tournoi.</p>
-          </div>}
-        </section>
-        <section className="card">
-          <h2 className="h3">Règles</h2>
-          <ul className="small">
-            <li>{t.formatLabel === 'Élimination directe' ? 'Élimination directe : le gagnant de chaque match passe au tour suivant ; s\'il manque des joueurs, les meilleures têtes de série sont exemptées du premier tour.' : 'Chacun rencontre chacun : victoire 3 points, nul 1, défaite 0 ; départage par confrontation directe, puis nombre de victoires.'}</li>
-            <li>Chaque match se joue en {t.configLabel}. Délai : {t.matchMinutes} minutes ; au-delà, le joueur qui mène gagne (décision contestable).</li>
-            <li>Abandon = défaite. Un litige peut être ouvert sur un match ; la clôture attend qu'il soit réglé.</li>
-            <li>Minimum {t.minPlayers} joueurs, sinon le tournoi est annulé{t.entryFee ? ' et remboursé' : ''}.</li>
-          </ul>
-          {t.rules && <p className="small pre">{t.rules}</p>}
-          {t.conditions && <><h3 className="sect">Conditions</h3><p className="small pre">{t.conditions}</p></>}
-          {t.refundPolicy && <><h3 className="sect">Remboursement</h3><p className="small pre">{t.refundPolicy}</p></>}
-        </section>
+      <div className="t-event-actions">
+        <div className="t-share-card">
+          <div className="t-share-copy">
+            <span className="t-share-icon"><Icon.send /></span>
+            <div><b>Fais connaître le tournoi</b><small>Invite tes amis et partage la compétition.</small></div>
+          </div>
+          <div className="t-share-buttons">
+            <button className="btn ghost t-copy-btn" onClick={copyTournamentLink} disabled={shareBusy}><Icon.link />Copier le lien</button>
+            <button className="btn t-share-btn" onClick={shareTournament} disabled={shareBusy}><Icon.send />{shareBusy ? 'Préparation…' : 'Partager'}</button>
+          </div>
+        </div>
+        {['PUBLISHED', 'REGISTRATION_OPEN'].includes(t.status) && t.visibility === 'public' && Number(t.entryFee) === 0 && (
+          <section className="card t-invite-card">
+            <div className="t-section-head">
+              <span className="t-section-icon"><Icon.users /></span>
+              <div><h2 className="h3">Inviter un joueur</h2><p className="small">Tu connais son identifiant Nous Deux ? Envoie-lui une invitation directe.</p></div>
+            </div>
+            <form className="t-invite-form" onSubmit={e => { e.preventDefault(); invitePlayer(); }}>
+              <label className="t-invite-input"><span>Identifiant du joueur</span><input className="field" value={inviteId} onChange={e => setInviteId(e.target.value)} placeholder="Identifiant exact du compte" maxLength={80} /></label>
+              <button className="btn" type="submit" disabled={!inviteId.trim() || inviteBusy}>{inviteBusy ? 'Envoi…' : 'Envoyer l’invitation'}</button>
+            </form>
+            <p className="small muted">Le joueur recevra une notification avec un lien direct vers ce tournoi. Maximum 20 invitations par jour.</p>
+          </section>
+        )}
       </div>
 
+      <div className="t-detail-grid">
+        <section className="card t-register-card">
+          <div className="t-section-head">
+            <span className="t-section-icon"><Icon.trophy /></span>
+            <div><h2 className="h3">Ta participation</h2><p className="small">Inscription et récompenses</p></div>
+          </div>
+          {t.me ? <div className="t-member-state"><b>{t.me.status === 'pending_approval' ? 'Inscription en attente de validation' : t.me.status === 'eliminated' ? 'Tu as terminé la compétition' : t.me.rank === 1 ? 'Champion(ne) !' : 'Tu es inscrit(e)'}</b>{t.me.rank ? <span>{t.me.rank}e place</span> : null}</div> : <p className="muted">Tu n’es pas encore inscrit(e) à ce tournoi.</p>}
+          {t.status === 'REGISTRATION_OPEN' && !t.me && me.role !== 'admin' && <button className="btn full" onClick={() => { if (!t.entryFee || confirm(`Payer ${g(t.entryFee)} HTG depuis ton wallet pour t'inscrire ?`)) act('register'); }}>{t.entryFee ? `S'inscrire · ${g(t.entryFee)} HTG` : 'S’inscrire gratuitement'}</button>}
+          {t.me && ['PUBLISHED', 'REGISTRATION_OPEN'].includes(t.status) && <button className="btn ghost full" onClick={() => { if (confirm('Te désinscrire ?' + (t.entryFee ? ' Tes frais te seront rendus.' : ''))) act('unregister'); }}>Me désinscrire</button>}
+          <div className="t-prize-panel">
+            <div className="t-prize-title"><span>🏆</span><div><b>Récompenses</b><small>{t.prizeMode === 'cash' ? 'Répartition des gains' : 'Trophée et classement'}</small></div></div>
+            {t.prizeMode === 'trophy' && <p className="small">Un trophée sera affiché sur le profil de {t.prizeSplit.length > 1 ? `les ${t.prizeSplit.length} premiers` : 'la personne championne'}.</p>}
+            {(t.prizeMode === 'cash' || t.entryFee > 0) && <><ul className="prize-list" aria-label="Répartition des récompenses">{fin.places.map(p => <li key={p.place}><span>{p.place === 1 ? 'Champion' : `${p.place}e place`}</span><b>{g(p.net)} HTG</b></li>)}</ul><p className="small muted">Montants calculés sur les inscriptions payées. Les gains sont versés sur le wallet après clôture et validation du tournoi.</p></>}
+          </div>
+        </section>
+
+        <section className="card t-rules-card">
+          <div className="t-section-head">
+            <span className="t-section-icon"><Icon.shield /></span>
+            <div><h2 className="h3">Règles du tournoi</h2><p className="small">Les informations essentielles avant de jouer</p></div>
+          </div>
+          <div className="t-rules-list">
+            <div className="t-rule-item"><span>01</span><div><b>Format de compétition</b><p>{t.formatLabel === 'Élimination directe' ? 'Élimination directe : le gagnant avance au tour suivant. Les exemptions éventuelles sont attribuées selon le tirage.' : 'Championnat toutes rondes : chaque joueur rencontre les autres. Victoire : 3 points, nul : 1 point, défaite : 0 point.'}</p></div></div>
+            <div className="t-rule-item"><span>02</span><div><b>Déroulement des matchs</b><p>Chaque match se joue en {t.configLabel}. Le délai est de {t.matchMinutes} minutes. Au terme du délai, le joueur en tête peut être déclaré gagnant, sous réserve de contestation.</p></div></div>
+            <div className="t-rule-item"><span>03</span><div><b>Abandon et litiges</b><p>Un abandon entraîne une défaite. Un résultat peut être contesté ; la clôture attend le règlement des litiges ouverts.</p></div></div>
+            <div className="t-rule-item"><span>04</span><div><b>Nombre de participants</b><p>Minimum {t.minPlayers} joueurs et maximum {t.maxPlayers}. Si le minimum n’est pas atteint, le tournoi est annulé{t.entryFee ? ' et les frais sont remboursés' : ''}.</p></div></div>
+          </div>
+          {t.rules && <details className="t-extra-rule"><summary>Règles supplémentaires</summary><p>{t.rules}</p></details>}
+          {t.conditions && <details className="t-extra-rule"><summary>Conditions de participation</summary><p>{t.conditions}</p></details>}
+          {t.refundPolicy && <details className="t-extra-rule"><summary>Politique de remboursement</summary><p>{t.refundPolicy}</p></details>}
+        </section>
+      </div>
       {rounds.length > 0 && t.format === 'single_elim' && (
         <section className="card"><h2 className="h3">Tableau</h2>
           <div className="bracket">{rounds.map(r => (

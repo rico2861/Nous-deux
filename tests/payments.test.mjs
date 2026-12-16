@@ -14,7 +14,7 @@ process.env.DEALPAM_PARTNER_ID = 'nousdeux';
 process.env.DEALPAM_PARTNER_SECRET = 's'.repeat(48);
 process.env.CRON_SECRET = 'cron-secret-de-test';
 
-let srv, B, gw, db, stakesLib;
+let srv, B, gw, db, stakesLib, walletLib;
 const jar = {};
 async function call(who, path, body, opt = {}) {
   const headers = { ...(body ? { 'content-type': 'application/json' } : {}), ...(jar[who] ? { cookie: jar[who] } : {}), ...(opt.h || {}) };
@@ -72,7 +72,7 @@ const bal = async who => (await call(who, '/wallet')).d.balances;
 
 before(async () => {
   const { default: api } = await import('../api/index.js');
-  gw = await import('../lib/gateway.js'); db = await import('../lib/db.js'); stakesLib = await import('../lib/stakes.js');
+  gw = await import('../lib/gateway.js'); db = await import('../lib/db.js'); stakesLib = await import('../lib/stakes.js'); walletLib = await import('../lib/wallet.js');
   gw.__setTransport(fakeDealpam);
   srv = http.createServer((req, res) => api(req, res)).listen(0);
   B = `http://localhost:${srv.address().port}/api`;
@@ -394,6 +394,42 @@ test('retrait : minimum 100 HTG, jamais plus que le solde, 75 % des dépôts à 
   const id3 = r3.d.id || (await call('S', '/wallet')).d.withdrawals[0].id;
   await call('ADM', `/admin/payouts/${id3}/approve`, {});
   assert.equal((await call('ADM', `/admin/payouts/${id3}/pay`, { moncashTxn: '9876543210' })).s, 409);
+});
+
+test('retrait des récompenses de parrainage : indépendant du wagering des dépôts, mais pas les retraits mixtes', async () => {
+  assert.equal((await call('R', '/auth/register', { prenom: 'Récompense', email: 'referral-withdraw@test.local', password: 'motdepasse1', consent: true })).s, 201);
+  me.R = (await call('R', '/auth/me')).d.user;
+  await call('R', '/profile/adult', { confirm: true });
+  await call('R', '/wallet/profile', { country: 'HT' });
+  await fund('R', 100);
+  await walletLib.post({
+    kind: 'test_referral_reward',
+    user: me.R.id,
+    ref: 'referral-withdraw-test',
+    memo: 'Récompense de parrainage de test',
+    idem: 'test-referral-reward:' + me.R.id,
+    by: me.R.id,
+    legs: [
+      { ...walletLib.acc(me.R.id, 'referral_cash'), amt: 20000 },
+      { ...walletLib.plat('referral_reserve'), amt: -20000 },
+    ],
+  });
+  let w = (await call('R', '/wallet')).d;
+  assert.deepEqual([w.wager.required, w.wager.played, w.wager.remaining, w.wager.ok], [75, 0, 75, false]);
+  const request = await call('R', '/wallet/withdraw', { amount: 100, phone: '37001234' });
+  assert.equal(request.s, 200, JSON.stringify(request.d));
+  const payout = await db.one('select referral_amount, amount from nous_deux.payout_requests where id = $1', [request.d.id]);
+  assert.equal(Number(payout.referral_amount), 10000);
+  assert.equal(Number(payout.amount), 10000);
+  assert.equal((await call('ADM', `/admin/payouts/${request.d.id}/approve`, {})).s, 200);
+  assert.equal((await call('ADM', `/admin/payouts/${request.d.id}/pay`, { moncashTxn: 'REFERRAL-REWARD-001' })).s, 200);
+  w = (await call('R', '/wallet')).d;
+  assert.equal(w.balances.available, 200);
+  assert.equal(w.wager.ok, false, 'le dépôt reste soumis à la règle des 75 %');
+  const mixed = await call('R', '/wallet/withdraw', { amount: 150, phone: '37001234' });
+  assert.equal(mixed.s, 403);
+  assert.equal(mixed.d.code, 'WAGER_REQUIRED');
+  assert.match(mixed.d.error, /mise encore 75 HTG/);
 });
 
 test('commission par jeu : 10 % réglés pour un jeu, 15 % par défaut pour les autres, calcul en centimes', async () => {

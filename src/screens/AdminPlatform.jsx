@@ -21,11 +21,135 @@ const Badge = ({ s, map }) => <span className={'badge st-' + String(s).toLowerCa
 export default function Platform({ page, rest, me, perms, onNav, onUser, onGame }) {
   const P = {
     catalogue: <Catalogue />, tournois: rest[0] === 'nouveau' ? <TournamentForm onDone={id => onNav('tournois/' + id)} /> : rest[0] ? <TournamentAdmin id={rest[0]} edit={rest[1] === 'modifier'} onNav={onNav} onGame={onGame} perms={perms} me={me} /> : <TournamentList onNav={onNav} />,
-    finance: <FinanceOverview onUser={onUser} onNav={onNav} />, transactions: <Transactions key="t" preset={rest[0] ? { q: rest[0] } : {}} onUser={onUser} />, depots: <Transactions key="d" preset={{ type: 'deposit' }} onUser={onUser} />,
+    finance: <FinanceOverview onUser={onUser} onNav={onNav} />, parrainage: <ReferralAdmin />, transactions: <Transactions key="t" preset={rest[0] ? { q: rest[0] } : {}} onUser={onUser} />, depots: <Transactions key="d" preset={{ type: 'deposit' }} onUser={onUser} />,
     commissions: <Commissions />, tresorerie: <Treasury />, paiement: <Gateway />, rapports: <Reports />,
     wallets: <Wallets onUser={onUser} onNav={onNav} />, retraits: <Payouts />, registre: <Ledger />, fraude: <Fraud />, parametres: <Settings />, roles: <Roles />, audit: <Audit />, erreurs: <ErrorLog onUser={onUser} onGame={onGame} />,
   };
   return P[page] || <p>Page inconnue.</p>;
+}
+
+
+function ReferralAdmin() {
+  const toast = useToast();
+  const [d, load, err] = useLoad('/admin/referrals');
+  const [enabled, setEnabled] = useState(false);
+  const [minNet, setMinNet] = useState('500');
+  const [maxPct, setMaxPct] = useState('25');
+  const [observationDays, setObservationDays] = useState('7');
+  const [conversionPoints, setConversionPoints] = useState('100');
+  const [conversionHtg, setConversionHtg] = useState('250');
+  const [minConversion, setMinConversion] = useState('100');
+  const [tiers, setTiers] = useState([]);
+  const [reserveAmount, setReserveAmount] = useState('');
+  const [reserveSource, setReserveSource] = useState('');
+  const [reserveRef, setReserveRef] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!d?.config) return;
+    setEnabled(!!d.config['referral.enabled']);
+    setMinNet(String(d.config['referral.minNetContributionHtg']));
+    setMaxPct(String(d.config['referral.maxContributionPct']));
+    setObservationDays(String(d.config['referral.observationDays']));
+    setConversionPoints(String(d.config['referral.pointsPerConversion']));
+    setConversionHtg(String(d.config['referral.htgPerConversion']));
+    setMinConversion(String(d.config['referral.minConversionPoints']));
+    setTiers((d.config['referral.tiers'] || []).map(x => ({ minHtg: String(x.minHtg), points: String(x.points) })));
+  }, [d]);
+  async function save() {
+    const cleanTiers = tiers.map(x => ({ minHtg: Number(x.minHtg), points: Number(x.points) })).sort((x, y) => x.minHtg - y.minHtg);
+    if (!cleanTiers.length || cleanTiers.some((x, i) => !Number.isFinite(x.minHtg) || x.minHtg <= 0 || !Number.isSafeInteger(x.points) || x.points <= 0 || (i && x.minHtg <= cleanTiers[i - 1].minHtg))) {
+      toast('Vérifie les paliers : montants croissants et points entiers positifs.', false);
+      return;
+    }
+    setBusy(true);
+    try {
+      await api('/admin/referrals/config', {
+        'referral.enabled': enabled,
+        'referral.minNetContributionHtg': Number(minNet),
+        'referral.maxContributionPct': Number(maxPct),
+        'referral.observationDays': Number(observationDays),
+        'referral.pointsPerConversion': Number(conversionPoints),
+        'referral.htgPerConversion': Number(conversionHtg),
+        'referral.minConversionPoints': Number(minConversion),
+        'referral.tiers': cleanTiers,
+      }, 'PATCH');
+      toast('Paramètres enregistrés');
+      load();
+    } catch (e) { toast(e.message, false); }
+    finally { setBusy(false); }
+  }
+  async function fund(e) {
+    e.preventDefault(); setBusy(true);
+    try {
+      await api('/admin/referrals/reserve', { amountHtg: Number(reserveAmount), source: reserveSource, reference: reserveRef });
+      toast('Réserve financée');
+      setReserveAmount(''); setReserveSource(''); setReserveRef('');
+      load();
+    } catch (e) { toast(e.message, false); }
+    finally { setBusy(false); }
+  }
+  async function validate(item) {
+    const raw = window.prompt('Contribution nette réelle vérifiée (HTG) pour ' + item.referred);
+    if (raw === null) return;
+    const evidenceRef = window.prompt('Référence de preuve (transaction ou règlement)');
+    if (!evidenceRef) return;
+    setBusy(true);
+    try {
+      await api('/admin/referrals/' + item.id + '/validate', { netContributionHtg: Number(raw), evidenceRef });
+      toast('Parrainage validé');
+      load();
+    } catch (e) { toast(e.message, false); }
+    finally { setBusy(false); }
+  }
+  if (err) return <Err err={err} />;
+  if (!d) return <div className="skeleton" />;
+  return <div className="adm-stack">
+    <section className="card">
+      <h2 className="h3">Programme de parrainage</h2>
+      <p className="muted small">Aucun point à l’inscription. La récompense devient validable après un premier dépôt confirmé, une première partie payante terminée, une période d’observation et le contrôle de la contribution nette. Les fonds des joueurs ne financent jamais cette réserve.</p>
+      <label className="check-row"><input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)} /> Activer le programme</label>
+      <div className="form-grid">
+        <label>Contribution nette minimum (HTG)<input className="field" type="number" min="1" value={minNet} onChange={e => setMinNet(e.target.value)} /></label>
+        <label>Part maximale de contribution nette (%)<input className="field" type="number" min="1" max="100" value={maxPct} onChange={e => setMaxPct(e.target.value)} /></label>
+        <label>Jours d’observation<input className="field" type="number" min="0" max="90" value={observationDays} onChange={e => setObservationDays(e.target.value)} /></label>
+        <label>Seuil minimum de conversion (points)<input className="field" type="number" min="1" value={minConversion} onChange={e => setMinConversion(e.target.value)} /></label>
+        <label>Points par conversion<input className="field" type="number" min="1" value={conversionPoints} onChange={e => setConversionPoints(e.target.value)} /></label>
+        <label>Valeur correspondante (HTG)<input className="field" type="number" min="1" value={conversionHtg} onChange={e => setConversionHtg(e.target.value)} /></label>
+      </div>
+      <h3 className="sect">Paliers du premier dépôt confirmé</h3>
+      <div className="adm-stack">
+        {tiers.map((tier, i) => <div className="row" key={i}>
+          <label style={{ flex: 1, minWidth: 0 }}>Dépôt minimum (HTG)<input className="field" type="number" min="1" value={tier.minHtg} onChange={e => setTiers(v => v.map((x, j) => j === i ? { ...x, minHtg: e.target.value } : x))} /></label>
+          <label style={{ flex: 1, minWidth: 0 }}>Points attribués<input className="field" type="number" min="1" step="1" value={tier.points} onChange={e => setTiers(v => v.map((x, j) => j === i ? { ...x, points: e.target.value } : x))} /></label>
+          <button className="btn ghost sm" type="button" aria-label="Supprimer ce palier" disabled={tiers.length <= 1} onClick={() => setTiers(v => v.filter((_, j) => j !== i))}>Supprimer</button>
+        </div>)}
+        <button className="btn ghost sm" type="button" disabled={tiers.length >= 20} onClick={() => setTiers(v => [...v, { minHtg: '', points: '' }])}>Ajouter un palier</button>
+      </div>
+      <button className="btn" disabled={busy} onClick={save}>Enregistrer les paramètres</button>
+      <p className="small muted">Les points calculés restent plafonnés par la contribution nette positive, le plafond par parrainage et les budgets de la plateforme.</p>
+    </section>
+    <section className="card">
+      <h2 className="h3">Réserve de récompenses</h2>
+      <p className="muted">Solde comptable : <b>{g(d.reserveHtg)} HTG</b>. Le financement est limité aux commissions disponibles de la plateforme et exige une source ainsi qu’une référence de rapprochement.</p>
+      <form className="form-grid" onSubmit={fund}>
+        <label>Montant (HTG)<input className="field" type="number" min="100" required value={reserveAmount} onChange={e => setReserveAmount(e.target.value)} /></label>
+        <label>Source des fonds<input className="field" required maxLength={80} value={reserveSource} onChange={e => setReserveSource(e.target.value)} placeholder="Compte entreprise" /></label>
+        <label className="full">Référence de transaction<input className="field" required maxLength={100} value={reserveRef} onChange={e => setReserveRef(e.target.value)} /></label>
+        <button className="btn" disabled={busy}>Enregistrer le financement</button>
+      </form>
+    </section>
+    <section className="card">
+      <h2 className="h3">Suivi et validation</h2>
+      <div className="prof-stats">
+        <div><small>Invitations</small><b>{d.stats.invited}</b></div>
+        <div><small>En attente</small><b>{d.stats.pending}</b></div>
+        <div><small>Validés</small><b>{d.stats.validated}</b></div>
+        <div><small>Points attribués</small><b>{d.stats.points}</b></div>
+        <div><small>Contribution nette (HTG)</small><b>{g(d.stats.netContributionHtg)}</b></div>
+      </div>
+      {d.referrals.length ? <div className="table-wrap"><table className="data-table"><thead><tr><th>Parrain</th><th>Invité</th><th>Statut</th><th>Contribution nette</th><th>Points</th><th>Action</th></tr></thead><tbody>{d.referrals.map(x => <tr key={x.id}><td>{x.referrer}</td><td>{x.referred}</td><td>{x.status}</td><td>{x.netContributionHtg == null ? '—' : g(x.netContributionHtg) + ' HTG'}</td><td>{x.points}</td><td>{x.status === 'pending' ? <button className="btn sm" disabled={busy || !enabled} onClick={() => validate(x)}>Valider</button> : '—'}</td></tr>)}</tbody></table></div> : <p className="muted">Aucun parrainage enregistré.</p>}
+    </section>
+  </div>;
 }
 
 /* ======================= Jeux : catalogue et règles ======================= */
