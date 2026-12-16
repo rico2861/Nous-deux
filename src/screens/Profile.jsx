@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { LevelCard, ResultsCard } from '../components/Social.jsx';
+import Modal from '../components/Modal.jsx';
 import { GENDERS } from '../../shared/profile.js';
 import { api, useToast, Avatar, Icon } from '../lib.jsx';
 
@@ -184,19 +185,22 @@ function Extras({ toast, view }) {
   );
   return (
     <>
-      <section className="card prof-card">
-        <div className="card-head"><h2 className="h3">Mon profil Nous deux</h2><span className="badge done">Complété à {d.completion.pct} %</span></div>
-        <p className="muted">Tout est facultatif : réponds à ce que tu veux, modifie ou efface quand tu veux. Le pourcentage compte seulement les questions auxquelles tu as répondu ; ne pas répondre ne te pénalise jamais.</p>
+      <section className="card prof-card profile-questionnaire">
+        <div className="profile-section-heading"><div><span className="profile-eyebrow">PERSONNALISATION</span><h2 className="h3">Mon profil Nous Deux</h2><p className="muted">Quelques réponses pour mieux te connaître et enrichir ton expérience.</p></div><div className="profile-completion"><strong>{d.completion.pct}%</strong><span>complété</span></div></div>
+        <div className="profile-progress"><span style={{ width: d.completion.pct + '%' }} /></div>
+        <p className="small muted">Toutes les questions sont facultatives. Tu peux modifier ou effacer tes réponses à tout moment.</p>
         {bySec.map(([label, list]) => (
           <div key={label} className="pq-sec">
             <h3 className="sect">{label}</h3>
             {list.map(q => { const a = d.answers[q.key]; return (
               <div key={q.key} className="pq-row">
                 <div><b>{q.q}</b><small className="muted">{a?.value ? a.value : a?.skipped ? 'Passée' : 'Pas encore répondu'}</small></div>
-                {edit === q.key ? (
-                  q.text ? <form className="join" onSubmit={e => { e.preventDefault(); if (text.trim()) answer(q.key, { value: text.trim() }); }}><input className="field" maxLength={200} value={text} onChange={e => setText(e.target.value)} aria-label={q.q} autoFocus /><button className="btn sm">OK</button></form>
-                    : <div className="chips wrap">{q.options.map(o => <button key={o} className="chip" aria-pressed={a?.value === o} onClick={() => answer(q.key, { value: o })}>{o}</button>)}</div>
-                ) : <div className="row"><button className="link sm" onClick={() => { setEdit(q.key); setText(a?.value || ''); }}>{a?.value ? 'Modifier' : 'Répondre'}</button>{a && <button className="link sm" onClick={() => answer(q.key, { clear: true })}>Effacer</button>}</div>}
+                <div className="pq-row-actions"><button className="btn ghost sm" onClick={() => { setEdit(q.key); setText(a?.value || ''); }}>{a?.value ? 'Modifier' : 'Répondre'}</button>{a && <button className="link sm" onClick={() => answer(q.key, { clear: true })}>Effacer</button>}</div>
+                {edit === q.key && <Modal title={q.q} labelledBy="profile-answer-title" onClose={() => setEdit(null)} className="profile-edit-modal" footer={<><button className="btn ghost" onClick={() => setEdit(null)}>Annuler</button><button className="btn" disabled={q.text && !text.trim()} onClick={() => answer(q.key, { value: q.text ? text.trim() : text })}>Enregistrer</button></>}>
+                  {q.text
+                    ? <label className="profile-modal-field"><span className="lbl">Ta réponse</span><textarea className="field" rows={4} maxLength={200} value={text} onChange={e => setText(e.target.value)} autoFocus placeholder="Écris ta réponse…" /><small className="muted">{text.length}/200 caractères</small></label>
+                    : <div className="profile-choice-grid">{q.options.map(o => <button key={o} className="profile-choice" aria-pressed={text === o} onClick={() => setText(o)}>{o}</button>)}</div>}
+                </Modal>}
               </div>
             ); })}
           </div>
