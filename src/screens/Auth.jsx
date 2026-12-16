@@ -17,7 +17,7 @@ export function Password({ id, value, onChange, placeholder, autoComplete }) {
 export default function Auth({ invite, resetToken, offline, onDone }) {
   const toast = useToast();
   const [tab, setTab] = useState(resetToken ? 'reset' : invite ? 'register' : 'login');
-  const [f, setF] = useState({ prenom: '', email: '', password: '', remember: false });
+  const [f, setF] = useState({ prenom: '', email: '', password: '', remember: false, referralCode: new URLSearchParams(window.location.search).get('ref') || '' });
   const [err, setErr] = useState(offline ? 'Le serveur ne répond pas. Vérifie ta connexion internet.' : '');
   const [busy, setBusy] = useState(false);
   const [inv, setInv] = useState(null); // aperçu de l'invitation : qui invite, à quel jeu
@@ -36,7 +36,7 @@ export default function Auth({ invite, resetToken, offline, onDone }) {
         if (!/^\S+@\S+\.\S+$/.test(email)) return setErr('Cet email ne semble pas valide.');
         if (f.password.length < 8) return setErr('Choisis un mot de passe d\'au moins 8 caractères.');
         setBusy(true);
-        const d = await api('/auth/register', { prenom: f.prenom.trim(), email, password: f.password, consent: true, remember: f.remember });
+        const d = await api('/auth/register', { prenom: f.prenom.trim(), email, password: f.password, consent: true, remember: f.remember, referralCode: f.referralCode.trim() });
         burst(60); toast(`Bienvenue ${d.user.prenom} !`); onDone(d.user);
       } else if (tab === 'login') {
         if (!email || !f.password) return setErr('Écris ton email et ton mot de passe.');
@@ -101,6 +101,10 @@ export default function Auth({ invite, resetToken, offline, onDone }) {
           {tab === 'register' && <>
             <label className="lbl" htmlFor="pre">Ton prénom</label>
             <input className="field" id="pre" maxLength={30} autoComplete="given-name" placeholder="Sarah" value={f.prenom} onChange={set('prenom')} />
+          </>}
+          {tab === 'register' && <>
+            <label className="lbl" htmlFor="referral">Code de parrainage (facultatif)</label>
+            <input className="field" id="referral" maxLength={16} autoComplete="off" placeholder="Code de ton ami" value={f.referralCode} onChange={set('referralCode')} />
           </>}
           {tab !== 'reset' && <>
             <label className="lbl" htmlFor="email">Email</label>
