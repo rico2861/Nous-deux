@@ -1786,6 +1786,7 @@ export default async function handler(req, res) {
     if (method === 'GET' && path === '/admin/overview') { await needAdmin(req); return await adminOverview(req, res); }
     fail(404, 'Route inconnue.');
   } catch (e) {
+    if (process.env.DEBUG_API_ERRORS === '1') console.error('API_ERROR_DEBUG', e);
     if (e instanceof HttpError) return json(res, e.status, { error: e.message, ...(e.code ? { code: e.code } : {}) });
     // erreurs métier des modules (wallet, tournois…) : message clair, jamais de détail technique
     if (e.status >= 400 && e.status < 500 && e.message) return json(res, e.status, { error: e.message, ...(e.code ? { code: e.code } : {}) });
