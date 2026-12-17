@@ -73,9 +73,9 @@ function Event({ slug, me, onBack, onOpen }) {
   const [inviteId, setInviteId] = useState('');
   const [inviteBusy, setInviteBusy] = useState(false);
   const invite = new URLSearchParams(location.search).get('invite');
-  const load = () => api('/tournaments/' + slug + (invite ? '?invite=' + encodeURIComponent(invite) : '')).then(x => setD(x.tournament)).catch(e => setErr(e.message));
+  const load = () => api('/tournaments/' + slug + (invite ? '?invite=' + encodeURIComponent(invite) : '')).then(x => { setD(x.tournament); setErr(''); }).catch(e => setErr(e.message || 'Impossible de charger ce tournoi.'));
   useEffect(() => { load(); const i = setInterval(load, 15000); return () => clearInterval(i); }, [slug]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (err) return <div className="card"><button className="back-link" onClick={onBack}><Icon.back />Tournois</button><p>{err}</p></div>;
+  if (err) return <div className="tour event-page"><button className="back-link" onClick={onBack}><Icon.back />Tous les tournois</button><section className="card t-load-error" role="alert"><span className="t-error-icon" aria-hidden="true">!</span><div><p className="eyebrow">Chargement interrompu</p><h1 className="h3">Ce tournoi est momentanément indisponible</h1><p className="muted">{err}</p><button className="btn" onClick={() => { setErr(''); setD(null); load(); }}>Réessayer</button></div></section></div>;
   if (!d) return <div className="skeleton" />;
   const t = d, [label, cls] = ST[t.status] || [t.status, 'soon'];
   const act = async (a, body = {}) => { try { await api(`/tournaments/${t.id}/${a}`, { invite, ...body }); toast(a === 'register' ? 'Inscription confirmée' : a === 'unregister' ? 'Désinscription faite' : 'Demande envoyée'); load(); } catch (x) { toast(x.message, false); } };
@@ -138,7 +138,7 @@ function Event({ slug, me, onBack, onOpen }) {
         <div className="t-ev-body">
           <span className={'t-st ' + cls}>{label}</span>
           <h1 className="h2">{t.name}</h1>
-          <p className="muted">{t.game} · {t.configLabel} · {t.formatLabel} · {t.visibility === 'private' ? 'Tournoi privé' : 'Tournoi public'}</p>
+          <p className="t-event-subtitle">{t.game} <span>·</span> {t.configLabel} <span>·</span> {t.formatLabel}</p>
           {t.description && <p>{t.description}</p>}
           <div className="t-facts">
             <span><b>{t.registered}</b> inscrits / {t.maxPlayers}</span><span><b>{t.placesLeft}</b> places restantes</span>
